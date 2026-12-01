@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>区域截图</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+      html, body { width: 100vw; height: 100vh; overflow: hidden; cursor: crosshair; background: #000; }
+      canvas { display: block; width: 100vw; height: 100vh; }
+      #hint {
+        position: fixed;
+        top: 16px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(17, 24, 39, 0.8);
+        color: #fff;
+        font: 12.5px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        padding: 6px 14px;
+        border-radius: 6px;
+        pointer-events: none;
+        z-index: 20;
+      }
+      #sizeBadge {
+        position: fixed;
+        display: none;
+        background: rgba(17, 24, 39, 0.85);
+        color: #fff;
+        font: 11px/1.3 monospace;
+        padding: 2px 7px;
+        border-radius: 4px;
+        pointer-events: none;
+        z-index: 20;
+      }
+      #toolbar {
+        position: fixed;
+        display: none;
+        align-items: center;
+        gap: 4px;
+        background: #fff;
+        border: 1px solid #e5e6eb;
+        border-radius: 6px;
+        padding: 5px 8px;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+        z-index: 30;
+        cursor: default;
+      }
+      .tool-btn {
+        border: 1px solid transparent;
+        border-radius: 4px;
+        padding: 5px 8px;
+        background: transparent;
+        color: #4e5969;
+        font: 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        cursor: pointer;
+      }
+      .tool-btn:hover { background: #f2f3f5; color: #1f2329; }
+      .tool-btn.active { background: #eef5ff; color: #2f7cf6; border-color: #2f7cf6; font-weight: 600; }
+      .divider { width: 1px; height: 18px; background: #e5e6eb; margin: 0 3px; }
+      .color-dot {
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        border: 2px solid transparent;
+        cursor: pointer;
+      }
+      .color-dot.active { border-color: #1f2329; transform: scale(1.15); }
+      #btnCancel { background: #f2f3f5; color: #4e5969; border: none; border-radius: 4px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+      #btnCancel:hover { background: #e5e6eb; }
+      #btnConfirm { background: #2f7cf6; color: #fff; border: none; border-radius: 4px; padding: 5px 12px; font-size: 12px; cursor: pointer; }
+      #btnConfirm:hover { background: #246be0; }
+      #textInput {
+        position: fixed;
+        display: none;
+        z-index: 40;
+        min-width: 120px;
+        background: rgba(255, 255, 255, 0.92);
+        border: 1.5px dashed #2f7cf6;
+        border-radius: 4px;
+        padding: 3px 6px;
+        font: 600 16px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        outline: none;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="canvas"></canvas>
+    <div id="hint">按住左键拖拽选择截图区域 · 框选后可画框/箭头/画笔/文字标注 · Enter 确认 · Esc 取消</div>
+    <div id="sizeBadge"></div>
+    <input id="textInput" type="text" placeholder="输入文字后按 Enter" />
+    <div id="toolbar">
+      <button class="tool-btn active" data-tool="select" title="重选区域">框选</button>
+      <button class="tool-btn" data-tool="rect" title="矩形画框">□ 矩形</button>
+      <button class="tool-btn" data-tool="arrow" title="箭头指向">↗ 箭头</button>
+      <button class="tool-btn" data-tool="pen" title="画笔涂鸦">✎ 画笔</button>
+      <button class="tool-btn" data-tool="text" title="文字标注">T 文字</button>
+      <div class="divider"></div>
+      <span class="color-dot active" data-color="#FA5151" style="background:#FA5151"></span>
+      <span class="color-dot" data-color="#2F7CF6" style="background:#2F7CF6"></span>
+      <span class="color-dot" data-color="#07C160" style="background:#07C160"></span>
+      <span class="color-dot" data-color="#FFC300" style="background:#FFC300"></span>
+      <div class="divider"></div>
+      <button class="tool-btn" id="btnUndo" title="撤销上一笔">↶ 撤销</button>
+      <button id="btnCancel" type="button">取消</button>
+      <button id="btnConfirm" type="button">✓ 完成</button>
+    </div>
+
+    <script>
+      const canvas = document.getElementById('canvas')
+      const ctx = canvas.getContext('2d')
+      const hint = document.getElementById('hint')
+      const sizeBadge = document.getElementById('sizeBadge')
+      const toolbar = document.getElementById('toolbar')
+      const textInput = document.getElementById('textInput')
+      const btnUndo = document.getElementById('btnUndo')
+      const btnConfirm = document.getElementById('btnConfirm')
+      const btnCancel = document.getElementById('btnCancel')
+
+      let img = null
+      let dragging = false
+      let startX = 0
+      let startY = 0
+      let sel = null // { x, y, w, h }
+      let tool = 'select' // 'select' | 'rect' | 'arrow' | 'pen' | 'text'
+      let activeColor = '#FA5151'
+      let annotations = [] // { type, color, ... }
+      let activeShape = null
+
+      function setTool(next) {
+        tool = next
+        document.querySelectorAll('[data-tool]').forEach((el) => {
+          el.classList.toggle('active', el.dataset.tool === next)
+        })
+        canvas.style.cursor = next === 'text' ? 'text' : 'crosshair'
+      }
+
+      document.querySelectorAll('[data-tool]').forEach((el) => {
+        el.addEventListener('click', () => setTool(el.dataset.tool))
+      })
+
+      document.querySelectorAll('.color-dot').forEach((el) => {
+        el.addEventListener('click', () => {
+          activeColor = el.dataset.color
+          document.querySelectorAll('.color-dot').forEach((d) => d.classList.toggle('active', d === el))
+        })
+      })
+
+      function resizeCanvas() {
+        const dpr = window.devicePixelRatio || 1
+        const w = Math.round(window.innerWidth * dpr)
+        const h = Math.round(window.innerHeight * dpr)
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w
+          canvas.height = h
+        }
+        draw()
+      }
+
+      function drawArrow(c, x1, y1, x2, y2, color, lineW = 3) {
+        const headLen = 12 + lineW
+        const angle = Math.atan2(y2 - y1, x2 - x1)
+        c.strokeStyle = color
+        c.fillStyle = color
+        c.lineWidth = lineW
+        c.lineCap = 'round'
+        c.beginPath()
+        c.moveTo(x1, y1)
+        c.lineTo(x2, y2)
+        c.stroke()
+        c.beginPath()
+        c.moveTo(x2, y2)
+        c.lineTo(x2 - headLen * Math.cos(angle - Math.PI / 6), y2 - headLen * Math.sin(angle - Math.PI / 6))
+        c.lineTo(x2 - headLen * Math.cos(angle + Math.PI / 6), y2 - headLen * Math.sin(angle + Math.PI / 6))
+        c.closePath()
+        c.fill()
+      }
+
+      function renderAnnotation(c, item, offsetX = 0, offsetY = 0, scaleX = 1, scaleY = 1) {
+        c.save()
+        if (item.type === 'rect') {
+          c.strokeStyle = item.color
+          c.lineWidth = 2.5 * scaleX
+          c.strokeRect(
+            (item.x - offsetX) * scaleX,
+            (item.y - offsetY) * scaleY,
+            item.w * scaleX,
+            item.h * scaleY
+          )
+        } else if (item.type === 'arrow') {
+          drawArrow(
+            c,
+            (item.x1 - offsetX) * scaleX,
+            (item.y1 - offsetY) * scaleY,
+            (item.x2 - offsetX) * scaleX,
+            (item.y2 - offsetY) * scaleY,
+            item.color,
+            3 * scaleX
+          )
+        } else if (item.type === 'pen' && item.points.length > 1) {
+          c.strokeStyle = item.color
+          c.lineWidth = 3 * scaleX
+          c.lineCap = 'round'
+          c.lineJoin = 'round'
+          c.beginPath()
+          c.moveTo((item.points[0].x - offsetX) * scaleX, (item.points[0].y - offsetY) * scaleY)
+          for (let i = 1; i < item.points.length; i++) {
+            c.lineTo((item.points[i].x - offsetX) * scaleX, (item.points[i].y - offsetY) * scaleY)
+          }
+          c.stroke()
+        } else if (item.type === 'text') {
+          c.fillStyle = item.color
+          c.font = `600 ${Math.round(16 * scaleY)}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`
+          c.fillText(item.text, (item.x - offsetX) * scaleX, (item.y - offsetY) * scaleY)
+        }
+        c.restore()
+      }
+
+      function draw() {
+        const dpr = window.devicePixelRatio || 1
+        const cw = window.innerWidth
+        const ch = window.innerHeight
+        const pw = canvas.width
+        const ph = canvas.height
+
+        ctx.save()
+        ctx.setTransform(1, 0, 0, 1, 0, 0)
+        ctx.clearRect(0, 0, pw, ph)
+        if (!img) {
+          ctx.restore()
+          return
+        }
+
+        const isExactOneToOne = img.width === pw && img.height === ph
+        ctx.imageSmoothingEnabled = !isExactOneToOne
+        if (!isExactOneToOne) {
+          ctx.imageSmoothingQuality = 'high'
+        }
+
+        ctx.drawImage(img, 0, 0, img.width, img.height, 0, 0, pw, ph)
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.42)'
+        ctx.fillRect(0, 0, pw, ph)
+
+        if (sel && sel.w > 2 && sel.h > 2) {
+          const dx = Math.round(sel.x * dpr)
+          const dy = Math.round(sel.y * dpr)
+          const dw = Math.max(1, Math.round(sel.w * dpr))
+          const dh = Math.max(1, Math.round(sel.h * dpr))
+
+          const sx = isExactOneToOne ? dx : Math.round((sel.x / cw) * img.width)
+          const sy = isExactOneToOne ? dy : Math.round((sel.y / ch) * img.height)
+          const sw = isExactOneToOne ? dw : Math.max(1, Math.round((sel.w / cw) * img.width))
+          const sh = isExactOneToOne ? dh : Math.max(1, Math.round((sel.h / ch) * img.height))
+
+          ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh)
+        }
+        ctx.restore()
+
+        if (sel && sel.w > 2 && sel.h > 2) {
+          ctx.save()
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+          ctx.beginPath()
+          ctx.rect(sel.x, sel.y, sel.w, sel.h)
+          ctx.clip()
+          for (const item of annotations) renderAnnotation(ctx, item)
+          if (activeShape) renderAnnotation(ctx, activeShape)
+          ctx.restore()
+
+          ctx.save()
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+          ctx.strokeStyle = '#2F7CF6'
+          ctx.lineWidth = 2
+          ctx.strokeRect(sel.x, sel.y, sel.w, sel.h)
+          ctx.restore()
+
+          sizeBadge.style.display = 'block'
+          sizeBadge.textContent = `${Math.round(sel.w)} × ${Math.round(sel.h)}`
+          sizeBadge.style.left = `${Math.min(cw - 90, sel.x)}px`
+          sizeBadge.style.top = `${Math.max(4, sel.y - 24)}px`
+        } else {
+          sizeBadge.style.display = 'none'
+        }
+      }
+
+      function showToolbar() {
+        if (!sel || sel.w < 8 || sel.h < 8) {
+          toolbar.style.display = 'none'
+          return
+        }
+        toolbar.style.display = 'flex'
+        const tbW = toolbar.offsetWidth || 470
+        const tbH = 38
+        const left = Math.max(8, Math.min(window.innerWidth - tbW - 8, sel.x + sel.w - tbW))
+        const top =
+          sel.y + sel.h + tbH + 10 < window.innerHeight
+            ? sel.y + sel.h + 8
+            : Math.max(8, sel.y - tbH - 8)
+        toolbar.style.left = `${left}px`
+        toolbar.style.top = `${top}px`
+      }
+
+      function commitTextInput() {
+        if (textInput.style.display === 'none') return
+        const val = textInput.value.trim()
+        const tx = parseFloat(textInput.dataset.x || '0')
+        const ty = parseFloat(textInput.dataset.y || '0')
+        textInput.style.display = 'none'
+        textInput.value = ''
+        if (val) {
+          annotations.push({ type: 'text', x: tx, y: ty + 16, text: val, color: activeColor })
+          draw()
+        }
+      }
+
+      function confirmSelection() {
+        commitTextInput()
+        if (!img || !sel || sel.w < 8 || sel.h < 8) return
+        const cw = window.innerWidth
+        const ch = window.innerHeight
+        const scaleX = img.width / cw
+        const scaleY = img.height / ch
+        const sx = Math.max(0, Math.round(sel.x * scaleX))
+        const sy = Math.max(0, Math.round(sel.y * scaleY))
+        const sw = Math.max(1, Math.round(sel.w * scaleX))
+        const sh = Math.max(1, Math.round(sel.h * scaleY))
+
+        const out = document.createElement('canvas')
+        out.width = sw
+        out.height = sh
+        const octx = out.getContext('2d')
+        octx.imageSmoothingEnabled = false
+        octx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh)
+        octx.imageSmoothingEnabled = true
+        for (const item of annotations) {
+          renderAnnotation(octx, item, sel.x, sel.y, scaleX, scaleY)
+        }
+        window.cropAPI.confirmCrop(out.toDataURL('image/png'))
+      }
+
+      canvas.addEventListener('mousedown', (e) => {
+        if (e.button === 2) {
+          window.cropAPI.cancelCrop()
+          return
+        }
+        if (e.button !== 0) return
+        commitTextInput()
+
+        if (tool === 'text' && sel && sel.w > 8 && sel.h > 8) {
+          textInput.style.display = 'block'
+          textInput.style.left = `${e.clientX}px`
+          textInput.style.top = `${e.clientY - 12}px`
+          textInput.style.color = activeColor
+          textInput.dataset.x = String(e.clientX)
+          textInput.dataset.y = String(e.clientY - 12)
+          textInput.value = ''
+          setTimeout(() => textInput.focus(), 0)
+          return
+        }
+
+        dragging = true
+        hint.style.display = 'none'
+        startX = e.clientX
+        startY = e.clientY
+
+        if (tool === 'select' || !sel || sel.w < 8) {
+          toolbar.style.display = 'none'
+          annotations = []
+          sel = { x: startX, y: startY, w: 0, h: 0 }
+          setTool('select')
+        } else if (tool === 'rect') {
+          activeShape = { type: 'rect', x: startX, y: startY, w: 0, h: 0, color: activeColor }
+        } else if (tool === 'arrow') {
+          activeShape = { type: 'arrow', x1: startX, y1: startY, x2: startX, y2: startY, color: activeColor }
+        } else if (tool === 'pen') {
+          activeShape = { type: 'pen', points: [{ x: startX, y: startY }], color: activeColor }
+        }
+        draw()
+      })
+
+      window.addEventListener('mousemove', (e) => {
+        if (!dragging) return
+        if (tool === 'select') {
+          sel = {
+            x: Math.min(startX, e.clientX),
+            y: Math.min(startY, e.clientY),
+            w: Math.abs(e.clientX - startX),
+            h: Math.abs(e.clientY - startY)
+          }
+        } else if (activeShape?.type === 'rect') {
+          activeShape.x = Math.min(startX, e.clientX)
+          activeShape.y = Math.min(startY, e.clientY)
+          activeShape.w = Math.abs(e.clientX - startX)
+          activeShape.h = Math.abs(e.clientY - startY)
+        } else if (activeShape?.type === 'arrow') {
+          activeShape.x2 = e.clientX
+          activeShape.y2 = e.clientY
+        } else if (activeShape?.type === 'pen') {
+          activeShape.points.push({ x: e.clientX, y: e.clientY })
+        }
+        draw()
+      })
+
+      window.addEventListener('mouseup', () => {
+        if (!dragging) return
+        dragging = false
+        if (activeShape) {
+          annotations.push(activeShape)
+          activeShape = null
+        }
+        draw()
+        showToolbar()
+      })
+
+      textInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.stopPropagation()
+          commitTextInput()
+        } else if (e.key === 'Escape') {
+          e.stopPropagation()
+          textInput.style.display = 'none'
+          textInput.value = ''
+        }
+      })
+
+      btnUndo.addEventListener('click', () => {
+        annotations.pop()
+        draw()
+      })
+
+      canvas.addEventListener('dblclick', () => {
+        if (tool === 'select') confirmSelection()
+      })
+      canvas.addEventListener('contextmenu', (e) => {
+        e.preventDefault()
+        window.cropAPI.cancelCrop()
+      })
+
+      btnConfirm.addEventListener('click', () => confirmSelection())
+      btnCancel.addEventListener('click', () => window.cropAPI.cancelCrop())
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          window.cropAPI.cancelCrop()
+        } else if (e.key === 'Enter') {
+          confirmSelection()
+        }
+      })
+
+      window.addEventListener('resize', resizeCanvas)
+
+      window.cropAPI.onInitImage((dataUrl) => {
+        const image = new Image()
+        image.onload = () => {
+          img = image
+          resizeCanvas()
+        }
+        image.src = dataUrl
+      })
+    </script>
+  </body>
+</html>

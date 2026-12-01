@@ -1,0 +1,15 @@
+{
+  "name": "nvv-link-server",
+  "version": "1.0.0",
+  "description": "NVV Link 轻量级企业内网即时通讯服务端",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "build:uos-x64": "npx pkg index.js --targets node18-linux-x64 --output dist/nvv-link-server-linux-x64",
+    "build:uos-arm64": "npx pkg index.js --targets node18-linux-arm64 --output dist/nvv-link-server-linux-arm64",
+    "build:win": "npx pkg index.js --targets node18-win-x64 --output dist/nvv-link-server-win-x64.exe"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

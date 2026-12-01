@@ -1,0 +1,616 @@
+<template>
+  <section
+    class="flex h-full w-[260px] shrink-0 flex-col border-r border-[#E5E6EB] bg-[#F5F6F7] select-none"
+    @click="closeSessionMenu"
+  >
+    <!-- Top Search Bar -->
+    <div class="flex h-[56px] shrink-0 items-center gap-2 px-3 pt-1 app-drag">
+      <div
+        class="flex flex-1 items-center gap-1.5 rounded-[4px] bg-[#EAEBEE] px-2.5 h-[28px] app-no-drag focus-within:bg-white focus-within:ring-1 focus-within:ring-[#2F7CF6]"
+      >
+        <Search class="h-3.5 w-3.5 shrink-0 text-[#8F959E]" />
+        <input
+          ref="searchInputRef"
+          v-model="state.searchQuery"
+          type="text"
+          placeholder="搜索联系人、群聊或消息"
+          class="w-full min-w-0 bg-transparent text-[12px] text-[#1F2329] placeholder-[#8F959E] focus:outline-none"
+        />
+        <button
+          v-if="state.searchQuery"
+          type="button"
+          class="text-[#8F959E] hover:text-[#1F2329]"
+          @click="state.searchQuery = ''"
+        >
+          <X class="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      <button
+        type="button"
+        class="flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[4px] bg-[#EAEBEE] text-[#5C6B7F] hover:bg-[#DFE1E5] hover:text-[#1F2329] transition app-no-drag"
+        title="发起单聊 / 创建群聊"
+        @click="openCreateChat"
+      >
+        <Plus class="h-4 w-4" />
+      </button>
+    </div>
+
+    <!-- Unified Aggregated Search Results -->
+    <div v-if="trimmedSearchQuery" class="flex-1 overflow-y-auto">
+      <div
+        v-if="searchContacts.length === 0 && searchGroups.length === 0 && searchMessages.length === 0"
+        class="px-4 py-10 text-center text-[12px] text-[#8F959E]"
+      >
+        未找到与“{{ trimmedSearchQuery }}”相关的联系人、群聊或消息
+      </div>
+
+      <!-- Contacts -->
+      <template v-if="searchContacts.length > 0">
+        <div class="px-3 pt-2.5 pb-1 text-[11px] font-medium text-[#8F959E]">
+          联系人 ({{ searchContacts.length }})
+        </div>
+        <div
+          v-for="contact in searchContacts"
+          :key="'sc-' + contact.id"
+          class="flex h-[54px] cursor-pointer items-center gap-2.5 px-3 hover:bg-[#EAEBEE] transition-colors"
+          @click="openSearchContact(contact)"
+        >
+          <div class="relative shrink-0">
+            <Avatar :name="contact.name" :color="contact.avatarColor" :size="34" />
+            <span
+              class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#F5F6F7]"
+              :class="contact.online ? 'bg-emerald-500' : 'bg-slate-300'"
+            />
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-1">
+              <span class="truncate text-[13px] font-medium text-[#1F2329]">{{ contact.name }}</span>
+              <span class="shrink-0 text-[10.5px]" :class="contact.online ? 'text-emerald-600' : 'text-[#8F959E]'">
+                {{ contact.online ? '在线' : '离线' }}
+              </span>
+            </div>
+            <div class="truncate text-[11px] text-[#8F959E]">
+              {{ contact.dept || '内网部门' }}{{ contact.ip ? ` · ${contact.ip}` : '' }}
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <!-- Groups -->
+      <template v-if="searchGroups.length > 0">
+        <div class="px-3 pt-2.5 pb-1 text-[11px] font-medium text-[#8F959E]">
+          群聊 ({{ searchGroups.length }})
+        </div>
+        <div
+          v-for="session in searchGroups"
+          :key="'sg-' + session.id"
+          class="flex h-[54px] cursor-pointer items-center gap-2.5 px-3 hover:bg-[#EAEBEE] transition-colors"
+          @click="openSearchSession(session.id)"
+        >
+          <Avatar
+            :name="getSessionTitle(session)"
+            :is-group="true"
+            :members="getGroupMembers(session)"
+            :size="34"
+          />
+          <div class="min-w-0 flex-1">
+            <div class="truncate text-[13px] font-medium text-[#1F2329]">{{ getSessionTitle(session) }}</div>
+            <div class="truncate text-[11px] text-[#8F959E]">
+              {{ (session.memberIds || []).length }} 名成员
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <!-- Chat Messages -->
+      <template v-if="searchMessages.length > 0">
+        <div class="px-3 pt-2.5 pb-1 text-[11px] font-medium text-[#8F959E]">
+          聊天记录 ({{ searchMessages.length }})
+        </div>
+        <div
+          v-for="item in searchMessages"
+          :key="'sm-' + item.msg.id"
+          class="flex cursor-pointer items-start gap-2.5 px-3 py-2 hover:bg-[#EAEBEE] transition-colors"
+          @click="openSearchSession(item.session.id)"
+        >
+          <Avatar
+            :name="getSessionTitle(item.session)"
+            :color="getPeerForDm(item.session)?.avatarColor"
+            :is-group="item.session.type === 'group'"
+            :members="getGroupMembers(item.session)"
+            :size="32"
+          />
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-1">
+              <span class="truncate text-[12.5px] font-medium text-[#1F2329]">
+                {{ getSessionTitle(item.session) }}
+              </span>
+              <span class="shrink-0 text-[10.5px] text-[#BBBFC4]">
+                {{ formatSessionTime(item.msg.timestamp) }}
+              </span>
+            </div>
+            <div class="mt-0.5 truncate text-[11.5px] text-[#646A73]">
+              <span class="text-[#8F959E]">{{ item.senderName }}：</span>{{ item.snippet }}
+            </div>
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <!-- Messages Session List -->
+    <div v-else-if="state.activeNav === 'messages'" class="flex-1 overflow-y-auto">
+      <div
+        v-if="sortedSessions.length === 0"
+        class="px-4 py-10 text-center text-[12px] text-[#8F959E]"
+      >
+        {{ state.searchQuery ? '未找到匹配的会话或消息' : '暂无会话，点击右上角 + 发起聊天' }}
+      </div>
+
+      <div
+        v-for="session in sortedSessions"
+        :key="session.id"
+        class="group relative flex h-[64px] cursor-pointer items-center gap-2.5 px-3 transition-colors"
+        :class="
+          state.activeSessionId === session.id
+            ? 'bg-[#2F7CF6]'
+            : session.pinned
+              ? 'bg-[#ECEEF2] hover:bg-[#E4E7EC]'
+              : 'bg-[#F5F6F7] hover:bg-[#EAEBEE]'
+        "
+        @click="selectSession(session.id)"
+        @contextmenu.prevent.stop="openSessionMenu($event, session)"
+      >
+        <!-- Left Avatar + Unread Badge -->
+        <div class="relative shrink-0">
+          <Avatar
+            :name="getSessionTitle(session)"
+            :color="getPeerForDm(session)?.avatarColor"
+            :is-group="session.type === 'group'"
+            :members="getGroupMembers(session)"
+            :size="40"
+          />
+
+          <!-- Online / Offline Dot for DM Sessions -->
+          <span
+            v-if="session.type === 'dm'"
+            class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2"
+            :class="[
+              state.activeSessionId === session.id ? 'border-[#2F7CF6]' : 'border-[#F5F6F7]',
+              getPeerForDm(session)?.online ? 'bg-emerald-500' : 'bg-slate-300'
+            ]"
+            :title="getPeerForDm(session)?.online ? '在线' : '离线'"
+          />
+
+          <!-- Red Dot (muted unread) or Numeric Badge -->
+          <span
+            v-if="session.unreadCount > 0 && session.muted"
+            class="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full border border-white bg-[#FA5151]"
+          />
+          <span
+            v-else-if="session.unreadCount > 0"
+            class="absolute -right-1.5 -top-1.5 min-w-[16px] rounded-full bg-[#FA5151] px-1 text-center text-[10px] font-semibold leading-[16px] text-white shadow-sm"
+          >
+            {{ session.unreadCount > 99 ? '99+' : session.unreadCount }}
+          </span>
+        </div>
+
+        <!-- Middle Title + Preview -->
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center justify-between gap-1.5">
+            <span
+              class="truncate text-[14px] font-normal leading-[20px] flex items-center gap-1"
+              :class="state.activeSessionId === session.id ? 'text-white font-medium' : 'text-[#1F2329]'"
+            >
+              <Pin
+                v-if="session.pinned"
+                class="h-3 w-3 shrink-0"
+                :class="state.activeSessionId === session.id ? 'text-white/90' : 'text-[#2F7CF6]'"
+              />
+              <span class="truncate">{{ getSessionTitle(session) }}</span>
+            </span>
+            <span
+              class="shrink-0 text-[11px] leading-[16px]"
+              :class="state.activeSessionId === session.id ? 'text-white/85' : 'text-[#BBBFC4]'"
+            >
+              {{ formatSessionTime(session.updatedAt) }}
+            </span>
+          </div>
+
+          <div class="mt-0.5 flex items-center justify-between gap-1.5">
+            <p
+              class="truncate text-[12px] leading-[17px]"
+              :class="state.activeSessionId === session.id ? 'text-white/90' : 'text-[#8F959E]'"
+            >
+              <span
+                v-if="session.hasMention && session.unreadCount > 0 && state.activeSessionId !== session.id"
+                class="text-[#FA5151] font-medium mr-0.5"
+              >
+                {{ session.mentionLabel || '[@所有人]' }}
+              </span>
+              {{ getLastPreview(session) || '暂无消息' }}
+            </p>
+            <BellOff
+              v-if="session.muted"
+              class="h-3 w-3 shrink-0"
+              :class="state.activeSessionId === session.id ? 'text-white/75' : 'text-[#BBBFC4]'"
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Contacts Directory List -->
+    <div v-else class="flex-1 overflow-y-auto">
+      <div class="px-3 py-2">
+        <button
+          type="button"
+          class="flex w-full items-center justify-between rounded-[6px] bg-white px-3 py-2 text-[13px] font-medium text-[#1F2329] border border-[#E5E6EB] hover:border-[#2F7CF6] hover:text-[#2F7CF6] transition"
+          @click="openCreateGroup"
+        >
+          <span class="flex items-center gap-2">
+            <Users class="h-4 w-4 text-[#2F7CF6]" />
+            发起内网群聊 / 添加成员
+          </span>
+          <ChevronRight class="h-4 w-4 text-[#8F959E]" />
+        </button>
+      </div>
+
+      <!-- Online Contacts Collapsible Group -->
+      <button
+        type="button"
+        class="flex w-full items-center justify-between px-3 py-1.5 text-[11.5px] font-medium text-[#5C6B7F] hover:bg-[#EAEBEE] transition"
+        @click="showOnlineGroup = !showOnlineGroup"
+      >
+        <span class="flex items-center gap-1">
+          <ChevronDown
+            class="h-3.5 w-3.5 transition-transform"
+            :class="showOnlineGroup ? '' : '-rotate-90'"
+          />
+          在线成员 ({{ onlineContacts.length }})
+        </span>
+      </button>
+
+      <template v-if="showOnlineGroup">
+        <div
+          v-for="contact in onlineContacts"
+          :key="contact.id"
+          class="flex h-[56px] cursor-pointer items-center gap-2.5 px-3 hover:bg-[#EAEBEE] transition-colors"
+          @click="openOrCreateDm(contact)"
+        >
+          <div class="relative shrink-0">
+            <Avatar :name="contact.name" :color="contact.avatarColor" :size="36" />
+            <span class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#F5F6F7] bg-emerald-500" />
+          </div>
+
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-1">
+              <span class="truncate text-[13.5px] font-medium text-[#1F2329]">
+                {{ contact.name }}
+              </span>
+              <span class="text-[10.5px] text-emerald-600 shrink-0">在线</span>
+            </div>
+            <div class="truncate text-[11.5px] text-[#8F959E]">
+              {{ contact.dept || '内网部门' }}
+              <span v-if="contact.ip" class="text-[#BBBFC4]"> · {{ contact.ip }}</span>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <!-- Offline Contacts Collapsible Group -->
+      <button
+        type="button"
+        class="mt-1 flex w-full items-center justify-between px-3 py-1.5 text-[11.5px] font-medium text-[#8F959E] hover:bg-[#EAEBEE] transition"
+        @click="showOfflineGroup = !showOfflineGroup"
+      >
+        <span class="flex items-center gap-1">
+          <ChevronDown
+            class="h-3.5 w-3.5 transition-transform"
+            :class="showOfflineGroup ? '' : '-rotate-90'"
+          />
+          离线成员 ({{ offlineContacts.length }})
+        </span>
+      </button>
+
+      <template v-if="showOfflineGroup">
+        <div
+          v-for="contact in offlineContacts"
+          :key="contact.id"
+          class="flex h-[56px] cursor-pointer items-center gap-2.5 px-3 opacity-75 hover:bg-[#EAEBEE] transition-colors"
+          @click="openOrCreateDm(contact)"
+        >
+          <div class="relative shrink-0">
+            <Avatar :name="contact.name" :color="contact.avatarColor" :size="36" />
+            <span class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#F5F6F7] bg-slate-300" />
+          </div>
+
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-1">
+              <span class="truncate text-[13.5px] font-medium text-[#5C6B7F]">
+                {{ contact.name }}
+              </span>
+              <span class="text-[10.5px] text-[#8F959E] shrink-0">离线</span>
+            </div>
+            <div class="truncate text-[11.5px] text-[#8F959E]">
+              {{ contact.dept || '内网部门' }}
+              <span v-if="contact.ip" class="text-[#BBBFC4]"> · {{ contact.ip }}</span>
+            </div>
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <!-- Session Right-Click Context Menu -->
+    <div
+      v-if="sessionMenu.visible && sessionMenu.session"
+      class="fixed z-50 w-40 rounded-md border border-[#E5E6EB] bg-white py-1 shadow-xl text-[12.5px]"
+      :style="{ left: `${sessionMenu.x}px`, top: `${sessionMenu.y}px` }"
+      @click.stop
+    >
+      <button
+        v-if="sessionMenu.session.type === 'dm'"
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
+        @click="onNudgeSessionPeer"
+      >
+        <Smile class="h-3.5 w-3.5 text-[#2F7CF6]" />
+        拍一拍
+      </button>
+      <button
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
+        @click="onToggleUnread"
+      >
+        <MailOpen class="h-3.5 w-3.5 text-[#5C6B7F]" />
+        {{ (sessionMenu.session.unreadCount || 0) > 0 ? '标为已读' : '标为未读' }}
+      </button>
+      <button
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
+        @click="onTogglePin"
+      >
+        <Pin class="h-3.5 w-3.5 text-[#5C6B7F]" />
+        {{ sessionMenu.session.pinned ? '取消置顶' : '置顶聊天' }}
+      </button>
+      <button
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
+        @click="onToggleMute"
+      >
+        <BellOff class="h-3.5 w-3.5 text-[#5C6B7F]" />
+        {{ sessionMenu.session.muted ? '开启新消息提醒' : '消息免打扰' }}
+      </button>
+      <button
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
+        @click="onHideSession"
+      >
+        <EyeOff class="h-3.5 w-3.5 text-[#5C6B7F]" />
+        不显示该聊天
+      </button>
+      <div class="my-1 border-t border-[#F0F1F4]" />
+      <button
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
+        @click="onClearMessages"
+      >
+        <Eraser class="h-3.5 w-3.5 text-[#5C6B7F]" />
+        清空聊天记录
+      </button>
+      <button
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#FA5151] hover:bg-[#FFF5F5]"
+        @click="onDeleteSession"
+      >
+        <Trash2 class="h-3.5 w-3.5" />
+        删除聊天
+      </button>
+    </div>
+  </section>
+</template>
+
+<script setup>
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import {
+  Search,
+  Plus,
+  X,
+  BellOff,
+  Users,
+  ChevronRight,
+  ChevronDown,
+  Pin,
+  MailOpen,
+  EyeOff,
+  Eraser,
+  Trash2,
+  Smile
+} from 'lucide-vue-next'
+import Avatar from './Avatar.vue'
+import { useImStore } from '../stores/useImStore'
+import { formatSessionTime } from '../utils/time'
+
+const {
+  state,
+  sortedSessions,
+  filteredContacts,
+  selectSession,
+  openOrCreateDm,
+  getContactById,
+  getPeerForDm,
+  getSessionTitle,
+  getLastMessage,
+  getMessagePreview,
+  toggleMuteSession,
+  toggleSessionUnread,
+  toggleSessionPin,
+  hideSession,
+  clearSessionMessages,
+  deleteSession,
+  sendNudge
+} = useImStore()
+
+const sessionMenu = ref({
+  visible: false,
+  x: 0,
+  y: 0,
+  session: null
+})
+
+function openSessionMenu(e, session) {
+  sessionMenu.value = {
+    visible: true,
+    x: Math.min(e.clientX, window.innerWidth - 170),
+    y: Math.min(e.clientY, window.innerHeight - 230),
+    session
+  }
+}
+
+function closeSessionMenu() {
+  sessionMenu.value.visible = false
+}
+
+function onNudgeSessionPeer() {
+  const s = sessionMenu.value.session
+  closeSessionMenu()
+  if (!s || s.type !== 'dm') return
+  const peer = getPeerForDm(s)
+  if (peer) sendNudge(peer, s.id)
+}
+
+function onToggleUnread() {
+  if (sessionMenu.value.session) toggleSessionUnread(sessionMenu.value.session.id)
+  closeSessionMenu()
+}
+
+function onTogglePin() {
+  if (sessionMenu.value.session) toggleSessionPin(sessionMenu.value.session.id)
+  closeSessionMenu()
+}
+
+function onToggleMute() {
+  if (sessionMenu.value.session) toggleMuteSession(sessionMenu.value.session.id)
+  closeSessionMenu()
+}
+
+function onHideSession() {
+  if (sessionMenu.value.session) hideSession(sessionMenu.value.session.id)
+  closeSessionMenu()
+}
+
+function onClearMessages() {
+  if (sessionMenu.value.session) clearSessionMessages(sessionMenu.value.session.id)
+  closeSessionMenu()
+}
+
+function onDeleteSession() {
+  if (sessionMenu.value.session) deleteSession(sessionMenu.value.session.id)
+  closeSessionMenu()
+}
+
+const searchInputRef = ref(null)
+const showOnlineGroup = ref(true)
+const showOfflineGroup = ref(true)
+const onlineContacts = computed(() => filteredContacts.value.filter((c) => c.online))
+const offlineContacts = computed(() => filteredContacts.value.filter((c) => !c.online))
+
+const trimmedSearchQuery = computed(() => state.searchQuery.trim())
+const searchContacts = computed(() => (trimmedSearchQuery.value ? filteredContacts.value : []))
+const searchGroups = computed(() => {
+  const q = trimmedSearchQuery.value.toLowerCase()
+  if (!q) return []
+  return state.sessions.filter((s) => {
+    if (s.type !== 'group' || s.hidden) return false
+    if ((getSessionTitle(s) || '').toLowerCase().includes(q)) return true
+    return (s.memberIds || []).some((id) => (getContactById(id)?.name || '').toLowerCase().includes(q))
+  })
+})
+const searchMessages = computed(() => {
+  const q = trimmedSearchQuery.value.toLowerCase()
+  if (!q) return []
+  const hits = []
+  for (const session of state.sessions) {
+    if (session.hidden) continue
+    const msgs = state.messagesBySession[session.id] || []
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const m = msgs[i]
+      if (m.recalled) continue
+      const text = m.msgType === 'file' ? m.fileName || m.content || '' : m.content || ''
+      if (text.toLowerCase().includes(q)) {
+        hits.push({
+          session,
+          msg: m,
+          senderName: m.senderId === state.currentUser.id ? '我' : getContactById(m.senderId)?.name || m.senderName || '同事',
+          snippet: text
+        })
+      }
+      if (hits.length >= 40) return hits
+    }
+  }
+  return hits.sort((a, b) => (b.msg.timestamp || 0) - (a.msg.timestamp || 0))
+})
+
+function openSearchContact(contact) {
+  state.searchQuery = ''
+  state.activeNav = 'messages'
+  openOrCreateDm(contact)
+}
+
+function openSearchSession(sessionId) {
+  state.searchQuery = ''
+  state.activeNav = 'messages'
+  selectSession(sessionId)
+}
+
+function handleGlobalSearchShortcut(e) {
+  if (e.key === 'Escape') {
+    closeSessionMenu()
+    return
+  }
+  if ((e.ctrlKey || e.metaKey) && e.altKey && e.key.toLowerCase() === 'f') {
+    e.preventDefault()
+    searchInputRef.value?.focus()
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', handleGlobalSearchShortcut)
+  window.addEventListener('click', closeSessionMenu)
+  window.addEventListener('contextmenu', closeSessionMenu)
+  window.addEventListener('blur', closeSessionMenu)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleGlobalSearchShortcut)
+  window.removeEventListener('click', closeSessionMenu)
+  window.removeEventListener('contextmenu', closeSessionMenu)
+  window.removeEventListener('blur', closeSessionMenu)
+})
+
+function getGroupMembers(session) {
+  return (session.memberIds || []).map(
+    (id) => getContactById(id) || { id, name: id, avatarColor: '#2F7CF6' }
+  )
+}
+
+function getLastPreview(session) {
+  const last = getLastMessage(session.id)
+  if (!last) return ''
+  let text = getMessagePreview(last, session)
+  if (session.hasMention && session.unreadCount > 0) {
+    text = text.replace(/^(@所有人|@[^ ]+)\s*/, '')
+  }
+  return text
+}
+
+function openCreateChat() {
+  state.createChatPreset = 'dm'
+  state.showCreateChatModal = true
+}
+
+function openCreateGroup() {
+  state.createChatPreset = 'group'
+  state.showCreateChatModal = true
+}
+</script>

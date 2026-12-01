@@ -1,0 +1,14 @@
+node_modules/
+server/node_modules/
+dist/
+dist-web/
+release/
+server/dist/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+.env
+.env.local
+.vscode/
+.idea/

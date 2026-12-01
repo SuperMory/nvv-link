@@ -1,0 +1,85 @@
+appId: com.nvv.link
+productName: nvv-link
+copyright: Copyright © 2026 Mory <mory88@126.com>
+
+directories:
+  output: release/${version}
+  buildResources: build
+
+files:
+  - dist/**/*
+  - electron/**/*
+  - build/icons/**/*
+  - server/index.js
+  - package.json
+  - "!**/*.map"
+
+asar: true
+
+linux:
+  executableName: nvv-link
+  icon: build/icons
+  category: Network;InstantMessaging;Chat;
+  maintainer: Mory <mory88@126.com>
+  vendor: Mory
+  synopsis: 轻量级企业内网即时通讯客户端
+  description: 专为企业内网与国产统信 UOS 桌面环境打造的极简三栏式即时通讯工具，开箱即用，支持单聊、群聊、截图粘贴与内网文件传输。
+  desktop:
+    entry:
+      Name: nvv-link
+      Name[zh_CN]: 内网Link
+      GenericName: 企业内网即时通讯
+      Comment: 轻量级企业内网即时通讯客户端
+      Exec: /opt/NVV-Link/nvv-link --no-sandbox %U
+      Terminal: "false"
+      Type: Application
+      StartupWMClass: nvv-link
+      Categories: Network;InstantMessaging;Chat;
+  target:
+    - target: deb
+      arch:
+        - x64
+        - arm64
+    - target: AppImage
+      arch:
+        - x64
+
+deb:
+  packageName: nvv-link
+  packageCategory: net
+  priority: optional
+  afterInstall: build/linux/after-install.sh
+  depends:
+    - libnotify4
+    - libxtst6
+    - libnss3
+    - libsecret-1-0
+    - libxss1
+    - libgtk-3-0
+
+appImage:
+  artifactName: "${productName}-${version}-${arch}.AppImage"
+
+win:
+  icon: build/icons/icon.ico
+  signAndEditExecutable: false
+  artifactName: "${productName}-${version}-win-${arch}-${ext}.${ext}"
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 内网Link
+  artifactName: "${productName}-${version}-win-${arch}-setup.${ext}"
+
+portable:
+  artifactName: "${productName}-${version}-win-${arch}-portable.${ext}"

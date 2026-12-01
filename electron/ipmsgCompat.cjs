@@ -1,0 +1,714 @@
+const dgram = require('dgram')
+const net = require('net')
+const os = require('os')
+const fs = require('fs')
+const path = require('path')
+const iconv = require('iconv-lite')
+const { isIpInSubnets, getNetworkInterfacesList } = require('./lanP2p.cjs')
+
+const IPMSG_PORT = 2425
+const IPMSG_VERSION = 1
+
+// IPMsg Command Constants
+const IPMSG_BR_ENTRY = 0x00000001
+const IPMSG_BR_EXIT = 0x00000002
+const IPMSG_ANSENTRY = 0x00000003
+const IPMSG_SENDMSG = 0x00000020
+const IPMSG_RECVMSG = 0x00000021
+const IPMSG_GETFILEDATA = 0x00000060
+
+// Option Flags
+const IPMSG_SENDCHECKOPT = 0x00000100
+const IPMSG_FILEATTACHOPT = 0x00200000
+const IPMSG_UTF8OPT = 0x00800000
+
+const gbkDecoder = new TextDecoder('gbk')
+
+function decodeBufferSmart(buf, forceUtf8 = false) {
+  if (forceUtf8) return buf.toString('utf8')
+  const utf8Str = buf.toString('utf8')
+  // If UTF-8 decoding produces replacement chars (U+FFFD), fallback to GBK
+  if (utf8Str.includes('\uFFFD')) {
+    try {
+      return gbkDecoder.decode(buf)
+    } catch {
+      return utf8Str
+    }
+  }
+  return utf8Str
+}
+
+function parseIpmsgPacket(rawBuf) {
+  // First pass UTF-8 to inspect command flags
+  const preliminary = rawBuf.toString('utf8')
+  const preParts = preliminary.split(':')
+  if (preParts.length < 5) return null
+
+  const cmdNum = Number(preParts[4]) || 0
+  const hasUtf8Flag = (cmdNum & IPMSG_UTF8OPT) !== 0
+  const text = decodeBufferSmart(rawBuf, hasUtf8Flag)
+  const parts = text.split(':')
+  if (parts.length < 5) return null
+
+  const version = parts[0]
+  const packetNo = parts[1]
+  const senderName = parts[2] || '飞鸽用户'
+  const hostName = parts[3] || 'LAN'
+  const command = Number(parts[4]) || 0
+  const rawExtra = parts.slice(5).join(':')
+
+  // Split text message and optional \0-separated file attachment list
+  const nullIdx = rawExtra.indexOf('\0')
+  const body = nullIdx === -1 ? rawExtra : rawExtra.slice(0, nullIdx)
+  const attachRaw = nullIdx === -1 ? '' : rawExtra.slice(nullIdx + 1)
+
+  const attachments = []
+  if ((command & IPMSG_FILEATTACHOPT) !== 0 && attachRaw) {
+    // Format: fileID:filename:sizeHex:mtimeHex:attrHex:\x07...
+    const items = attachRaw.split('\x07').filter(Boolean)
+    for (const item of items) {
+      const f = item.split(':')
+      if (f.length >= 3) {
+        attachments.push({
+          fileId: parseInt(f[0], 10) || 0,
+          fileName: f[1] || 'attachment.bin',
+          fileSize: parseInt(f[2], 16) || 0
+        })
+      }
+    }
+  }
+
+  return {
+    version,
+    packetNo,
+    senderName,
+    hostName,
+    command,
+    mode: command & 0x000000ff,
+    supportsUtf8: hasUtf8Flag,
+    groupName: attachRaw ? attachRaw.split('\0')[0].trim() : '',
+    body,
+    attachments
+  }
+}
+
+function buildIpmsgPacket({
+  packetNo,
+  senderName,
+  hostName,
+  command,
+  extra = '',
+  useUtf8 = false,
+  appendNull = true
+}) {
+  const cleanName = String(senderName || '内网Link').replace(/:/g, '_')
+  const cleanHost = String(hostName || os.hostname()).replace(/:/g, '_')
+  const raw = `${IPMSG_VERSION}:${packetNo}:${cleanName}:${cleanHost}:${command}:${extra}${appendNull ? '\0' : ''}`
+  if (useUtf8) {
+    return Buffer.from(raw, 'utf8')
+  }
+  return iconv.encode(raw, 'gbk')
+}
+
+class IpmsgCompatEngine {
+  constructor() {
+    this.udpSocket = null
+    this.tcpServer = null
+    this.broadcastTimer = null
+    this.pruneTimer = null
+    this.running = false
+    this.lastError = ''
+    this.peers = new Map() // ip -> peer
+    this.outgoingFiles = new Map() // `${packetNo}:${fileId}` -> { fileName, buffer }
+    this.packetSeq = Math.floor(Date.now() / 1000)
+    this.config = {
+      enabled: true,
+      port: IPMSG_PORT,
+      whitelistSubnets: ['192.168.0.0/16', '10.0.0.0/8', '172.16.0.0/12'],
+      autoAcceptFiles: true,
+      autoSaveDir: ''
+    }
+    this.selfUser = {
+      id: 'local',
+      name: '内网Link用户'
+    }
+    this.onPeersChange = () => {}
+    this.onIncomingMessage = () => {}
+  }
+
+  getPort() {
+    const p = Number(this.config.port)
+    return p >= 1 && p <= 65535 ? p : IPMSG_PORT
+  }
+
+  nextPacketNo() {
+    this.packetSeq += 1
+    return String(this.packetSeq)
+  }
+
+  async start({ config, selfUser, onPeersChange, onIncomingMessage }) {
+    await this.stop()
+    if (config) this.config = { ...this.config, ...config }
+    if (selfUser) this.selfUser = { ...this.selfUser, ...selfUser }
+    if (onPeersChange) this.onPeersChange = onPeersChange
+    if (onIncomingMessage) this.onIncomingMessage = onIncomingMessage
+
+    if (!this.config.enabled) return { running: false }
+
+    const port = this.getPort()
+    try {
+      this.lastError = ''
+      await this._startUdp()
+      await this._startTcp()
+      this.running = true
+      this._broadcastEntry()
+      this.sweepLocalSubnets()
+      this.broadcastTimer = setInterval(() => this._broadcastEntry(), 8000)
+      this.pruneTimer = setInterval(() => this._prunePeers(), 6000)
+      return { running: true, port }
+    } catch (err) {
+      this.lastError = err.message || String(err)
+      console.warn(`[IPMsg-${port}] Port ${port} unavailable:`, err.message)
+      await this.stop()
+      return { running: false, error: err.message }
+    }
+  }
+
+  updateConfig(nextConfig) {
+    const prevEnabled = this.config.enabled
+    const prevPort = this.getPort()
+    this.config = { ...this.config, ...nextConfig }
+    const nextPort = this.getPort()
+    if (this.config.enabled && (!prevEnabled || nextPort !== prevPort)) {
+      return this.start({ config: this.config, selfUser: this.selfUser })
+    }
+    if (!this.config.enabled && prevEnabled) {
+      return this.stop().then(() => ({ running: false }))
+    }
+    return Promise.resolve({ running: this.running, port: nextPort })
+  }
+
+  updateSelfUser(user) {
+    this.selfUser = { ...this.selfUser, ...user }
+    if (this.running) {
+      this._broadcastEntry()
+    }
+  }
+
+  _startUdp() {
+    return new Promise((resolve, reject) => {
+      const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true })
+      sock.once('error', (err) => reject(err))
+
+      sock.on('message', (rawBuf, rinfo) => {
+        const peerIp = rinfo.address.replace(/^::ffff:/, '')
+        const localIps = new Set(getNetworkInterfacesList().map((n) => n.address))
+        if (localIps.has(peerIp)) return
+        if (!isIpInSubnets(peerIp, this.config.whitelistSubnets)) return
+
+        const pkt = parseIpmsgPacket(rawBuf)
+        if (!pkt) return
+
+        this._handlePacket(pkt, peerIp)
+      })
+
+      sock.bind(this.getPort(), () => {
+        try {
+          sock.setBroadcast(true)
+        } catch {
+          // ignore
+        }
+        this.udpSocket = sock
+        resolve()
+      })
+    })
+  }
+
+  _startTcp() {
+    return new Promise((resolve) => {
+      const srv = net.createServer((socket) => {
+        socket.on('data', (chunk) => {
+          const pkt = parseIpmsgPacket(chunk)
+          if (!pkt || pkt.mode !== IPMSG_GETFILEDATA) return
+          const [pktNoHex, fileIdHex] = pkt.body.split(':')
+          const key = `${parseInt(pktNoHex, 16)}:${parseInt(fileIdHex, 16)}`
+          const entry = this.outgoingFiles.get(key)
+          if (entry && entry.filePath && fs.existsSync(entry.filePath)) {
+            const rs = fs.createReadStream(entry.filePath)
+            rs.on('error', () => socket.end())
+            rs.pipe(socket)
+          } else if (entry && entry.buffer) {
+            socket.end(entry.buffer)
+          } else {
+            socket.end()
+          }
+        })
+      })
+      srv.on('error', () => {
+        // TCP 2425 optional fallback
+        resolve()
+      })
+      srv.listen(this.getPort(), () => {
+        this.tcpServer = srv
+        resolve()
+      })
+    })
+  }
+
+  _broadcastEntry() {
+    if (!this.udpSocket) return
+    // Broadcast standard GBK BR_ENTRY without IPMSG_UTF8OPT so legacy FeiQ/IPMsg/NeiWangTong register us
+    const buf = buildIpmsgPacket({
+      packetNo: this.nextPacketNo(),
+      senderName: this.selfUser.name,
+      hostName: os.hostname(),
+      command: IPMSG_BR_ENTRY,
+      extra: `${this.selfUser.name}\0内网Link`,
+      useUtf8: false
+    })
+    const nics = getNetworkInterfacesList()
+    const targets = new Set(['255.255.255.255', ...nics.map((n) => n.broadcast).filter(Boolean)])
+    for (const target of targets) {
+      try {
+        this.udpSocket.send(buf, 0, buf.length, this.getPort(), target)
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  // Unicast /24 sweep fallback for corporate networks (e.g. 172.16.x.x) where UDP broadcast is filtered
+  sweepLocalSubnets() {
+    if (!this.udpSocket || !this.running) return
+    const buf = buildIpmsgPacket({
+      packetNo: this.nextPacketNo(),
+      senderName: this.selfUser.name,
+      hostName: os.hostname(),
+      command: IPMSG_BR_ENTRY,
+      extra: `${this.selfUser.name}\0内网Link`,
+      useUtf8: false
+    })
+    const nics = getNetworkInterfacesList()
+    const prefixes = new Set()
+    for (const nic of nics) {
+      if (!isIpInSubnets(nic.address, this.config.whitelistSubnets)) continue
+      const parts = nic.address.split('.')
+      if (parts.length === 4) prefixes.add(`${parts[0]}.${parts[1]}.${parts[2]}`)
+    }
+    for (const cidr of this.config.whitelistSubnets || []) {
+      const [netStr, prefixStr] = String(cidr).trim().split('/')
+      if (Number(prefixStr) === 24) {
+        const parts = netStr.split('.')
+        if (parts.length === 4) prefixes.add(`${parts[0]}.${parts[1]}.${parts[2]}`)
+      }
+    }
+    const port = this.getPort()
+    for (const prefix of prefixes) {
+      for (let i = 1; i <= 254; i++) {
+        const ip = `${prefix}.${i}`
+        if (nics.some((n) => n.address === ip)) continue
+        try {
+          this.udpSocket.send(buf, 0, buf.length, port, ip)
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
+  _sendUdp(ip, buf) {
+    if (!this.udpSocket) return
+    const port = this.getPort()
+    try {
+      this.udpSocket.send(buf, 0, buf.length, port, ip, (err) => {
+        if (err) {
+          console.warn(`[IPMsg-${port}] UDP send to ${ip}:${port} failed:`, err.message)
+        }
+      })
+    } catch (err) {
+      console.warn(`[IPMsg-${port}] UDP send exception to ${ip}:`, err.message)
+    }
+  }
+
+  _handlePacket(pkt, peerIp) {
+    const peerId = `ipmsg-${peerIp}`
+
+    if (pkt.mode === IPMSG_BR_ENTRY || pkt.mode === IPMSG_ANSENTRY) {
+      // Ignore other NVV-Link clients on 2425; they communicate natively via LAN P2P
+      if (pkt.groupName === '内网Link' || pkt.groupName === '内网Elink') return
+
+      const peer = {
+        id: peerId,
+        name: pkt.senderName,
+        empId: '2425',
+        dept: `${pkt.hostName} [飞鸽/内网通]`,
+        ip: peerIp,
+        port: this.getPort(),
+        protocol: 'ipmsg',
+        supportsUtf8: Boolean(pkt.supportsUtf8),
+        status: 'online',
+        avatarColor: '#0EA5E9',
+        online: true,
+        lastSeen: Date.now()
+      }
+      this.peers.set(peerId, peer)
+      this.onPeersChange(this.getPeersList())
+
+      if (pkt.mode === IPMSG_BR_ENTRY) {
+        const useUtf8 = Boolean(pkt.supportsUtf8)
+        const reply = buildIpmsgPacket({
+          packetNo: this.nextPacketNo(),
+          senderName: this.selfUser.name,
+          hostName: os.hostname(),
+          command: IPMSG_ANSENTRY | (useUtf8 ? IPMSG_UTF8OPT : 0),
+          extra: `${this.selfUser.name}\0内网Link`,
+          useUtf8
+        })
+        this._sendUdp(peerIp, reply)
+      }
+      return
+    }
+
+    if (pkt.mode === IPMSG_BR_EXIT) {
+      if (this.peers.delete(peerId)) {
+        this.onPeersChange(this.getPeersList())
+      }
+      return
+    }
+
+    if (pkt.mode === IPMSG_SENDMSG) {
+      // Send receipt ack if requested
+      if ((pkt.command & IPMSG_SENDCHECKOPT) !== 0) {
+        const ack = buildIpmsgPacket({
+          packetNo: this.nextPacketNo(),
+          senderName: this.selfUser.name,
+          hostName: os.hostname(),
+          command: IPMSG_RECVMSG | IPMSG_UTF8OPT,
+          extra: pkt.packetNo
+        })
+        this._sendUdp(peerIp, ack)
+      }
+
+      // Ensure peer exists in contacts
+      if (!this.peers.has(peerId)) {
+        this.peers.set(peerId, {
+          id: peerId,
+          name: pkt.senderName,
+          empId: '2425',
+          dept: `${pkt.hostName} [飞鸽/内网通]`,
+          ip: peerIp,
+          port: this.getPort(),
+          protocol: 'ipmsg',
+          status: 'online',
+          avatarColor: '#0EA5E9',
+          online: true,
+          lastSeen: Date.now()
+        })
+        this.onPeersChange(this.getPeersList())
+      }
+
+      const sessionId = `dm-${[this.selfUser.id, peerId].sort().join('__')}`
+      if (pkt.body && pkt.body.trim()) {
+        this.onIncomingMessage({
+          id: `ipmsg-msg-${pkt.packetNo}-${Date.now()}`,
+          sessionId,
+          senderId: peerId,
+          senderName: pkt.senderName,
+          msgType: 'text',
+          content: pkt.body,
+          timestamp: Date.now(),
+          status: 'sent',
+          recalled: false,
+          sessionMeta: {
+            id: sessionId,
+            type: 'dm',
+            name: pkt.senderName,
+            memberIds: [this.selfUser.id, peerId],
+            updatedAt: Date.now()
+          }
+        })
+      }
+
+      // Fetch any attached files over TCP 2425
+      for (const att of pkt.attachments) {
+        this._downloadIpmsgFile(peerIp, pkt.packetNo, att, peerId, pkt.senderName, sessionId)
+      }
+    }
+  }
+
+  _downloadIpmsgFile(peerIp, packetNo, att, peerId, senderName, sessionId) {
+    const client = new net.Socket()
+    const ext = path.extname(att.fileName || '').toLowerCase()
+    const imageMimeMap = {
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.gif': 'image/gif',
+      '.webp': 'image/webp',
+      '.bmp': 'image/bmp'
+    }
+    const isImage = Boolean(imageMimeMap[ext])
+    const baseSaveDir = this.config.autoSaveDir || path.join(os.tmpdir(), 'NVV-Link')
+    const senderTag = String(senderName || '飞鸽用户').replace(/[\\/:*?"<>|]/g, '_')
+    const saveDir = path.join(baseSaveDir, `${senderTag}_${peerIp || 'unknown'}`)
+    const streamToDisk = !isImage || att.fileSize > 10 * 1024 * 1024
+    let savedLocalPath = ''
+    let writeStream = null
+    const chunks = []
+
+    if (streamToDisk) {
+      fs.mkdirSync(saveDir, { recursive: true })
+      savedLocalPath = path.join(saveDir, path.basename(att.fileName || `file-${Date.now()}.bin`))
+      writeStream = fs.createWriteStream(savedLocalPath)
+    }
+
+    client.setTimeout(30000)
+
+    client.connect(this.getPort(), peerIp, () => {
+      const pktNoHex = Number(packetNo).toString(16)
+      const fileIdHex = Number(att.fileId).toString(16)
+      const req = buildIpmsgPacket({
+        packetNo: this.nextPacketNo(),
+        senderName: this.selfUser.name,
+        hostName: os.hostname(),
+        command: IPMSG_GETFILEDATA | IPMSG_UTF8OPT,
+        extra: `${pktNoHex}:${fileIdHex}:0:`
+      })
+      client.write(req)
+    })
+
+    if (writeStream) {
+      let receivedBytes = 0
+      client.on('data', (d) => {
+        receivedBytes += d.length
+      })
+      client.pipe(writeStream)
+      writeStream.on('finish', () => {
+        if (!receivedBytes) return
+        this.onIncomingMessage({
+          id: `ipmsg-file-${packetNo}-${att.fileId}`,
+          sessionId,
+          senderId: peerId,
+          senderName,
+          msgType: 'file',
+          content: '',
+          fileName: att.fileName,
+          fileSize: receivedBytes,
+          savedLocalPath,
+          timestamp: Date.now(),
+          status: 'sent',
+          recalled: false,
+          sessionMeta: {
+            id: sessionId,
+            type: 'dm',
+            name: senderName,
+            memberIds: [this.selfUser.id, peerId],
+            updatedAt: Date.now()
+          }
+        })
+      })
+    } else {
+      client.on('data', (d) => chunks.push(d))
+      client.on('end', () => {
+        const buf = Buffer.concat(chunks)
+        if (!buf.length) return
+        if (this.config.autoAcceptFiles && this.config.autoSaveDir) {
+          fs.mkdirSync(saveDir, { recursive: true })
+          savedLocalPath = path.join(saveDir, path.basename(att.fileName))
+          fs.writeFileSync(savedLocalPath, buf)
+        }
+        const mime = imageMimeMap[ext] || 'application/octet-stream'
+        const dataUrl = `data:${mime};base64,${buf.toString('base64')}`
+        this.onIncomingMessage({
+          id: `ipmsg-file-${packetNo}-${att.fileId}`,
+          sessionId,
+          senderId: peerId,
+          senderName,
+          msgType: isImage ? 'image' : 'file',
+          content: dataUrl,
+          fileName: att.fileName,
+          fileSize: buf.length,
+          savedLocalPath,
+          timestamp: Date.now(),
+          status: 'sent',
+          recalled: false,
+          sessionMeta: {
+            id: sessionId,
+            type: 'dm',
+            name: senderName,
+            memberIds: [this.selfUser.id, peerId],
+            updatedAt: Date.now()
+          }
+        })
+      })
+    }
+    client.on('error', () => {})
+  }
+
+  sendMessageToPeer(peerIp, msg) {
+    if (!this.udpSocket || !peerIp) {
+      console.warn('[IPMsg-2425] Cannot send message, udpSocket not ready or missing peerIp:', peerIp)
+      return false
+    }
+    const packetNo = this.nextPacketNo()
+    const peer = this.peers.get(`ipmsg-${peerIp}`)
+    const useUtf8 = Boolean(peer?.supportsUtf8)
+    const utf8Opt = useUtf8 ? IPMSG_UTF8OPT : 0
+
+    if (msg.msgType === 'file' || msg.msgType === 'image') {
+      const fileId = 1
+      const fallbackName = msg.msgType === 'image' ? `image-${Date.now()}.png` : 'file.bin'
+      const sendFileName = msg.fileName || fallbackName
+
+      if (msg.filePath && fs.existsSync(msg.filePath)) {
+        const stat = fs.statSync(msg.filePath)
+        this.outgoingFiles.set(`${packetNo}:${fileId}`, {
+          fileName: sendFileName,
+          filePath: msg.filePath
+        })
+        const sizeHex = stat.size.toString(16)
+        const mtimeHex = Math.floor(Date.now() / 1000).toString(16)
+        const attachHeader = `${fileId}:${sendFileName}:${sizeHex}:${mtimeHex}:1:\x07`
+        const pkt = buildIpmsgPacket({
+          packetNo,
+          senderName: this.selfUser.name,
+          hostName: os.hostname(),
+          command: IPMSG_SENDMSG | IPMSG_FILEATTACHOPT | IPMSG_SENDCHECKOPT | utf8Opt,
+          extra: `\0${attachHeader}`,
+          useUtf8
+        })
+        console.log(`[IPMsg-${this.getPort()}] Sending streamed ${msg.msgType} "${sendFileName}" (${stat.size}B) to ${peerIp}`)
+        this._sendUdp(peerIp, pkt)
+        return true
+      }
+
+      if (typeof msg.content === 'string') {
+        const match = msg.content.match(/^data:([^;]+);base64,(.+)$/)
+        if (match) {
+          const buffer = Buffer.from(match[2], 'base64')
+          this.outgoingFiles.set(`${packetNo}:${fileId}`, {
+            fileName: sendFileName,
+            buffer
+          })
+          const sizeHex = buffer.length.toString(16)
+          const mtimeHex = Math.floor(Date.now() / 1000).toString(16)
+          const attachHeader = `${fileId}:${sendFileName}:${sizeHex}:${mtimeHex}:1:\x07`
+          const pkt = buildIpmsgPacket({
+            packetNo,
+            senderName: this.selfUser.name,
+            hostName: os.hostname(),
+            command: IPMSG_SENDMSG | IPMSG_FILEATTACHOPT | IPMSG_SENDCHECKOPT | utf8Opt,
+            extra: `\0${attachHeader}`,
+            useUtf8
+          })
+          console.log(`[IPMsg-${this.getPort()}] Sending ${msg.msgType} "${sendFileName}" to ${peerIp} (utf8=${useUtf8})`)
+          this._sendUdp(peerIp, pkt)
+          return true
+        }
+      }
+    }
+
+    let text = msg.msgType === 'shake' ? '[窗口抖动] 对方抖了抖你的窗口' : msg.content || ''
+    if (msg.quote && msg.quote.senderName) {
+      const qPreview =
+        msg.quote.msgType === 'image'
+          ? '[图片]'
+          : msg.quote.msgType === 'file'
+            ? `[文件] ${msg.quote.fileName || ''}`
+            : String(msg.quote.content || '').slice(0, 60)
+      text = `「引用 ${msg.quote.senderName}: ${qPreview}」\n${text}`
+    }
+    const pkt = buildIpmsgPacket({
+      packetNo,
+      senderName: this.selfUser.name,
+      hostName: os.hostname(),
+      command: IPMSG_SENDMSG | IPMSG_SENDCHECKOPT | utf8Opt,
+      extra: text,
+      useUtf8
+    })
+    console.log(`[IPMsg-2425] Sending text to ${peerIp}:2425 (utf8=${useUtf8}, bytes=${pkt.length})`)
+    this._sendUdp(peerIp, pkt)
+    return true
+  }
+
+  _prunePeers() {
+    const now = Date.now()
+    let changed = false
+    for (const [id, peer] of this.peers.entries()) {
+      if (!isIpInSubnets(peer.ip, this.config.whitelistSubnets) || now - peer.lastSeen > 25000) {
+        this.peers.delete(id)
+        changed = true
+      }
+    }
+    if (changed) {
+      this.onPeersChange(this.getPeersList())
+    }
+  }
+
+  getStatus() {
+    return {
+      running: this.running,
+      port: this.getPort(),
+      lastError: this.lastError,
+      peerCount: this.peers.size
+    }
+  }
+
+  getPeersList() {
+    return Array.from(this.peers.values())
+  }
+
+  async stop() {
+    if (this.broadcastTimer) {
+      clearInterval(this.broadcastTimer)
+      this.broadcastTimer = null
+    }
+    if (this.pruneTimer) {
+      clearInterval(this.pruneTimer)
+      this.pruneTimer = null
+    }
+    if (this.udpSocket && this.running) {
+      const exitPkt = buildIpmsgPacket({
+        packetNo: this.nextPacketNo(),
+        senderName: this.selfUser.name,
+        hostName: os.hostname(),
+        command: IPMSG_BR_EXIT,
+        extra: this.selfUser.name,
+        useUtf8: false
+      })
+      const targets = new Set(['255.255.255.255'])
+      const nics = getNetworkInterfacesList()
+      for (const n of nics) {
+        if (n.broadcast) targets.add(n.broadcast)
+      }
+      for (const p of this.peers.values()) {
+        if (p.ip) targets.add(p.ip)
+      }
+      for (const t of targets) {
+        this._sendUdp(t, exitPkt)
+      }
+      await new Promise((r) => setTimeout(r, 80))
+    }
+    this.running = false
+    this.peers.clear()
+    if (this.udpSocket) {
+      try {
+        this.udpSocket.close()
+      } catch {
+        // ignore
+      }
+      this.udpSocket = null
+    }
+    if (this.tcpServer) {
+      await new Promise((res) => this.tcpServer.close(() => res()))
+      this.tcpServer = null
+    }
+  }
+}
+
+module.exports = {
+  IpmsgCompatEngine,
+  parseIpmsgPacket,
+  buildIpmsgPacket,
+  IPMSG_PORT
+}

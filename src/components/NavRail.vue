@@ -1,0 +1,361 @@
+<template>
+  <aside
+    class="flex h-full w-[60px] shrink-0 flex-col items-center justify-between bg-[#DFE6EE] border-r border-[#D2DCE7] py-3 select-none app-drag"
+  >
+    <!-- Top Section: User Avatar + Core Nav -->
+    <div class="flex flex-col items-center w-full gap-4">
+      <!-- User Avatar + Status Popover -->
+      <div class="relative app-no-drag mt-1">
+        <button
+          type="button"
+          class="relative block rounded-[4px] ring-1 ring-black/10 hover:opacity-90 transition cursor-pointer"
+          :title="`${state.currentUser.name} (${statusLabel}) - 点击修改状态`"
+          @click="showProfilePopover = !showProfilePopover"
+        >
+          <Avatar
+            :name="state.currentUser.name"
+            :color="state.currentUser.avatarColor"
+            :size="40"
+          />
+          <span
+            class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#DFE6EE]"
+            :class="statusDotClass"
+          />
+        </button>
+
+        <!-- Quick Profile & Status Popover -->
+        <div
+          v-if="showProfilePopover"
+          class="fixed left-[68px] top-3 z-50 w-64 rounded-lg border border-[#E5E6EB] bg-white p-3.5 shadow-xl text-left"
+        >
+          <div class="flex items-center gap-3 pb-3 border-b border-[#E5E6EB]">
+            <Avatar
+              :name="state.currentUser.name"
+              :color="state.currentUser.avatarColor"
+              :size="42"
+            />
+            <div class="min-w-0 flex-1">
+              <div class="text-[14px] font-semibold text-[#1F2329] truncate">
+                {{ state.currentUser.name }}
+              </div>
+              <div class="text-[12px] text-[#8F959E] truncate">
+                {{ state.currentUser.dept }} · {{ state.currentUser.empId || '内网终端' }}
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-2.5 space-y-2">
+            <div class="text-[11px] font-medium text-[#8F959E]">在线状态</div>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button
+                v-for="opt in statusOptions"
+                :key="opt.value"
+                type="button"
+                class="flex items-center justify-center gap-1 rounded py-1 text-[12px] border transition"
+                :class="
+                  state.currentUser.status === opt.value
+                    ? 'border-[#2F7CF6] bg-[#EEF5FF] text-[#2F7CF6] font-medium'
+                    : 'border-[#E5E6EB] text-[#646A73] hover:bg-[#F5F6F7]'
+                "
+                @click="changeStatus(opt.value)"
+              >
+                <span class="h-2 w-2 rounded-full" :class="opt.dot" />
+                {{ opt.label }}
+              </button>
+            </div>
+
+            <div class="pt-1 space-y-2">
+              <div>
+                <label class="block text-[11px] font-medium text-[#8F959E] mb-1">姓名 / 昵称</label>
+                <input
+                  v-model="draftName"
+                  type="text"
+                  maxlength="20"
+                  class="w-full rounded border border-[#E5E6EB] px-2 py-1 text-[12px] focus:border-[#2F7CF6] focus:outline-none"
+                  @keyup.enter="saveQuickProfile"
+                />
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <div>
+                  <label class="block text-[11px] font-medium text-[#8F959E] mb-1">工号</label>
+                  <input
+                    v-model="draftEmpId"
+                    type="text"
+                    maxlength="20"
+                    placeholder="选填"
+                    class="w-full rounded border border-[#E5E6EB] px-2 py-1 text-[12px] focus:border-[#2F7CF6] focus:outline-none"
+                    @keyup.enter="saveQuickProfile"
+                  />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-medium text-[#8F959E] mb-1">部门/终端</label>
+                  <input
+                    v-model="draftDept"
+                    type="text"
+                    maxlength="30"
+                    placeholder="选填"
+                    class="w-full rounded border border-[#E5E6EB] px-2 py-1 text-[12px] focus:border-[#2F7CF6] focus:outline-none"
+                    @keyup.enter="saveQuickProfile"
+                  />
+                </div>
+              </div>
+              <div>
+                <label class="block text-[11px] font-medium text-[#8F959E] mb-1">拍一拍后缀</label>
+                <input
+                  v-model="draftNudgeSuffix"
+                  type="text"
+                  maxlength="20"
+                  placeholder="例如：的肩膀（选填）"
+                  class="w-full rounded border border-[#E5E6EB] px-2 py-1 text-[12px] focus:border-[#2F7CF6] focus:outline-none"
+                  @keyup.enter="saveQuickProfile"
+                />
+              </div>
+              <div class="flex gap-1.5 pt-0.5">
+                <button
+                  type="button"
+                  class="flex-1 rounded bg-[#2F7CF6] py-1 text-[12px] text-white hover:bg-[#256AE0]"
+                  @click="saveQuickProfile"
+                >
+                  保存资料
+                </button>
+                <button
+                  type="button"
+                  class="rounded border border-[#E5E6EB] px-2.5 py-1 text-[12px] text-[#5C6B7F] hover:bg-[#F5F6F7]"
+                  @click="openProfileSettings"
+                >
+                  更多设置
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            class="mt-3 w-full rounded border border-[#E5E6EB] py-1 text-[12px] text-[#646A73] hover:bg-[#F5F6F7]"
+            @click="showProfilePopover = false"
+          >
+            关闭
+          </button>
+        </div>
+      </div>
+
+      <!-- Nav Buttons: Messages & Contacts -->
+      <nav class="flex flex-col items-center gap-2 w-full px-1.5 app-no-drag">
+        <!-- Messages Tab -->
+        <button
+          type="button"
+          class="relative flex w-full flex-col items-center justify-center rounded-[8px] py-2 transition"
+          :class="
+            state.activeNav === 'messages'
+              ? 'bg-[#C9D8E8] text-[#2B7CD3]'
+              : 'text-[#5C6B7F] hover:bg-[#D4DFEB]'
+          "
+          @click="state.activeNav = 'messages'"
+        >
+          <MessageCircle
+            class="h-[22px] w-[22px]"
+            :stroke-width="state.activeNav === 'messages' ? 2.2 : 1.8"
+          />
+          <span class="mt-0.5 text-[11px] leading-tight font-medium">消息</span>
+
+          <!-- Unread Badge -->
+          <span
+            v-if="totalUnreadBadge > 0"
+            class="absolute right-1.5 top-1 min-w-[17px] rounded-full bg-[#FA5151] px-1 py-[1px] text-center text-[10px] font-semibold leading-[14px] text-white shadow-sm"
+          >
+            {{ totalUnreadBadge > 99 ? '99+' : totalUnreadBadge }}
+          </span>
+        </button>
+
+        <!-- Contacts Tab -->
+        <button
+          type="button"
+          class="relative flex w-full flex-col items-center justify-center rounded-[8px] py-2 transition"
+          :class="
+            state.activeNav === 'contacts'
+              ? 'bg-[#C9D8E8] text-[#2B7CD3]'
+              : 'text-[#5C6B7F] hover:bg-[#D4DFEB]'
+          "
+          @click="state.activeNav = 'contacts'"
+        >
+          <Network
+            class="h-[22px] w-[22px]"
+            :stroke-width="state.activeNav === 'contacts' ? 2.2 : 1.8"
+          />
+          <span class="mt-0.5 text-[11px] leading-tight font-medium">通讯录</span>
+        </button>
+
+        <!-- Sponsor Button -->
+        <button
+          type="button"
+          class="relative flex w-full flex-col items-center justify-center rounded-[8px] py-2 text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#FA5151] transition"
+          title="赞助支持作者"
+          @click="state.showSponsorModal = true"
+        >
+          <Heart class="h-[20px] w-[20px]" :stroke-width="1.8" />
+          <span class="mt-0.5 text-[11px] leading-tight font-medium">赞助</span>
+        </button>
+      </nav>
+    </div>
+
+    <!-- Bottom Section: Network Status, Lock & Settings -->
+    <div class="flex flex-col items-center gap-2.5 w-full px-1.5 app-no-drag">
+      <!-- Intranet Connection Status Pill -->
+      <button
+        type="button"
+        class="flex flex-col items-center gap-1 rounded-md px-1 py-1.5 hover:bg-[#D4DFEB] transition w-full"
+        :title="connectionTooltip"
+        @click="openModeSettings"
+      >
+        <span class="relative flex h-2.5 w-2.5">
+          <span
+            v-if="state.connectionStatus === 'connected' || state.connectionStatus === 'lan'"
+            class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"
+          />
+          <span class="relative inline-flex rounded-full h-2.5 w-2.5" :class="connDotClass" />
+        </span>
+        <span class="text-[10px] leading-tight text-[#5C6B7F] scale-95 whitespace-nowrap">
+          {{ connShortLabel }}
+        </span>
+      </button>
+
+      <!-- Refresh Network & Contacts -->
+      <button
+        type="button"
+        class="flex h-8 w-8 items-center justify-center rounded-[8px] text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#2B7CD3] transition"
+        title="刷新网络状态与在线用户列表"
+        @click="refreshNetworkAndPeers"
+      >
+        <RefreshCw class="h-[18px] w-[18px]" :stroke-width="1.8" />
+      </button>
+
+      <!-- Lock Screen Button -->
+      <button
+        type="button"
+        class="flex h-8 w-8 items-center justify-center rounded-[8px] text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#2B7CD3] transition"
+        title="锁定界面"
+        @click="lockScreen"
+      >
+        <Lock class="h-[18px] w-[18px]" :stroke-width="1.8" />
+      </button>
+
+      <!-- Settings Gear -->
+      <button
+        type="button"
+        class="flex h-9 w-9 items-center justify-center rounded-[8px] text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#2B7CD3] transition"
+        title="系统设置"
+        @click="openSystemSettings"
+      >
+        <Settings class="h-[20px] w-[20px]" :stroke-width="1.8" />
+      </button>
+    </div>
+  </aside>
+</template>
+
+<script setup>
+import { ref, computed, watch } from 'vue'
+import { MessageCircle, Network, Settings, Lock, Heart, RefreshCw } from 'lucide-vue-next'
+import Avatar from './Avatar.vue'
+import { useImStore } from '../stores/useImStore'
+
+const { state, totalUnreadBadge, updateProfile, lockScreen, refreshNetworkAndPeers } = useImStore()
+
+const showProfilePopover = ref(false)
+const draftName = ref(state.currentUser.name)
+const draftEmpId = ref(state.currentUser.empId || '')
+const draftDept = ref(state.currentUser.dept || '')
+const draftNudgeSuffix = ref(state.currentUser.nudgeSuffix || '')
+
+watch(
+  () => [state.currentUser.name, state.currentUser.empId, state.currentUser.dept, state.currentUser.nudgeSuffix, showProfilePopover.value],
+  () => {
+    draftName.value = state.currentUser.name
+    draftEmpId.value = state.currentUser.empId || ''
+    draftDept.value = state.currentUser.dept || ''
+    draftNudgeSuffix.value = state.currentUser.nudgeSuffix || ''
+  }
+)
+
+const statusOptions = [
+  { value: 'online', label: '在线', dot: 'bg-emerald-500' },
+  { value: 'busy', label: '忙碌', dot: 'bg-amber-500' },
+  { value: 'away', label: '离开', dot: 'bg-slate-400' }
+]
+
+const statusLabel = computed(() => {
+  return statusOptions.find((o) => o.value === state.currentUser.status)?.label || '在线'
+})
+
+const statusDotClass = computed(() => {
+  return statusOptions.find((o) => o.value === state.currentUser.status)?.dot || 'bg-emerald-500'
+})
+
+const connDotClass = computed(() => {
+  switch (state.connectionStatus) {
+    case 'lan':
+    case 'connected':
+      return 'bg-emerald-500'
+    case 'mock':
+      return 'bg-sky-500'
+    case 'connecting':
+    case 'reconnecting':
+      return 'bg-amber-500'
+    default:
+      return 'bg-rose-500'
+  }
+})
+
+const connShortLabel = computed(() => {
+  switch (state.connectionStatus) {
+    case 'lan':
+      return '局域网通'
+    case 'connected':
+      return '内网已连'
+    case 'mock':
+      return '演示模式'
+    case 'connecting':
+    case 'reconnecting':
+      return '连接中...'
+    default:
+      return '未连接'
+  }
+})
+
+const connectionTooltip = computed(() => {
+  if (state.mode === 'lan') return '免服务端局域网直连（自动发现白名单网段内在线用户）'
+  if (state.mode === 'mock') return '当前处于离线演示模式（点击打开系统设置）'
+  if (state.connectionStatus === 'connected') return `内网已连接: ${state.serverUrl}`
+  return `内网连接状态: ${state.connectionStatus} (${state.serverUrl})`
+})
+
+function changeStatus(status) {
+  updateProfile({ status })
+}
+
+function saveQuickProfile() {
+  if (!draftName.value.trim()) return
+  updateProfile({
+    name: draftName.value,
+    empId: draftEmpId.value,
+    dept: draftDept.value,
+    nudgeSuffix: draftNudgeSuffix.value
+  })
+  showProfilePopover.value = false
+}
+
+function openProfileSettings() {
+  showProfilePopover.value = false
+  state.settingsTab = 'profile'
+  state.showSettingsModal = true
+}
+
+function openModeSettings() {
+  state.settingsTab = 'mode'
+  state.showSettingsModal = true
+}
+
+function openSystemSettings() {
+  state.settingsTab = 'system'
+  state.showSettingsModal = true
+}
+</script>
