@@ -1,6 +1,6 @@
 {
   "name": "nvv-link",
-  "version": "1.0.22",
+  "version": "1.0.24",
   "description": "轻量级企业内网即时通讯桌面客户端（适配统信 UOS x86_64 / arm64 与 Windows）",
   "homepage": "https://github.com/SuperMory/nvv-link",
   "author": "Mory <mory88@126.com>",

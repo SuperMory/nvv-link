@@ -4,8 +4,10 @@ const os = require('os')
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
+const { sanitizeFilename, resolveSafeChildPath } = require('./pathSecurity.cjs')
 
 const DISCOVERY_PORT = 41234
+const MAX_EVENT_BODY_BYTES = 32 * 1024 * 1024
 
 function ipToInt(ip) {
   const parts = String(ip).trim().split('.').map(Number)
@@ -95,12 +97,14 @@ class LanP2pEngine {
     this.broadcastTimer = null
     this.pruneTimer = null
     this.peers = new Map() // peerId -> peerInfo
+    this.sharedGroupFiles = new Map() // fileId -> { fileId, filePath, fileName, fileSize, sessionId }
     this.config = {
       bindInterface: '0.0.0.0',
       port: 3001,
       whitelistSubnets: ['192.168.0.0/16', '10.0.0.0/8', '172.16.0.0/12'],
       autoAcceptFiles: true,
-      autoSaveDir: ''
+      autoSaveDir: '',
+      groupFilesIndexPath: ''
     }
     const osName = os.userInfo().username || ''
     const safeDefaultName =
@@ -144,6 +148,7 @@ class LanP2pEngine {
     if (this.config.autoSaveDir) {
       fs.mkdirSync(this.config.autoSaveDir, { recursive: true })
     }
+    this._loadGroupFilesIndex()
 
     await this._startHttpListener()
     await this._startUdpDiscovery()
@@ -167,6 +172,8 @@ class LanP2pEngine {
       return this.start({ config: this.config, selfUser: this.selfUser })
     }
     this._prunePeers()
+    this._broadcastPresence()
+    this.sweepLocalSubnets()
     return Promise.resolve(this.getStatus())
   }
 
@@ -191,10 +198,22 @@ class LanP2pEngine {
 
           if (req.method === 'POST' && req.url === '/p2p/event') {
             const chunks = []
+            let receivedBytes = 0
+            let aborted = false
             req.on('data', (chunk) => {
+              if (aborted) return
+              receivedBytes += chunk.length
+              if (receivedBytes > MAX_EVENT_BODY_BYTES) {
+                aborted = true
+                res.writeHead(413)
+                res.end(JSON.stringify({ error: 'Payload too large' }))
+                req.destroy()
+                return
+              }
               chunks.push(chunk)
             })
             req.on('end', () => {
+              if (aborted) return
               try {
                 const payload = JSON.parse(Buffer.concat(chunks).toString('utf8'))
                 const remoteIp = (req.socket.remoteAddress || '').replace(/^::ffff:/, '')
@@ -202,6 +221,11 @@ class LanP2pEngine {
                   res.writeHead(403)
                   res.end(JSON.stringify({ error: 'IP not in whitelist subnets' }))
                   return
+                }
+
+                if (payload?.data && typeof payload.data === 'object') {
+                  payload.data.senderIp = remoteIp
+                  this._rememberIncomingPeer(payload.data, remoteIp)
                 }
 
                 // Auto-save file in per-peer IP subfolder if enabled
@@ -214,11 +238,11 @@ class LanP2pEngine {
                 ) {
                   const match = payload.data.content.match(/^data:([^;]+);base64,(.+)$/)
                   if (match) {
-                    const safeName = path.basename(payload.data.fileName || `file-${Date.now()}.bin`)
-                    const senderTag = String(payload.data.senderName || '同事').replace(/[\\/:*?"<>|]/g, '_')
-                    const peerDir = path.join(this.config.autoSaveDir, `${senderTag}_${remoteIp || 'unknown'}`)
-                    fs.mkdirSync(peerDir, { recursive: true })
-                    const targetPath = path.join(peerDir, safeName)
+                    const senderTag = sanitizeFilename(payload.data.senderName || '同事', '同事')
+                    const peerFolder = `${senderTag}_${sanitizeFilename(remoteIp || 'unknown', 'unknown')}`
+                    const safeName = sanitizeFilename(payload.data.fileName, `file-${Date.now()}.bin`)
+                    const targetPath = resolveSafeChildPath(this.config.autoSaveDir, peerFolder, safeName)
+                    fs.mkdirSync(path.dirname(targetPath), { recursive: true })
                     fs.writeFileSync(targetPath, Buffer.from(match[2], 'base64'))
                     payload.data.savedLocalPath = targetPath
                   }
@@ -254,18 +278,28 @@ class LanP2pEngine {
               return
             }
             const baseSaveDir = this.config.autoSaveDir || path.join(os.tmpdir(), 'NVV-Link')
-            const senderTag = String(meta.senderName || '同事').replace(/[\\/:*?"<>|]/g, '_')
-            const saveDir = path.join(baseSaveDir, `${senderTag}_${remoteIp || 'unknown'}`)
-            fs.mkdirSync(saveDir, { recursive: true })
-            const safeName = path.basename(meta.fileName || `file-${Date.now()}.bin`)
-            const targetPath = path.join(saveDir, safeName)
+            const senderTag = sanitizeFilename(meta.senderName || '同事', '同事')
+            const peerFolder = `${senderTag}_${sanitizeFilename(remoteIp || 'unknown', 'unknown')}`
+            const safeName = sanitizeFilename(meta.fileName, `file-${Date.now()}.bin`)
+            let targetPath = ''
+            try {
+              targetPath = resolveSafeChildPath(baseSaveDir, peerFolder, safeName)
+            } catch {
+              res.writeHead(400)
+              res.end(JSON.stringify({ error: 'Invalid file path' }))
+              req.destroy()
+              return
+            }
+            fs.mkdirSync(path.dirname(targetPath), { recursive: true })
             const ws = fs.createWriteStream(targetPath)
             req.pipe(ws)
             ws.on('finish', () => {
+              this._rememberIncomingPeer(meta, remoteIp)
               this.onIncomingEvent({
                 type: 'message:new',
                 data: {
                   ...meta,
+                  senderIp: remoteIp,
                   msgType: 'file',
                   content: '',
                   savedLocalPath: targetPath
@@ -278,6 +312,45 @@ class LanP2pEngine {
               res.writeHead(500)
               res.end(JSON.stringify({ error: err.message }))
             })
+            return
+          }
+
+          if (req.method === 'GET' && req.url.startsWith('/p2p/group-file')) {
+            const remoteIp = (req.socket.remoteAddress || '').replace(/^::ffff:/, '')
+            if (!isIpInSubnets(remoteIp, this.config.whitelistSubnets)) {
+              res.writeHead(403)
+              res.end(JSON.stringify({ error: 'IP not in whitelist subnets' }))
+              return
+            }
+            const parsedUrl = new URL(req.url, 'http://127.0.0.1')
+            const fileId = parsedUrl.searchParams.get('id') || ''
+            if (!/^[a-zA-Z0-9_-]{4,128}$/.test(fileId)) {
+              res.writeHead(400)
+              res.end(JSON.stringify({ error: 'Invalid file id' }))
+              return
+            }
+            const entry = this.sharedGroupFiles.get(fileId)
+            if (!entry || !entry.filePath || !fs.existsSync(entry.filePath)) {
+              res.writeHead(404)
+              res.end(JSON.stringify({ error: 'Group file not found' }))
+              return
+            }
+            try {
+              const stat = fs.statSync(entry.filePath)
+              if (!stat.isFile()) {
+                res.writeHead(403)
+                res.end(JSON.stringify({ error: 'Not a regular file' }))
+                return
+              }
+              res.writeHead(200, {
+                'Content-Type': 'application/octet-stream',
+                'Content-Length': stat.size
+              })
+              fs.createReadStream(entry.filePath).pipe(res)
+            } catch (err) {
+              res.writeHead(500)
+              res.end(JSON.stringify({ error: err.message }))
+            }
             return
           }
 
@@ -346,8 +419,14 @@ class LanP2pEngine {
           }
           const prev = this.peers.get(peer.id)
           this.peers.set(peer.id, peer)
-          if (!prev || prev.name !== peer.name || prev.status !== peer.status || prev.ip !== peer.ip || prev.appVersion !== peer.appVersion || prev.bio !== peer.bio) {
+          if (!prev || prev.name !== peer.name || prev.status !== peer.status || prev.ip !== peer.ip || prev.appVersion !== peer.appVersion || prev.bio !== peer.bio || prev.avatar !== peer.avatar) {
             this.onPeersChange(this.getPeersList())
+          }
+          // Unicast reply for cross-subnet discovery where broadcast cannot reach sender
+          const now = Date.now()
+          if (!prev || now - (prev._lastReplyAt || 0) > 4000) {
+            peer._lastReplyAt = now
+            this._sendPresenceToIp(peerIp)
           }
         } catch {
           // ignore malformed packet
@@ -376,9 +455,8 @@ class LanP2pEngine {
     })
   }
 
-  _broadcastPresence() {
-    if (!this.udpSocket) return
-    const payload = Buffer.from(
+  _buildPresenceBuffer() {
+    return Buffer.from(
       JSON.stringify({
         type: 'nvv:presence',
         user: {
@@ -388,6 +466,105 @@ class LanP2pEngine {
         }
       })
     )
+  }
+
+  _sendPresenceToIp(ip) {
+    if (!this.udpSocket || !ip) return
+    const payload = this._buildPresenceBuffer()
+    try {
+      this.udpSocket.send(payload, 0, payload.length, DISCOVERY_PORT, ip)
+    } catch {
+      // ignore
+    }
+  }
+
+  _rememberIncomingPeer(data, remoteIp) {
+    if (!data || !data.senderId || data.senderId === this.selfUser.id || data.senderId === 'system' || !remoteIp) {
+      return
+    }
+    const existing = this.peers.get(data.senderId)
+    const port = Number(data.senderPort) || existing?.port || 3001
+    if (existing) {
+      existing.ip = remoteIp
+      existing.port = port
+      existing.online = true
+      existing.lastSeen = Date.now()
+      if (data.senderName && !existing.name) existing.name = data.senderName
+      return
+    }
+    const peer = {
+      id: data.senderId,
+      name: data.senderName || '内网同事',
+      empId: '',
+      dept: '',
+      bio: '',
+      status: 'online',
+      avatarColor: '#2F7CF6',
+      ip: remoteIp,
+      port,
+      online: true,
+      lastSeen: Date.now()
+    }
+    this.peers.set(peer.id, peer)
+    this.onPeersChange(this.getPeersList())
+    this._probePing(remoteIp, port)
+  }
+
+  _probePing(ip, port = 3001, timeoutMs = 600) {
+    return new Promise((resolve) => {
+      const req = http.get(
+        {
+          hostname: ip,
+          port: Number(port) || 3001,
+          path: '/p2p/ping',
+          timeout: timeoutMs
+        },
+        (res) => {
+          if (res.statusCode !== 200) {
+            res.resume()
+            resolve(false)
+            return
+          }
+          const chunks = []
+          res.on('data', (c) => chunks.push(c))
+          res.on('end', () => {
+            try {
+              const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+              const u = parsed?.user
+              if (u && u.id && u.id !== this.selfUser.id && isIpInSubnets(ip, this.config.whitelistSubnets)) {
+                const peer = {
+                  ...u,
+                  ip,
+                  port: Number(u.port) || Number(port) || 3001,
+                  online: true,
+                  lastSeen: Date.now()
+                }
+                const prev = this.peers.get(peer.id)
+                this.peers.set(peer.id, peer)
+                if (!prev || prev.name !== peer.name || prev.status !== peer.status || prev.ip !== peer.ip || prev.appVersion !== peer.appVersion || prev.bio !== peer.bio) {
+                  this.onPeersChange(this.getPeersList())
+                }
+                resolve(true)
+                return
+              }
+            } catch {
+              // ignore
+            }
+            resolve(false)
+          })
+        }
+      )
+      req.on('error', () => resolve(false))
+      req.on('timeout', () => {
+        req.destroy()
+        resolve(false)
+      })
+    })
+  }
+
+  _broadcastPresence() {
+    if (!this.udpSocket) return
+    const payload = this._buildPresenceBuffer()
     const nics = getNetworkInterfacesList()
     const targets = computeBroadcastTargets(this.config.whitelistSubnets, nics)
     for (const target of targets) {
@@ -397,45 +574,89 @@ class LanP2pEngine {
         // ignore unreachable subnet
       }
     }
+    // Keep cross-subnet peers alive via unicast UDP + HTTP ping fallback
+    const localPrefixes = new Set(
+      nics.map((n) => n.address.split('.').slice(0, 3).join('.'))
+    )
+    const now = Date.now()
+    for (const peer of this.peers.values()) {
+      if (!peer.ip) continue
+      const prefix = peer.ip.split('.').slice(0, 3).join('.')
+      if (!localPrefixes.has(prefix)) {
+        this._sendPresenceToIp(peer.ip)
+        if (now - (peer.lastSeen || 0) > 6000) {
+          this._probePing(peer.ip, peer.port || 3001, 800)
+        }
+      }
+    }
   }
 
-  // Unicast /24 sweep fallback for corporate switches/VLANs (e.g. 172.16.x.x) that drop UDP broadcasts
+  // Unicast /24 sweep + HTTP /p2p/ping fallback for corporate switches/VLANs & Windows multi-NIC cross-subnet discovery
   sweepLocalSubnets() {
     if (!this.udpSocket) return
-    const payload = Buffer.from(
-      JSON.stringify({
-        type: 'nvv:presence',
-        user: {
-          ...this.selfUser,
-          ip: this.getActiveLocalIp(),
-          port: Number(this.config.port || 3001)
-        }
-      })
-    )
+    const payload = this._buildPresenceBuffer()
     const nics = getNetworkInterfacesList()
-    const prefixes = new Set()
+    const localIps = new Set(nics.map((n) => n.address))
+    const sweepIps = new Set()
+
+    const addPrefix24 = (prefix) => {
+      for (let i = 1; i <= 254; i++) {
+        const ip = `${prefix}.${i}`
+        if (!localIps.has(ip)) sweepIps.add(ip)
+      }
+    }
+
     for (const nic of nics) {
       if (!isIpInSubnets(nic.address, this.config.whitelistSubnets)) continue
       const parts = nic.address.split('.')
-      if (parts.length === 4) prefixes.add(`${parts[0]}.${parts[1]}.${parts[2]}`)
+      if (parts.length === 4) addPrefix24(`${parts[0]}.${parts[1]}.${parts[2]}`)
     }
     for (const cidr of this.config.whitelistSubnets || []) {
       const [netStr, prefixStr] = String(cidr).trim().split('/')
-      if (Number(prefixStr) === 24) {
-        const parts = netStr.split('.')
-        if (parts.length === 4) prefixes.add(`${parts[0]}.${parts[1]}.${parts[2]}`)
-      }
-    }
-    for (const prefix of prefixes) {
-      for (let i = 1; i <= 254; i++) {
-        const ip = `${prefix}.${i}`
-        if (nics.some((n) => n.address === ip)) continue
-        try {
-          this.udpSocket.send(payload, 0, payload.length, DISCOVERY_PORT, ip)
-        } catch {
-          // ignore
+      const netInt = ipToInt(netStr)
+      if (netInt === null) continue
+      const prefix = prefixStr !== undefined ? Number(prefixStr) : 24
+      if (Number.isNaN(prefix)) continue
+      if (prefix >= 21 && prefix <= 32) {
+        const mask = (~0 << (32 - prefix)) >>> 0
+        const start = (netInt & mask) >>> 0
+        const end = (netInt | (~mask >>> 0)) >>> 0
+        const total = end - start + 1
+        if (total <= 2048) {
+          for (let cur = start; cur <= end; cur++) {
+            const lastOctet = cur & 255
+            if (prefix < 32 && (lastOctet === 0 || lastOctet === 255)) continue
+            const ip = [(cur >>> 24) & 255, (cur >>> 16) & 255, (cur >>> 8) & 255, cur & 255].join('.')
+            if (!localIps.has(ip)) sweepIps.add(ip)
+          }
         }
       }
+    }
+
+    const targets = Array.from(sweepIps)
+    for (const ip of targets) {
+      try {
+        this.udpSocket.send(payload, 0, payload.length, DISCOVERY_PORT, ip)
+      } catch {
+        // ignore
+      }
+    }
+
+    // Background HTTP /p2p/ping probe in case UDP discovery is blocked across subnets/firewalls
+    const probePort = Number(this.config.port || 3001)
+    if (targets.length > 0 && !this._isHttpSweeping) {
+      this._isHttpSweeping = true
+      const queue = targets.slice()
+      const concurrency = 32
+      const workers = Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
+        while (queue.length > 0) {
+          const ip = queue.shift()
+          if (ip) await this._probePing(ip, probePort, 450)
+        }
+      })
+      Promise.allSettled(workers).finally(() => {
+        this._isHttpSweeping = false
+      })
     }
   }
 
@@ -461,12 +682,17 @@ class LanP2pEngine {
     const body = JSON.stringify(eventPayload)
     const results = []
     const fallbackIp = eventPayload?.data?.sessionMeta?.peerIp || ''
+    const localIps = new Set(getNetworkInterfacesList().map((n) => n.address))
+    localIps.add('127.0.0.1')
 
     for (const uid of targetUserIds) {
       if (uid === this.selfUser.id) continue
       let peer = this.peers.get(uid)
-      if (!peer && fallbackIp) {
-        peer = Array.from(this.peers.values()).find((p) => p.ip === fallbackIp)
+      if (!peer && fallbackIp && !localIps.has(fallbackIp)) {
+        peer = Array.from(this.peers.values()).find((p) => p.ip === fallbackIp) || {
+          ip: fallbackIp,
+          port: Number(eventPayload?.data?.sessionMeta?.peerPort) || 3001
+        }
       }
       if (!peer || !peer.ip) continue
       results.push(this._postJson(peer.ip, peer.port || 3001, '/p2p/event', body))
@@ -481,11 +707,17 @@ class LanP2pEngine {
     if (!filePath || !fs.existsSync(filePath)) return { ok: false, deliveredCount: 0, error: 'File not found' }
     const results = []
     const fallbackIp = msgMeta?.sessionMeta?.peerIp || ''
+    const localIps = new Set(getNetworkInterfacesList().map((n) => n.address))
+    localIps.add('127.0.0.1')
+
     for (const uid of targetUserIds) {
       if (uid === this.selfUser.id) continue
       let peer = this.peers.get(uid)
-      if (!peer && fallbackIp) {
-        peer = Array.from(this.peers.values()).find((p) => p.ip === fallbackIp)
+      if (!peer && fallbackIp && !localIps.has(fallbackIp)) {
+        peer = Array.from(this.peers.values()).find((p) => p.ip === fallbackIp) || {
+          ip: fallbackIp,
+          port: Number(msgMeta?.sessionMeta?.peerPort) || 3001
+        }
       }
       if (!peer || !peer.ip) continue
       results.push(this._streamFile(peer.ip, peer.port || 3001, filePath, msgMeta))
@@ -505,7 +737,7 @@ class LanP2pEngine {
         reject(err)
         return
       }
-      const metaCopy = { ...msgMeta, content: '', filePath: '' }
+      const metaCopy = { ...msgMeta, content: '', filePath: '', savedLocalPath: '' }
       const metaHeader = Buffer.from(JSON.stringify(metaCopy), 'utf8').toString('base64')
       const req = http.request(
         {
@@ -560,6 +792,118 @@ class LanP2pEngine {
       })
       req.write(bodyStr)
       req.end()
+    })
+  }
+
+  _loadGroupFilesIndex() {
+    if (!this.config.groupFilesIndexPath) return
+    try {
+      if (fs.existsSync(this.config.groupFilesIndexPath)) {
+        const list = JSON.parse(fs.readFileSync(this.config.groupFilesIndexPath, 'utf8'))
+        if (Array.isArray(list)) {
+          for (const item of list) {
+            if (item?.fileId && item?.filePath) {
+              this.sharedGroupFiles.set(item.fileId, item)
+            }
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  _saveGroupFilesIndex() {
+    if (!this.config.groupFilesIndexPath) return
+    try {
+      fs.mkdirSync(path.dirname(this.config.groupFilesIndexPath), { recursive: true })
+      fs.writeFileSync(
+        this.config.groupFilesIndexPath,
+        JSON.stringify(Array.from(this.sharedGroupFiles.values()), null, 2),
+        'utf8'
+      )
+    } catch {
+      // ignore
+    }
+  }
+
+  registerGroupFile({ fileId, filePath, fileName, fileSize, sessionId }) {
+    if (!fileId || !filePath || !fs.existsSync(filePath)) {
+      return { ok: false, error: '文件不存在' }
+    }
+    this.sharedGroupFiles.set(fileId, {
+      fileId,
+      filePath,
+      fileName: fileName || path.basename(filePath),
+      fileSize: Number(fileSize) || 0,
+      sessionId: sessionId || ''
+    })
+    this._saveGroupFilesIndex()
+    return { ok: true, port: Number(this.config.port || 3001) }
+  }
+
+  unregisterGroupFile(fileId) {
+    if (!fileId) return { ok: false }
+    const deleted = this.sharedGroupFiles.delete(fileId)
+    if (deleted) this._saveGroupFilesIndex()
+    return { ok: deleted }
+  }
+
+  downloadGroupFile({ host, port = 3001, fileId, fileName, sessionName = '群文件' }) {
+    return new Promise((resolve) => {
+      if (!host || !fileId) {
+        resolve({ ok: false, error: '缺少上传方地址或文件 ID' })
+        return
+      }
+      if (!/^[a-zA-Z0-9_-]{4,128}$/.test(String(fileId))) {
+        resolve({ ok: false, error: '非法的群文件 ID' })
+        return
+      }
+      if (ipToInt(host) === null || host === '127.0.0.1' || !isIpInSubnets(host, this.config.whitelistSubnets)) {
+        resolve({ ok: false, error: '上传方 IP 不在允许的内网白名单网段内' })
+        return
+      }
+      const numPort = Number(port) || 3001
+      if (!Number.isInteger(numPort) || numPort < 1024 || numPort > 65535) {
+        resolve({ ok: false, error: '非法的服务端口' })
+        return
+      }
+      const baseSaveDir = this.config.autoSaveDir || path.join(os.tmpdir(), 'NVV-Link')
+      const safeSession = sanitizeFilename(sessionName || '群文件', '群文件')
+      const safeName = sanitizeFilename(fileName, `group-file-${Date.now()}.bin`)
+      let targetPath = ''
+      try {
+        targetPath = resolveSafeChildPath(baseSaveDir, `群文件_${safeSession}`, safeName)
+      } catch {
+        resolve({ ok: false, error: '非法的目标文件路径' })
+        return
+      }
+      fs.mkdirSync(path.dirname(targetPath), { recursive: true })
+
+      const req = http.get(
+        {
+          hostname: host,
+          port: numPort,
+          path: `/p2p/group-file?id=${encodeURIComponent(fileId)}`,
+          timeout: 15000
+        },
+        (res) => {
+          if (res.statusCode !== 200) {
+            res.resume()
+            resolve({ ok: false, error: `下载失败（HTTP ${res.statusCode}），请确认上传方在线` })
+            return
+          }
+          const ws = fs.createWriteStream(targetPath)
+          res.pipe(ws)
+          ws.on('finish', () => resolve({ ok: true, localPath: targetPath }))
+          ws.on('error', (err) => resolve({ ok: false, error: err.message }))
+        }
+      )
+      req.on('error', (err) => resolve({ ok: false, error: `无法连接上传方：${err.message}` }))
+      req.on('timeout', () => {
+        req.destroy()
+        resolve({ ok: false, error: '下载超时' })
+      })
     })
   }
 

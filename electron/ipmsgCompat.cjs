@@ -5,6 +5,7 @@ const fs = require('fs')
 const path = require('path')
 const iconv = require('iconv-lite')
 const { isIpInSubnets, getNetworkInterfacesList } = require('./lanP2p.cjs')
+const { sanitizeFilename, resolveSafeChildPath } = require('./pathSecurity.cjs')
 
 const IPMSG_PORT = 2425
 const IPMSG_VERSION = 1
@@ -184,6 +185,11 @@ class IpmsgCompatEngine {
     }
     if (!this.config.enabled && prevEnabled) {
       return this.stop().then(() => ({ running: false }))
+    }
+    if (this.running) {
+      this._prunePeers()
+      this._broadcastEntry()
+      this.sweepLocalSubnets()
     }
     return Promise.resolve({ running: this.running, port: nextPort })
   }
@@ -449,16 +455,17 @@ class IpmsgCompatEngine {
     }
     const isImage = Boolean(imageMimeMap[ext])
     const baseSaveDir = this.config.autoSaveDir || path.join(os.tmpdir(), 'NVV-Link')
-    const senderTag = String(senderName || '飞鸽用户').replace(/[\\/:*?"<>|]/g, '_')
-    const saveDir = path.join(baseSaveDir, `${senderTag}_${peerIp || 'unknown'}`)
+    const senderTag = sanitizeFilename(senderName || '飞鸽用户', '飞鸽用户')
+    const peerFolder = `${senderTag}_${sanitizeFilename(peerIp || 'unknown', 'unknown')}`
+    const safeFileName = sanitizeFilename(att.fileName, `file-${Date.now()}.bin`)
     const streamToDisk = !isImage || att.fileSize > 10 * 1024 * 1024
     let savedLocalPath = ''
     let writeStream = null
     const chunks = []
 
     if (streamToDisk) {
-      fs.mkdirSync(saveDir, { recursive: true })
-      savedLocalPath = path.join(saveDir, path.basename(att.fileName || `file-${Date.now()}.bin`))
+      savedLocalPath = resolveSafeChildPath(baseSaveDir, peerFolder, safeFileName)
+      fs.mkdirSync(path.dirname(savedLocalPath), { recursive: true })
       writeStream = fs.createWriteStream(savedLocalPath)
     }
 
@@ -513,8 +520,8 @@ class IpmsgCompatEngine {
         const buf = Buffer.concat(chunks)
         if (!buf.length) return
         if (this.config.autoAcceptFiles && this.config.autoSaveDir) {
-          fs.mkdirSync(saveDir, { recursive: true })
-          savedLocalPath = path.join(saveDir, path.basename(att.fileName))
+          savedLocalPath = resolveSafeChildPath(baseSaveDir, peerFolder, safeFileName)
+          fs.mkdirSync(path.dirname(savedLocalPath), { recursive: true })
           fs.writeFileSync(savedLocalPath, buf)
         }
         const mime = imageMimeMap[ext] || 'application/octet-stream'

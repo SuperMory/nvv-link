@@ -3,6 +3,7 @@ import { dbGet, dbSet, dbClearAll } from '../utils/db'
 import { createMockState } from '../services/mockData'
 import { imClient } from '../services/imClient'
 import { isNativeElinkUser, sortContactsByElinkAndAlpha } from '../utils/contacts'
+import { isVersionOlderThan } from '../utils/version'
 
 const STORAGE_KEYS = {
   PROFILE: 'nvv_profile_v2',
@@ -32,6 +33,7 @@ function generateUniqueUserId() {
 
 const state = reactive({
   initialized: false,
+  onboarded: true,
   showOnboarding: false,
   mode: isElectronEnv ? 'lan' : 'mock', // 'lan' (serverless P2P) | 'live' (WS server) | 'mock' (demo)
   connectionStatus: isElectronEnv ? 'lan' : 'mock', // 'lan' | 'mock' | 'connected' | 'connecting' | 'reconnecting' | 'disconnected'
@@ -51,6 +53,7 @@ const state = reactive({
     ip: '127.0.0.1',
     status: 'online',
     avatarColor: '#2F7CF6',
+    avatar: '',
     appVersion: ''
   },
 
@@ -91,6 +94,11 @@ function showToast(msg) {
   }, 2600)
 }
 
+function isSelfIp(ip) {
+  if (!ip) return false
+  return ip === '127.0.0.1' || (state.currentUser.ip && ip === state.currentUser.ip)
+}
+
 function getContactById(id) {
   return state.contacts.find((c) => c.id === id) || null
 }
@@ -102,7 +110,8 @@ function getPeerForDm(session) {
     members.find((id) => id !== state.currentUser.id && (getContactById(id) || String(id).startsWith('ipmsg-'))) ||
     members.find((id) => id !== state.currentUser.id)
   const direct = getContactById(peerId)
-  const targetIp = direct?.ip || session.peerIp || (String(peerId || '').startsWith('ipmsg-') ? String(peerId).slice(6) : '')
+  const rawTargetIp = direct?.ip || (!isSelfIp(session.peerIp) ? session.peerIp : '') || (String(peerId || '').startsWith('ipmsg-') ? String(peerId).slice(6) : '')
+  const targetIp = isSelfIp(rawTargetIp) ? '' : rawTargetIp
   // Always prefer an online native LAN ELink peer on the same IP over an ipmsg- fallback
   if (targetIp) {
     const onlineNative = state.contacts.find(
@@ -119,13 +128,14 @@ function getPeerForDm(session) {
 
 function findExistingDmSession(peerId, peerIp = '') {
   if (!peerId && !peerIp) return null
+  const validIp = peerIp && !isSelfIp(peerIp) ? peerIp : ''
   return (
     state.sessions.find((s) => {
       if (s.type !== 'dm') return false
       if (peerId && (s.memberIds || []).includes(peerId)) return true
-      if (peerIp) {
-        if (s.peerIp === peerIp) return true
-        if ((s.memberIds || []).some((id) => id === `ipmsg-${peerIp}` || getContactById(id)?.ip === peerIp)) {
+      if (validIp) {
+        if (s.peerIp === validIp && !isSelfIp(s.peerIp)) return true
+        if ((s.memberIds || []).some((id) => id === `ipmsg-${validIp}` || getContactById(id)?.ip === validIp)) {
           return true
         }
       }
@@ -142,9 +152,13 @@ function deduplicateDmSessions() {
       kept.push(s)
       continue
     }
+    if (isSelfIp(s.peerIp)) {
+      s.peerIp = ''
+    }
     const peer = getPeerForDm(s)
     const peerId = peer?.id || (s.memberIds || []).find((id) => id !== state.currentUser.id) || ''
-    const peerIp = peer?.ip || s.peerIp || (String(peerId).startsWith('ipmsg-') ? String(peerId).slice(6) : '')
+    const rawPeerIp = peer?.ip || s.peerIp || (String(peerId).startsWith('ipmsg-') ? String(peerId).slice(6) : '')
+    const peerIp = isSelfIp(rawPeerIp) ? '' : rawPeerIp
     const dedupKey = peerIp ? `ip:${peerIp}` : peerId ? `id:${peerId}` : `sid:${s.id}`
 
     if (peer?.name) s.name = peer.name
@@ -230,7 +244,8 @@ async function persistAll() {
     dbSet(STORAGE_KEYS.PROFILE, {
       currentUser: state.currentUser,
       mode: state.mode,
-      serverUrl: state.serverUrl
+      serverUrl: state.serverUrl,
+      onboarded: state.onboarded
     }),
     dbSet(STORAGE_KEYS.CONTACTS, state.contacts),
     dbSet(isMock ? STORAGE_KEYS.MOCK_SESSIONS : STORAGE_KEYS.SESSIONS, state.sessions),
@@ -253,28 +268,136 @@ function triggerDesktopNotification(title, body, sessionId) {
   }
 }
 
+function buildGroupSessionMeta(session) {
+  if (!session) return null
+  const memberIds = toPlainData(session.memberIds || [])
+  const groupFiles = toPlainData(session.groupFiles || []).map((f) => ({ ...f, localPath: '' }))
+  return {
+    id: session.id,
+    type: 'group',
+    name: session.name,
+    ownerId: session.ownerId || memberIds[0] || '',
+    announcement: session.announcement || '',
+    groupFiles,
+    memberIds,
+    updatedAt: session.updatedAt || Date.now()
+  }
+}
+
+function mergeGroupFiles(session, incomingFiles = []) {
+  if (!session || !Array.isArray(incomingFiles) || incomingFiles.length === 0) return
+  session.groupFiles = Array.isArray(session.groupFiles) ? session.groupFiles : []
+  const existingIds = new Set(session.groupFiles.map((f) => f.id))
+  let added = false
+  for (const f of incomingFiles) {
+    if (f?.id && !existingIds.has(f.id)) {
+      existingIds.add(f.id)
+      const sanitized =
+        f.uploaderId && f.uploaderId !== state.currentUser.id ? { ...f, localPath: '' } : f
+      session.groupFiles.unshift(sanitized)
+      added = true
+    }
+  }
+  if (added) {
+    session.groupFiles.sort((a, b) => (b.uploadedAt || 0) - (a.uploadedAt || 0))
+  }
+}
+
+const lastGroupSyncAt = new Map()
+
+function requestGroupSync(sessionId, force = false) {
+  if (state.mode !== 'lan' || !window.electronAPI?.sendLanEvent) return
+  const session = state.sessions.find((s) => s.id === sessionId)
+  if (!session || session.type !== 'group') return
+  const now = Date.now()
+  if (!force && now - (lastGroupSyncAt.get(sessionId) || 0) < 3000) return
+  lastGroupSyncAt.set(sessionId, now)
+
+  const targets = toPlainData(
+    (session.memberIds || []).filter((id) => id !== state.currentUser.id && !String(id).startsWith('ipmsg-'))
+  )
+  if (targets.length === 0) return
+  window.electronAPI.sendLanEvent(targets, {
+    type: 'session:sync_request',
+    data: {
+      sessionId: session.id,
+      requesterId: state.currentUser.id
+    }
+  })
+}
+
 function handleIncomingMessage(msg) {
   if (!msg || !msg.sessionId) return
 
-  const senderContact = getContactById(msg.senderId)
-  const senderIp =
-    senderContact?.ip || (String(msg.senderId || '').startsWith('ipmsg-') ? String(msg.senderId).slice(6) : '')
+  let senderContact = getContactById(msg.senderId)
+  const rawSenderIp =
+    senderContact?.ip ||
+    msg.senderIp ||
+    (String(msg.senderId || '').startsWith('ipmsg-') ? String(msg.senderId).slice(6) : '')
+  const senderIp = isSelfIp(rawSenderIp) ? '' : rawSenderIp
+
+  // Auto-register unknown LAN sender into contacts so replying always has a valid peer & IP
+  if (
+    msg.senderId &&
+    msg.senderId !== state.currentUser.id &&
+    msg.senderId !== 'system' &&
+    !senderContact &&
+    senderIp
+  ) {
+    senderContact = {
+      id: msg.senderId,
+      name: msg.senderName || '内网同事',
+      empId: '',
+      dept: '',
+      bio: '',
+      ip: senderIp,
+      port: Number(msg.senderPort) || 3001,
+      online: true,
+      status: 'online',
+      avatarColor: '#2F7CF6'
+    }
+    state.contacts.push(senderContact)
+  } else if (senderContact && senderIp && !senderContact.ip) {
+    senderContact.ip = senderIp
+    senderContact.online = true
+  }
 
   // Ensure session exists automatically for serverless P2P DM or group messages
+  const isGroupMsg = msg.sessionMeta?.type === 'group' || String(msg.sessionId).startsWith('group-')
   let session = state.sessions.find((s) => s.id === msg.sessionId)
-  if (!session && (!msg.sessionMeta || msg.sessionMeta.type === 'dm') && (msg.senderId || senderIp)) {
+  if (!session && !isGroupMsg && (!msg.sessionMeta || msg.sessionMeta.type === 'dm') && (msg.senderId || senderIp)) {
     session = findExistingDmSession(msg.senderId, senderIp)
     if (session) {
       msg.sessionId = session.id
       if (msg.senderId && !(session.memberIds || []).includes(msg.senderId)) {
         session.memberIds = [state.currentUser.id, msg.senderId]
       }
+      if (senderIp) session.peerIp = senderIp
     }
   }
   if (!session && msg.sessionMeta) {
-    session = { ...msg.sessionMeta, peerIp: senderIp || msg.sessionMeta.peerIp || '', unreadCount: 0, hasMention: false }
+    const isDmMeta = msg.sessionMeta.type === 'dm'
+    session = {
+      ...msg.sessionMeta,
+      // Note: sender's sessionMeta.peerIp is our own IP for DM, so always use senderIp for DM!
+      peerIp: isDmMeta ? senderIp : (isSelfIp(msg.sessionMeta.peerIp) ? '' : msg.sessionMeta.peerIp || ''),
+      unreadCount: 0,
+      hasMention: false
+    }
     state.sessions.unshift(session)
-  } else if (!session && msg.senderId) {
+  } else if (!session && isGroupMsg) {
+    session = {
+      id: msg.sessionId,
+      type: 'group',
+      name: '内网群聊',
+      memberIds: msg.senderId && msg.senderId !== 'system' ? [state.currentUser.id, msg.senderId] : [state.currentUser.id],
+      unreadCount: 0,
+      hasMention: false,
+      muted: false,
+      updatedAt: msg.timestamp || Date.now()
+    }
+    state.sessions.unshift(session)
+  } else if (!session && msg.senderId && msg.senderId !== 'system') {
     session = {
       id: msg.sessionId,
       type: 'dm',
@@ -291,7 +414,15 @@ function handleIncomingMessage(msg) {
 
   if (session) {
     session.hidden = false
+    if (session.type === 'group' && Array.isArray(msg.sessionMeta?.groupFiles)) {
+      mergeGroupFiles(session, msg.sessionMeta.groupFiles)
+    }
     if (session.type === 'dm') {
+      if (senderIp && isSelfIp(session.peerIp)) {
+        session.peerIp = senderIp
+      } else if (senderIp && !session.peerIp) {
+        session.peerIp = senderIp
+      }
       if (senderContact?.name || msg.senderName) {
         session.name = senderContact?.name || msg.senderName
       }
@@ -461,6 +592,17 @@ function mergeLanPeers(peers = []) {
   deduplicateDmSessions()
   dbSet(STORAGE_KEYS.CONTACTS, state.contacts)
   resendOfflineMessages()
+
+  // Sync group metadata/files for groups whose members are online (handles upgraded/reconnected clients)
+  for (const s of state.sessions) {
+    if (s.type !== 'group') continue
+    const hasOnlineMember = (s.memberIds || []).some(
+      (id) => id !== state.currentUser.id && getContactById(id)?.online
+    )
+    if (hasOnlineMember) {
+      requestGroupSync(s.id, false)
+    }
+  }
 }
 
 async function resendOfflineMessages() {
@@ -607,6 +749,66 @@ function bindClientEvents() {
             if (s.announcement !== undefined && existing.announcement === undefined) {
               existing.announcement = s.announcement
             }
+            if (Array.isArray(s.groupFiles)) {
+              mergeGroupFiles(existing, s.groupFiles)
+            }
+            persistAll()
+          }
+        }
+      } else if (payload.type === 'session:sync_request') {
+        const { sessionId, requesterId } = payload.data || {}
+        const session = state.sessions.find((s) => s.id === sessionId)
+        if (
+          session &&
+          session.type === 'group' &&
+          requesterId &&
+          requesterId !== state.currentUser.id &&
+          (session.memberIds || []).includes(requesterId) &&
+          window.electronAPI?.sendLanEvent
+        ) {
+          window.electronAPI.sendLanEvent([requesterId], {
+            type: 'session:sync_response',
+            data: {
+              sessionId: session.id,
+              sessionMeta: buildGroupSessionMeta(session)
+            }
+          })
+        }
+      } else if (payload.type === 'session:sync_response') {
+        const { sessionId, sessionMeta } = payload.data || {}
+        const session = state.sessions.find((s) => s.id === sessionId)
+        if (session && session.type === 'group' && sessionMeta) {
+          if (Array.isArray(sessionMeta.groupFiles)) {
+            mergeGroupFiles(session, sessionMeta.groupFiles)
+          }
+          if (sessionMeta.name && sessionMeta.updatedAt > (session.updatedAt || 0)) {
+            session.name = sessionMeta.name
+          }
+          if (sessionMeta.announcement !== undefined && !session.announcement && sessionMeta.announcement) {
+            session.announcement = sessionMeta.announcement
+          }
+          persistAll()
+        }
+      } else if (payload.type === 'session:group_file_added') {
+        const { sessionId, file, sessionMeta } = payload.data || {}
+        let session = state.sessions.find((s) => s.id === sessionId)
+        if (!session && sessionMeta) {
+          session = { ...sessionMeta, unreadCount: 0, hasMention: false }
+          state.sessions.unshift(session)
+          state.messagesBySession[session.id] = state.messagesBySession[session.id] || []
+        }
+        if (session && file) {
+          mergeGroupFiles(session, [file])
+          persistAll()
+        }
+      } else if (payload.type === 'session:group_file_removed') {
+        const { sessionId, fileId, operatorId } = payload.data || {}
+        const session = state.sessions.find((s) => s.id === sessionId)
+        if (session && fileId && Array.isArray(session.groupFiles)) {
+          const target = session.groupFiles.find((f) => f.id === fileId)
+          const ownerId = session.ownerId || session.memberIds?.[0]
+          if (target && (operatorId === ownerId || operatorId === target.uploaderId)) {
+            session.groupFiles = session.groupFiles.filter((f) => f.id !== fileId)
             persistAll()
           }
         }
@@ -632,6 +834,14 @@ function bindClientEvents() {
           session.announcementAuthor = author || ''
           persistAll()
         }
+      } else if (payload.type === 'session:name_updated') {
+        const { sessionId, name, updatedAt } = payload.data || {}
+        const session = state.sessions.find((s) => s.id === sessionId)
+        if (session && name) {
+          session.name = name
+          session.updatedAt = updatedAt || Date.now()
+          persistAll()
+        }
       } else if (payload.type === 'session:member_removed') {
         const { sessionId, memberId, memberIds, operatorName } = payload.data || {}
         const idx = state.sessions.findIndex((s) => s.id === sessionId)
@@ -648,6 +858,22 @@ function bindClientEvents() {
           }
           persistAll()
         }
+      } else if (payload.type === 'session:member_left') {
+        const { sessionId, memberId, memberIds } = payload.data || {}
+        const session = state.sessions.find((s) => s.id === sessionId)
+        if (session) {
+          if (Array.isArray(memberIds)) {
+            session.memberIds = memberIds
+          } else if (memberId) {
+            session.memberIds = (session.memberIds || []).filter((id) => id !== memberId)
+          }
+          persistAll()
+        }
+      } else if (
+        payload?.minAppVersion &&
+        isVersionOlderThan(state.currentUser.appVersion, payload.minAppVersion)
+      ) {
+        showToast(`收到新版功能消息（需 v${payload.minAppVersion}+），当前版本过低，建议升级客户端`)
       }
     })
 
@@ -770,9 +996,18 @@ async function initStore() {
     imClient.connectLive(state.serverUrl, state.currentUser)
   }
 
-  state.showOnboarding = false
+  const needsOnboarding = !savedProfile?.currentUser || savedProfile.onboarded !== true
+  state.onboarded = !needsOnboarding
+  state.showOnboarding = needsOnboarding
   state.initialized = true
   await persistAll()
+}
+
+function completeOnboarding(profileData = {}) {
+  updateProfile(profileData)
+  state.onboarded = true
+  state.showOnboarding = false
+  persistAll()
 }
 
 function sendReadReceipt(session) {
@@ -795,6 +1030,9 @@ function selectSession(sessionId) {
     session.unreadCount = 0
     session.hasMention = false
     sendReadReceipt(session)
+    if (session.type === 'group') {
+      requestGroupSync(session.id, false)
+    }
     persistAll()
   }
 }
@@ -961,8 +1199,15 @@ function addMembersToActiveSession(memberIds) {
   }
   state.messagesBySession[session.id].push(sysMsg)
   if (state.mode === 'lan' && window.electronAPI) {
-    window.electronAPI.sendLanEvent(toPlainData(merged), { type: 'session:created', data: toPlainData(session) })
-    window.electronAPI.sendLanEvent(toPlainData(merged), { type: 'message:new', data: toPlainData(sysMsg) })
+    const syncSession = {
+      ...toPlainData(session),
+      groupFiles: toPlainData(session.groupFiles || []).map((f) => ({ ...f, localPath: '' }))
+    }
+    window.electronAPI.sendLanEvent(toPlainData(merged), { type: 'session:created', data: syncSession })
+    window.electronAPI.sendLanEvent(toPlainData(merged), {
+      type: 'message:new',
+      data: toPlainData({ ...sysMsg, sessionMeta: buildGroupSessionMeta(session) })
+    })
   }
   persistAll()
 }
@@ -1008,7 +1253,7 @@ function removeMemberFromGroup(sessionId, memberId) {
     })
     window.electronAPI.sendLanEvent(toPlainData(nextMembers), {
       type: 'message:new',
-      data: toPlainData(sysMsg)
+      data: toPlainData({ ...sysMsg, sessionMeta: buildGroupSessionMeta(session) })
     })
   }
   persistAll()
@@ -1042,6 +1287,55 @@ function dissolveGroup(sessionId) {
   }
   persistAll()
   showToast(`已解散群聊「${groupName}」`)
+}
+
+function leaveGroup(sessionId) {
+  const session = state.sessions.find((s) => s.id === sessionId)
+  if (!session || session.type !== 'group') return
+  const ownerId = session.ownerId || session.memberIds?.[0]
+  if (ownerId === state.currentUser.id) {
+    showToast('群主不能直接退出群聊，请使用解散群聊')
+    return
+  }
+  const groupName = session.name || '群聊'
+  const remainingMembers = (session.memberIds || []).filter((id) => id !== state.currentUser.id)
+  session.memberIds = remainingMembers
+  const now = Date.now()
+  const sysMsg = {
+    id: `sys-${now}-${Math.random().toString(36).slice(2, 5)}`,
+    sessionId: session.id,
+    senderId: 'system',
+    senderName: '系统',
+    msgType: 'system',
+    content: `${state.currentUser.name} 退出了群聊`,
+    timestamp: now
+  }
+
+  const idx = state.sessions.findIndex((s) => s.id === sessionId)
+  if (idx !== -1) state.sessions.splice(idx, 1)
+  delete state.messagesBySession[sessionId]
+  if (state.activeSessionId === sessionId) {
+    state.activeSessionId = state.sessions[0]?.id || ''
+  }
+
+  const lanTargets = toPlainData(remainingMembers.filter((id) => !String(id).startsWith('ipmsg-')))
+  if (state.mode === 'lan' && window.electronAPI && lanTargets.length > 0) {
+    window.electronAPI.sendLanEvent(lanTargets, {
+      type: 'session:member_left',
+      data: {
+        sessionId,
+        memberId: state.currentUser.id,
+        memberName: state.currentUser.name,
+        memberIds: toPlainData(remainingMembers)
+      }
+    })
+    window.electronAPI.sendLanEvent(lanTargets, {
+      type: 'message:new',
+      data: toPlainData({ ...sysMsg, sessionMeta: { ...buildGroupSessionMeta(session), memberIds: toPlainData(remainingMembers) } })
+    })
+  }
+  persistAll()
+  showToast(`已退出群聊「${groupName}」`)
 }
 
 function updateGroupAnnouncement(sessionId, announcement) {
@@ -1086,11 +1380,55 @@ function updateGroupAnnouncement(sessionId, announcement) {
     })
     window.electronAPI.sendLanEvent(members, {
       type: 'message:new',
-      data: toPlainData(sysMsg)
+      data: toPlainData({ ...sysMsg, sessionMeta: buildGroupSessionMeta(session) })
     })
   }
   persistAll()
   showToast(trimmed ? '群公告已更新' : '群公告已清空')
+}
+
+function updateGroupName(sessionId, newName) {
+  const session = state.sessions.find((s) => s.id === sessionId)
+  if (!session || session.type !== 'group') return
+  const trimmed = String(newName || '').trim()
+  if (!trimmed) {
+    showToast('群名称不能为空')
+    return
+  }
+  if (trimmed === session.name) return
+  const now = Date.now()
+  session.name = trimmed
+  session.updatedAt = now
+
+  const sysMsg = {
+    id: `sys-${now}-${Math.random().toString(36).slice(2, 5)}`,
+    sessionId: session.id,
+    senderId: 'system',
+    senderName: '系统',
+    msgType: 'system',
+    content: `${state.currentUser.name} 将群名修改为“${trimmed}”`,
+    timestamp: now
+  }
+  state.messagesBySession[session.id] = state.messagesBySession[session.id] || []
+  state.messagesBySession[session.id].push(sysMsg)
+
+  const members = toPlainData((session.memberIds || []).filter((id) => !String(id).startsWith('ipmsg-')))
+  if (state.mode === 'lan' && window.electronAPI && members.length > 0) {
+    window.electronAPI.sendLanEvent(members, {
+      type: 'session:name_updated',
+      data: {
+        sessionId: session.id,
+        name: trimmed,
+        updatedAt: now
+      }
+    })
+    window.electronAPI.sendLanEvent(members, {
+      type: 'message:new',
+      data: toPlainData({ ...sysMsg, sessionMeta: buildGroupSessionMeta(session) })
+    })
+  }
+  persistAll()
+  showToast('群名称已更新')
 }
 
 async function sendMessage({
@@ -1160,6 +1498,7 @@ async function sendMessage({
       session.type === 'group'
         ? memberIds.filter((id) => !String(id).startsWith('ipmsg-'))
         : memberIds
+    const dmTargetIp = resolvedPeer?.ip || (!isSelfIp(session.peerIp) ? session.peerIp : '')
     const sessionMeta =
       session.type === 'group'
         ? {
@@ -1168,6 +1507,7 @@ async function sendMessage({
             name: session.name,
             ownerId: session.ownerId || memberIds[0] || '',
             announcement: session.announcement || '',
+            groupFiles: toPlainData(session.groupFiles || []),
             memberIds,
             updatedAt: session.updatedAt
           }
@@ -1175,12 +1515,13 @@ async function sendMessage({
             id: session.id,
             type: 'dm',
             name: state.currentUser.name,
-            peerIp: resolvedPeer?.ip || session.peerIp || '',
+            peerIp: dmTargetIp,
+            peerPort: resolvedPeer?.port || 3001,
             memberIds,
             updatedAt: session.updatedAt
           }
 
-    if (session.type === 'dm' && (!resolvedPeer || !resolvedPeer.online)) {
+    if (session.type === 'dm' && !dmTargetIp && (!resolvedPeer || !resolvedPeer.online)) {
       msg.status = 'failed'
       msg.pendingOffline = true
       persistAll()
@@ -1190,7 +1531,7 @@ async function sendMessage({
 
     const res = await window.electronAPI.sendLanEvent(lanTargetIds, {
       type: 'message:new',
-      data: toPlainData({ ...msg, sessionMeta })
+      data: toPlainData({ ...msg, savedLocalPath: '', sessionMeta })
     })
     if (session.type === 'dm' && !res?.ok) {
       msg.status = 'failed'
@@ -1309,7 +1650,7 @@ function recallMessage(sessionId, messageId) {
   }
 }
 
-function updateProfile({ name, empId, dept, bio, status, nudgeSuffix }) {
+function updateProfile({ name, empId, dept, bio, status, nudgeSuffix, avatar }) {
   state.currentUser = {
     ...state.currentUser,
     name: (name || state.currentUser.name).trim(),
@@ -1317,6 +1658,7 @@ function updateProfile({ name, empId, dept, bio, status, nudgeSuffix }) {
     dept: dept !== undefined ? dept.trim() : state.currentUser.dept,
     bio: bio !== undefined ? bio.trim() : state.currentUser.bio || '',
     nudgeSuffix: nudgeSuffix !== undefined ? nudgeSuffix.trim() : state.currentUser.nudgeSuffix || '',
+    avatar: avatar !== undefined ? avatar : state.currentUser.avatar || '',
     status: status || state.currentUser.status
   }
   const idx = state.contacts.findIndex((c) => c.id === state.currentUser.id)
@@ -1416,8 +1758,9 @@ async function resetLocalCache() {
     state.messagesBySession = {}
   }
   state.activeSessionId = null
+  state.onboarded = false
   await persistAll()
-  showToast('本地聊天缓存已重置')
+  showToast('本地聊天缓存已重置（重启后将展示首次引导）')
 }
 
 const totalUnread = computed(() =>
@@ -1634,6 +1977,251 @@ async function sendNudge(targetUser, targetSessionId = '') {
   return true
 }
 
+async function uploadGroupFile(sessionId, fileObj) {
+  const session = state.sessions.find((s) => s.id === sessionId)
+  if (!session || session.type !== 'group' || !fileObj) return
+  const now = Date.now()
+  const fileId = `gf-${now}-${Math.random().toString(36).slice(2, 7)}`
+  const fileName = fileObj.name || `group-file-${now}`
+  const fileSize = Number(fileObj.size) || 0
+  let localPath = ''
+  let uploaderPort = 3001
+
+  if (state.mode === 'lan' && window.electronAPI?.registerGroupFile) {
+    const rawPath = window.electronAPI.getFilePath ? window.electronAPI.getFilePath(fileObj) : fileObj.path || ''
+    if (!rawPath) {
+      showToast('无法读取本地文件路径')
+      return
+    }
+    const regRes = await window.electronAPI.registerGroupFile({
+      fileId,
+      filePath: rawPath,
+      fileName,
+      fileSize,
+      sessionId
+    })
+    if (!regRes?.ok) {
+      showToast(regRes?.error || '群文件注册失败')
+      return
+    }
+    localPath = rawPath
+    uploaderPort = regRes.port || 3001
+  }
+
+  const entry = {
+    id: fileId,
+    fileName,
+    fileSize,
+    uploaderId: state.currentUser.id,
+    uploaderName: state.currentUser.name,
+    uploaderIp: state.currentUser.ip || '',
+    uploaderPort,
+    uploadedAt: now,
+    localPath
+  }
+
+  mergeGroupFiles(session, [entry])
+  session.updatedAt = now
+
+  const sysMsg = {
+    id: `sys-${now}-${Math.random().toString(36).slice(2, 5)}`,
+    sessionId: session.id,
+    senderId: 'system',
+    senderName: '系统',
+    msgType: 'system',
+    content: `${state.currentUser.name} 上传了群文件：${fileName}`,
+    timestamp: now
+  }
+  state.messagesBySession[session.id] = state.messagesBySession[session.id] || []
+  state.messagesBySession[session.id].push(sysMsg)
+
+  const members = toPlainData((session.memberIds || []).filter((id) => !String(id).startsWith('ipmsg-')))
+  if (state.mode === 'lan' && window.electronAPI && members.length > 0) {
+    const groupMeta = buildGroupSessionMeta(session)
+    const syncEntry = { ...entry, localPath: '' }
+    window.electronAPI.sendLanEvent(members, {
+      type: 'session:group_file_added',
+      data: { sessionId: session.id, file: syncEntry, sessionMeta: groupMeta }
+    })
+    window.electronAPI.sendLanEvent(members, {
+      type: 'message:new',
+      data: toPlainData({ ...sysMsg, sessionMeta: groupMeta })
+    })
+  }
+  persistAll()
+  showToast(`已上传群文件：${fileName}`)
+}
+
+async function downloadGroupFile(sessionId, groupFile) {
+  const session = state.sessions.find((s) => s.id === sessionId)
+  if (!session || !groupFile) return
+  if (groupFile.localPath && window.electronAPI?.openPathInFolder) {
+    const openRes = await window.electronAPI.openPathInFolder(groupFile.localPath)
+    if (openRes?.ok) return
+    // Stale or deleted localPath: clear it and fall through to download from uploader
+    groupFile.localPath = ''
+    persistAll()
+    if (groupFile.uploaderId === state.currentUser.id) {
+      showToast('本地原文件已移动或删除，无法打开')
+      return
+    }
+  }
+  if (!window.electronAPI?.downloadGroupFile) {
+    showToast('当前环境不支持直连下载群文件')
+    return
+  }
+  const uploader = getContactById(groupFile.uploaderId)
+  const host = uploader?.ip || groupFile.uploaderIp
+  const port = uploader?.port || groupFile.uploaderPort || 3001
+  showToast(`正在下载 ${groupFile.fileName}...`)
+  const res = await window.electronAPI.downloadGroupFile({
+    host,
+    port,
+    fileId: groupFile.id,
+    fileName: groupFile.fileName,
+    sessionName: session.name || '群聊'
+  })
+  if (res?.ok && res.localPath) {
+    groupFile.localPath = res.localPath
+    persistAll()
+    showToast(`已保存至：${res.localPath}`)
+  } else {
+    showToast(res?.error || '下载群文件失败，请确认上传方在线')
+  }
+}
+
+async function deleteGroupFile(sessionId, fileId) {
+  const session = state.sessions.find((s) => s.id === sessionId)
+  if (!session || session.type !== 'group' || !fileId) return
+  const list = Array.isArray(session.groupFiles) ? session.groupFiles : []
+  const target = list.find((f) => f.id === fileId)
+  if (!target) return
+
+  const ownerId = session.ownerId || session.memberIds?.[0]
+  const canDelete = ownerId === state.currentUser.id || target.uploaderId === state.currentUser.id
+  if (!canDelete) {
+    showToast('仅群主或该文件上传者可删除群文件')
+    return
+  }
+
+  session.groupFiles = list.filter((f) => f.id !== fileId)
+  session.updatedAt = Date.now()
+  if (typeof window !== 'undefined' && window.electronAPI?.unregisterGroupFile) {
+    await window.electronAPI.unregisterGroupFile(fileId)
+  }
+
+  const now = Date.now()
+  const sysMsg = {
+    id: `sys-${now}-${Math.random().toString(36).slice(2, 5)}`,
+    sessionId: session.id,
+    senderId: 'system',
+    senderName: '系统',
+    msgType: 'system',
+    content: `${state.currentUser.name} 删除了群文件：${target.fileName}`,
+    timestamp: now
+  }
+  state.messagesBySession[session.id] = state.messagesBySession[session.id] || []
+  state.messagesBySession[session.id].push(sysMsg)
+
+  const members = toPlainData((session.memberIds || []).filter((id) => !String(id).startsWith('ipmsg-')))
+  if (state.mode === 'lan' && window.electronAPI && members.length > 0) {
+    const groupMeta = buildGroupSessionMeta(session)
+    window.electronAPI.sendLanEvent(members, {
+      type: 'session:group_file_removed',
+      data: {
+        sessionId: session.id,
+        fileId,
+        operatorId: state.currentUser.id
+      }
+    })
+    window.electronAPI.sendLanEvent(members, {
+      type: 'message:new',
+      data: toPlainData({ ...sysMsg, sessionMeta: groupMeta })
+    })
+  }
+  persistAll()
+  showToast(`已删除群文件：${target.fileName}`)
+}
+
+function exportBackupData() {
+  return {
+    backupVersion: 1,
+    appVersion: state.currentUser.appVersion || '',
+    exportedAt: Date.now(),
+    data: {
+      profile: {
+        name: state.currentUser.name,
+        empId: state.currentUser.empId,
+        dept: state.currentUser.dept,
+        bio: state.currentUser.bio,
+        nudgeSuffix: state.currentUser.nudgeSuffix,
+        avatar: state.currentUser.avatar || '',
+        avatarColor: state.currentUser.avatarColor
+      },
+      contacts: toPlainData(state.contacts),
+      sessions: toPlainData(state.sessions),
+      messagesBySession: toPlainData(state.messagesBySession),
+      favoriteStickers: toPlainData(state.favoriteStickers)
+    }
+  }
+}
+
+async function importBackupData(backup) {
+  const payload = backup?.data
+  if (!payload || !Array.isArray(payload.sessions) || typeof payload.messagesBySession !== 'object') {
+    throw new Error('备份文件格式无效')
+  }
+  if (payload.profile) {
+    updateProfile(payload.profile)
+  }
+  if (Array.isArray(payload.contacts)) {
+    const existingIds = new Set(state.contacts.map((c) => c.id))
+    for (const c of payload.contacts) {
+      if (c?.id && c.id !== state.currentUser.id && !existingIds.has(c.id)) {
+        state.contacts.push({ ...c, online: false })
+        existingIds.add(c.id)
+      }
+    }
+  }
+  const existingSessionMap = new Map(state.sessions.map((s) => [s.id, s]))
+  for (const s of payload.sessions) {
+    if (!s?.id) continue
+    if (!existingSessionMap.has(s.id)) {
+      state.sessions.push(s)
+      existingSessionMap.set(s.id, s)
+    } else if (s.type === 'group' && Array.isArray(s.groupFiles)) {
+      mergeGroupFiles(existingSessionMap.get(s.id), s.groupFiles)
+    }
+  }
+  for (const [sid, msgs] of Object.entries(payload.messagesBySession || {})) {
+    if (sid === '__proto__' || sid === 'constructor' || sid === 'prototype') continue
+    if (!Array.isArray(msgs)) continue
+    const target = state.messagesBySession[sid] || []
+    const existingMsgIds = new Set(target.map((m) => m.id))
+    for (const m of msgs) {
+      if (m?.id && !existingMsgIds.has(m.id)) {
+        target.push(m)
+        existingMsgIds.add(m.id)
+      }
+    }
+    target.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
+    state.messagesBySession[sid] = target
+  }
+  if (Array.isArray(payload.favoriteStickers)) {
+    for (const st of payload.favoriteStickers) {
+      if (st && !state.favoriteStickers.includes(st)) {
+        state.favoriteStickers.push(st)
+      }
+    }
+  }
+  deduplicateDmSessions()
+  if (!state.activeSessionId && state.sessions.length > 0) {
+    state.activeSessionId = state.sessions[0].id
+  }
+  await persistAll()
+  showToast('备份记录已成功导入并合并')
+}
+
 export function useImStore() {
   return {
     state,
@@ -1643,6 +2231,7 @@ export function useImStore() {
     sortedSessions,
     filteredContacts,
     initStore,
+    completeOnboarding,
     selectSession,
     openOrCreateDm,
     createGroupChat,
@@ -1676,6 +2265,14 @@ export function useImStore() {
     sendNudge,
     removeMemberFromGroup,
     dissolveGroup,
-    updateGroupAnnouncement
+    leaveGroup,
+    updateGroupAnnouncement,
+    updateGroupName,
+    uploadGroupFile,
+    downloadGroupFile,
+    deleteGroupFile,
+    requestGroupSync,
+    exportBackupData,
+    importBackupData
   }
 }

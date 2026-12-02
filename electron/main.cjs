@@ -230,7 +230,9 @@ function showScreenCrackOverlay(text = '') {
 }
 
 function openStandaloneImageWindow(url) {
-  if (!url) return
+  if (!url || typeof url !== 'string') return
+  const trimmed = url.trim()
+  if (!/^(data:image\/|https?:\/\/)/i.test(trimmed)) return
   if (imagePreviewWindow && !imagePreviewWindow.isDestroyed()) {
     imagePreviewWindow.show()
     imagePreviewWindow.focus()
@@ -688,7 +690,8 @@ if (!gotLock) {
           port: desktopConfig.serverPort,
           whitelistSubnets: desktopConfig.whitelistSubnets,
           autoAcceptFiles: desktopConfig.autoAcceptFiles,
-          autoSaveDir: desktopConfig.autoSaveDir
+          autoSaveDir: desktopConfig.autoSaveDir,
+          groupFilesIndexPath: path.join(app.getPath('userData'), 'group-files.json')
         },
         onPeersChange: () => emitMergedPeers(),
         onIncomingEvent: (eventPayload) => {
@@ -705,7 +708,8 @@ if (!gotLock) {
           port: Number(desktopConfig.ipmsgPort) || 2425,
           whitelistSubnets: desktopConfig.whitelistSubnets,
           autoAcceptFiles: desktopConfig.autoAcceptFiles,
-          autoSaveDir: desktopConfig.autoSaveDir
+          autoSaveDir: desktopConfig.autoSaveDir,
+          groupFilesIndexPath: path.join(app.getPath('userData'), 'group-files.json')
         },
         onPeersChange: () => emitMergedPeers(),
         onIncomingMessage: (msg) => {
@@ -869,19 +873,29 @@ ipcMain.handle('desktop:select-save-dir', async () => {
   return { canceled: false, path: res.filePaths[0] }
 })
 ipcMain.handle('shell:open-path', async (_event, targetPath) => {
-  if (!targetPath) return
+  if (!targetPath || typeof targetPath !== 'string' || targetPath.includes('\0')) {
+    return { ok: false, error: '无效路径' }
+  }
+  const resolved = path.resolve(targetPath)
   try {
-    if (!fs.existsSync(targetPath)) {
-      fs.mkdirSync(targetPath, { recursive: true })
+    if (!fs.existsSync(resolved)) {
+      if (resolved === path.resolve(desktopConfig.autoSaveDir || '')) {
+        fs.mkdirSync(resolved, { recursive: true })
+      } else {
+        return { ok: false, error: '文件或目录不存在' }
+      }
     }
-    const stat = fs.statSync(targetPath)
+    const stat = fs.statSync(resolved)
     if (stat.isDirectory()) {
-      await shell.openPath(targetPath)
+      const errMsg = await shell.openPath(resolved)
+      return errMsg ? { ok: false, error: errMsg } : { ok: true }
     } else {
-      shell.showItemInFolder(targetPath)
+      shell.showItemInFolder(resolved)
+      return { ok: true }
     }
   } catch (err) {
     console.warn('[Shell] open-path warning:', err.message)
+    return { ok: false, error: err.message }
   }
 })
 
@@ -939,6 +953,15 @@ ipcMain.handle('lan:send-event', async (_event, { targetUserIds = [], eventPaylo
     }
   }
   return { ok: deliveredCount > 0, deliveredCount }
+})
+ipcMain.handle('lan:register-group-file', (_event, payload) => {
+  return lanP2p.registerGroupFile(payload || {})
+})
+ipcMain.handle('lan:unregister-group-file', (_event, fileId) => {
+  return lanP2p.unregisterGroupFile(fileId)
+})
+ipcMain.handle('lan:download-group-file', (_event, payload) => {
+  return lanP2p.downloadGroupFile(payload || {})
 })
 
 function runShellCmd(cmd) {

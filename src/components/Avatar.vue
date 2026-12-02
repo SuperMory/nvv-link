@@ -18,11 +18,25 @@
           borderRadius: '1.5px'
         }"
       >
-        {{ getShortName(member.name).slice(0, 1) }}
+        <img
+          v-if="resolveAvatarUrl(member.avatar)"
+          :src="resolveAvatarUrl(member.avatar)"
+          :alt="member.name"
+          class="h-full w-full object-cover"
+          draggable="false"
+        />
+        <template v-else>{{ getShortName(member.name).slice(0, 1) }}</template>
       </div>
     </div>
 
     <!-- Single User Avatar -->
+    <img
+      v-else-if="resolvedAvatar"
+      :src="resolvedAvatar"
+      :alt="name"
+      class="h-full w-full object-cover"
+      draggable="false"
+    />
     <div
       v-else
       class="flex h-full w-full items-center justify-center text-white font-semibold tracking-tight"
@@ -39,14 +53,18 @@
 <script setup>
 import { computed } from 'vue'
 import { getAvatarColor, getShortName } from '../utils/avatar'
+import { resolveAvatarUrl } from '../utils/avatarPresets'
 
 const props = defineProps({
   name: { type: String, default: '' },
   color: { type: String, default: '' },
+  avatar: { type: String, default: '' },
   size: { type: Number, default: 40 },
   isGroup: { type: Boolean, default: false },
   members: { type: Array, default: () => [] }
 })
+
+const resolvedAvatar = computed(() => resolveAvatarUrl(props.avatar))
 
 const gridMembers = computed(() => {
   const list = props.members.slice(0, 9)

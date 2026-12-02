@@ -6,7 +6,11 @@ import { createMockState } from '../src/services/mockData'
 import { buildArArchive, buildTarGz } from '../scripts/build-deb.mjs'
 import { isIpInCidr, isIpInSubnets } from '../electron/lanP2p.cjs'
 import { parseIpmsgPacket, buildIpmsgPacket } from '../electron/ipmsgCompat.cjs'
+import { sanitizeFilename, resolveSafeChildPath } from '../electron/pathSecurity.cjs'
 import { useImStore } from '../src/stores/useImStore'
+import { AVATAR_PRESETS, resolveAvatarUrl } from '../src/utils/avatarPresets'
+import { compareVersions, isVersionOlderThan } from '../src/utils/version'
+import { splitTextWithColorEmojis } from '../src/utils/colorEmojis'
 
 describe('Time formatting & grouping utilities', () => {
   it('groups timestamps exceeding 5 minutes', () => {
@@ -129,5 +133,81 @@ describe('IM store exports', () => {
     expect(typeof store.hideSession).toBe('function')
     expect(typeof store.clearSessionMessages).toBe('function')
     expect(typeof store.deleteSession).toBe('function')
+    expect(typeof store.updateGroupName).toBe('function')
+  })
+
+  it('updates group name cleanly and posts system notice', () => {
+    const store = useImStore()
+    store.state.sessions.push({
+      id: 'group-test-rename',
+      type: 'group',
+      name: '旧群名',
+      memberIds: [store.state.currentUser.id],
+      updatedAt: 1000
+    })
+    store.updateGroupName('group-test-rename', '新群名')
+    const updated = store.state.sessions.find((s) => s.id === 'group-test-rename')
+    expect(updated.name).toBe('新群名')
+    const msgs = store.state.messagesBySession['group-test-rename'] || []
+    expect(msgs.some((m) => m.msgType === 'system' && m.content.includes('新群名'))).toBe(true)
+  })
+})
+
+describe('Avatar presets, version check & color emojis', () => {
+  it('provides 30 unique preset avatars and updates profile avatar', () => {
+    expect(AVATAR_PRESETS.length).toBe(30)
+    const ids = new Set(AVATAR_PRESETS.map((a) => a.id))
+    expect(ids.size).toBe(30)
+    expect(resolveAvatarUrl('preset-01')).toContain('data:image/svg+xml')
+
+    const store = useImStore()
+    store.updateProfile({ avatar: 'preset-03' })
+    expect(store.state.currentUser.avatar).toBe('preset-03')
+  })
+
+  it('compares semver versions accurately', () => {
+    expect(compareVersions('1.0.22', '1.0.23')).toBe(-1)
+    expect(compareVersions('1.0.23', '1.0.23')).toBe(0)
+    expect(isVersionOlderThan('1.0.20', '1.0.23')).toBe(true)
+    expect(isVersionOlderThan('1.0.23', '1.0.23')).toBe(false)
+  })
+
+  it('splits text with full-color emoji segments', () => {
+    const segs = splitTextWithColorEmojis('你好😀世界🔥')
+    expect(segs.some((s) => s.type === 'emoji' && s.value === '😀')).toBe(true)
+    expect(segs.some((s) => s.type === 'emoji' && s.value === '🔥')).toBe(true)
+  })
+})
+
+describe('Security boundaries & group file permissions', () => {
+  it('sanitizes filenames and blocks path traversal', () => {
+    expect(sanitizeFilename('..\\..\\Windows\\evil.exe')).toBe('.._.._Windows_evil.exe'.replace(/^\.+/, ''))
+    expect(sanitizeFilename('..', 'fallback.bin')).toBe('fallback.bin')
+    const safePath = resolveSafeChildPath('/tmp/nvv-base', '../group', '../../secret.txt')
+    expect(safePath.startsWith(require('path').resolve('/tmp/nvv-base'))).toBe(true)
+  })
+
+  it('enforces group owner or uploader permission on deleteGroupFile', async () => {
+    const store = useImStore()
+    store.state.sessions.push({
+      id: 'group-sec-test',
+      type: 'group',
+      name: '安全测试群',
+      ownerId: 'owner-1',
+      memberIds: ['owner-1', 'uploader-1', store.state.currentUser.id],
+      groupFiles: [
+        { id: 'gf-other', fileName: 'other.txt', fileSize: 10, uploaderId: 'uploader-1', uploaderName: 'A' },
+        { id: 'gf-mine', fileName: 'mine.txt', fileSize: 10, uploaderId: store.state.currentUser.id, uploaderName: '我' }
+      ]
+    })
+    // Current user is neither owner nor uploader of gf-other -> must NOT delete
+    await store.deleteGroupFile('group-sec-test', 'gf-other')
+    let g = store.state.sessions.find((s) => s.id === 'group-sec-test')
+    expect(g.groupFiles.some((f) => f.id === 'gf-other')).toBe(true)
+
+    // Current user is uploader of gf-mine -> allowed to delete
+    await store.deleteGroupFile('group-sec-test', 'gf-mine')
+    g = store.state.sessions.find((s) => s.id === 'group-sec-test')
+    expect(g.groupFiles.some((f) => f.id === 'gf-mine')).toBe(false)
   })
 })

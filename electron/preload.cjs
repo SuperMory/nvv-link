@@ -63,6 +63,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
       targetUserIds: toPlain(targetUserIds),
       eventPayload: toPlain(eventPayload)
     }),
+  registerGroupFile: (payload) => ipcRenderer.invoke('lan:register-group-file', toPlain(payload)),
+  unregisterGroupFile: (fileId) => ipcRenderer.invoke('lan:unregister-group-file', String(fileId || '')),
+  downloadGroupFile: (payload) => ipcRenderer.invoke('lan:download-group-file', toPlain(payload)),
   onLanPeersUpdate: (cb) => {
     const handler = (_event, peers) => cb(peers)
     ipcRenderer.on('lan:peers-update', handler)

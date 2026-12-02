@@ -1,8 +1,16 @@
 <template>
   <aside
     v-if="state.showHistoryDrawer && activeSession"
-    class="flex h-full w-[320px] shrink-0 flex-col border-l border-[#E5E6EB] bg-white"
+    class="relative flex h-full shrink-0 flex-col border-l border-[#E5E6EB] bg-white"
+    :style="{ width: `${drawerWidth}px` }"
   >
+    <!-- Left-edge Resize Handle -->
+    <div
+      class="absolute left-0 top-0 bottom-0 z-20 w-1 cursor-ew-resize hover:bg-[#2F7CF6]/40 transition-colors"
+      :class="isResizingDrawer ? 'bg-[#2F7CF6]/50' : ''"
+      title="拖动调整面板宽度"
+      @mousedown="startResizeDrawer"
+    />
     <div class="flex h-[56px] shrink-0 items-center justify-between border-b border-[#E5E6EB] px-4">
       <span class="text-[14px] font-semibold text-[#1F2329]">聊天记录查询</span>
       <button
@@ -125,6 +133,20 @@ import { ref, computed } from 'vue'
 import { X, Search, FileText } from 'lucide-vue-next'
 import { useImStore } from '../stores/useImStore'
 import { formatMessageTime } from '../utils/time'
+import { useResizable } from '../utils/resizable'
+
+const {
+  size: drawerWidth,
+  isResizing: isResizingDrawer,
+  startResize: startResizeDrawer
+} = useResizable({
+  storageKey: 'nvv_history_drawer_width',
+  defaultSize: 320,
+  min: 260,
+  max: 560,
+  axis: 'x',
+  direction: -1
+})
 
 const { state, activeSession, getSessionMessages, getSenderDisplayName, getContactById } = useImStore()
 
