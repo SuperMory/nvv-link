@@ -24,6 +24,7 @@
     <UserProfileModal />
     <PortConflictModal />
     <ForwardMessageModal />
+    <OnboardingModal />
 
     <!-- Toast Notification -->
     <Transition name="fade">
@@ -51,6 +52,7 @@ import SponsorModal from './components/SponsorModal.vue'
 import UserProfileModal from './components/UserProfileModal.vue'
 import PortConflictModal from './components/PortConflictModal.vue'
 import ForwardMessageModal from './components/ForwardMessageModal.vue'
+import OnboardingModal from './components/OnboardingModal.vue'
 import { useImStore } from './stores/useImStore'
 
 const { state, initStore } = useImStore()

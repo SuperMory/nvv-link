@@ -23,15 +23,16 @@
         <p class="text-[13.5px] leading-[1.65] text-[#4E5969]">
           感谢使用 <span class="font-semibold text-[#1F2329]">内网Link (nvv-link)</span>！<br />
           本软件完全免费、离线零配置运行并持续适配统信 UOS 与飞鸽传书互通。<br />
-          如果它提升了您的内网办公协作效率，欢迎微信扫码请作者喝杯咖啡 ☕
+          如果它提升了您的内网办公协作效率，欢迎请作者喝杯咖啡 ☕
         </p>
 
         <div class="mt-4 rounded-lg border border-[#E5E6EB] bg-[#F7F8FA] p-3">
           <img
             :src="sponsorQrImg"
-            alt="赞助二维码"
+            alt="微信扫一扫赞助二维码"
             class="h-[210px] w-[210px] rounded object-contain bg-white"
           />
+          <div class="mt-2 text-[12px] font-medium text-[#5C6B7F]">微信扫一扫</div>
         </div>
 
         <button

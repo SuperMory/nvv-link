@@ -21,6 +21,7 @@
           <Avatar
             :name="state.profileModalUser.name"
             :color="state.profileModalUser.avatarColor"
+            :avatar="state.profileModalUser.avatar"
             :size="52"
           />
           <div class="min-w-0 flex-1">

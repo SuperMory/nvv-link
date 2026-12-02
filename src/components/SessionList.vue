@@ -1,8 +1,16 @@
 <template>
   <section
-    class="flex h-full w-[260px] shrink-0 flex-col border-r border-[#E5E6EB] bg-[#F5F6F7] select-none"
+    class="relative flex h-full shrink-0 flex-col border-r border-[#E5E6EB] bg-[#F5F6F7] select-none"
+    :style="{ width: `${sessionListWidth}px` }"
     @click="closeSessionMenu"
   >
+    <!-- Right-edge Resize Handle -->
+    <div
+      class="absolute right-0 top-0 bottom-0 z-20 w-1 cursor-ew-resize hover:bg-[#2F7CF6]/40 transition-colors"
+      :class="isResizingSessionList ? 'bg-[#2F7CF6]/50' : ''"
+      title="拖动调整列表宽度"
+      @mousedown="startResizeSessionList"
+    />
     <!-- Top Search Bar -->
     <div class="flex h-[56px] shrink-0 items-center gap-2 px-3 pt-1 app-drag">
       <div
@@ -166,6 +174,7 @@
           <Avatar
             :name="getSessionTitle(session)"
             :color="getPeerForDm(session)?.avatarColor"
+            :avatar="getPeerForDm(session)?.avatar"
             :is-group="session.type === 'group'"
             :members="getGroupMembers(session)"
             :size="40"
@@ -279,7 +288,7 @@
           @click="openOrCreateDm(contact)"
         >
           <div class="relative shrink-0">
-            <Avatar :name="contact.name" :color="contact.avatarColor" :size="36" />
+            <Avatar :name="contact.name" :color="contact.avatarColor" :avatar="contact.avatar" :size="36" />
             <span class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#F5F6F7] bg-emerald-500" />
           </div>
 
@@ -321,7 +330,7 @@
           @click="openOrCreateDm(contact)"
         >
           <div class="relative shrink-0">
-            <Avatar :name="contact.name" :color="contact.avatarColor" :size="36" />
+            <Avatar :name="contact.name" :color="contact.avatarColor" :avatar="contact.avatar" :size="36" />
             <span class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#F5F6F7] bg-slate-300" />
           </div>
 
@@ -430,6 +439,20 @@ import {
 import Avatar from './Avatar.vue'
 import { useImStore } from '../stores/useImStore'
 import { formatSessionTime } from '../utils/time'
+import { useResizable } from '../utils/resizable'
+
+const {
+  size: sessionListWidth,
+  isResizing: isResizingSessionList,
+  startResize: startResizeSessionList
+} = useResizable({
+  storageKey: 'nvv_session_list_width',
+  defaultSize: 260,
+  min: 200,
+  max: 420,
+  axis: 'x',
+  direction: 1
+})
 
 const {
   state,

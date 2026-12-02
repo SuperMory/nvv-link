@@ -128,13 +128,26 @@ function startImServer(options = {}) {
     }
 
     if (reqUrl.pathname === '/api/upload' && req.method === 'POST') {
+      const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
       const chunks = []
+      let totalBytes = 0
+      let aborted = false
 
       req.on('data', (chunk) => {
+        if (aborted) return
+        totalBytes += chunk.length
+        if (totalBytes > MAX_UPLOAD_BYTES) {
+          aborted = true
+          res.writeHead(413, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ error: 'Upload payload too large' }))
+          req.destroy()
+          return
+        }
         chunks.push(chunk)
       })
 
       req.on('end', () => {
+        if (aborted) return
         try {
           const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
           const { fileName, dataUrl } = body
@@ -173,8 +186,9 @@ function startImServer(options = {}) {
 
     if (reqUrl.pathname.startsWith('/uploads/')) {
       const safeName = path.basename(reqUrl.pathname)
-      const filePath = path.join(UPLOAD_DIR, safeName)
-      if (!fs.existsSync(filePath)) {
+      const resolvedUploadDir = path.resolve(UPLOAD_DIR)
+      const filePath = path.resolve(resolvedUploadDir, safeName)
+      if (!filePath.startsWith(resolvedUploadDir + path.sep) || !fs.existsSync(filePath)) {
         res.writeHead(404)
         res.end('File not found')
         return
@@ -184,7 +198,8 @@ function startImServer(options = {}) {
       const downloadName = reqUrl.searchParams.get('name')
       const headers = { 'Content-Type': contentType }
       if (downloadName) {
-        headers['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(downloadName)}`
+        const cleanDownloadName = String(downloadName).replace(/[\r\n"\\/]/g, '_')
+        headers['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(cleanDownloadName)}`
       }
       res.writeHead(200, headers)
       fs.createReadStream(filePath).pipe(res)
@@ -192,10 +207,11 @@ function startImServer(options = {}) {
     }
 
     if (fs.existsSync(WEB_DIR)) {
+      const resolvedWebDir = path.resolve(WEB_DIR)
       let relPath = reqUrl.pathname === '/' ? 'index.html' : reqUrl.pathname.replace(/^\/+/, '')
-      let fullPath = path.join(WEB_DIR, relPath)
-      if (!fullPath.startsWith(WEB_DIR) || !fs.existsSync(fullPath) || fs.statSync(fullPath).isDirectory()) {
-        fullPath = path.join(WEB_DIR, 'index.html')
+      let fullPath = path.resolve(resolvedWebDir, relPath)
+      if (!fullPath.startsWith(resolvedWebDir + path.sep) || !fs.existsSync(fullPath) || fs.statSync(fullPath).isDirectory()) {
+        fullPath = path.join(resolvedWebDir, 'index.html')
       }
       if (fs.existsSync(fullPath)) {
         const ext = path.extname(fullPath).toLowerCase()

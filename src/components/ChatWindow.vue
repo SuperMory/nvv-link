@@ -43,14 +43,18 @@
     <template v-else>
       <!-- 1. Top Title Bar -->
       <header
-        class="flex h-[56px] shrink-0 items-center justify-between border-b border-[#E5E6EB] bg-[#F5F6F7] px-5 app-drag"
+        class="relative flex h-[56px] shrink-0 items-center justify-between border-b border-[#E5E6EB] bg-[#F5F6F7] px-5 app-drag"
       >
         <div class="flex items-center gap-2 min-w-0 app-no-drag">
-          <h2 class="truncate text-[16px] font-semibold text-[#1F2329]">
-            {{ sessionTitle }}
-          </h2>
-
           <template v-if="activeSession.type === 'dm'">
+            <button
+              type="button"
+              class="truncate text-[16px] font-semibold text-[#1F2329] hover:text-[#2F7CF6] transition cursor-pointer text-left"
+              title="点击查看对方资料"
+              @click.stop="showDmProfileCard = !showDmProfileCard"
+            >
+              {{ sessionTitle }}
+            </button>
             <Monitor
               class="h-4 w-4 shrink-0"
               :class="peerContact?.online ? 'text-[#2B7CD3]' : 'text-[#BBBFC4]'"
@@ -61,9 +65,59 @@
               {{ peerContact?.dept || '内网同事' }}
               <template v-if="peerContact?.ip"> · {{ peerContact.ip }}</template>
             </span>
+            <span
+              v-if="peerVersionTip"
+              class="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10.5px] text-amber-700 shrink-0"
+              :title="peerVersionTip.detail"
+            >
+              {{ peerVersionTip.label }}
+            </span>
+
+            <!-- Non-blocking DM User Profile Card -->
+            <div
+              v-if="showDmProfileCard && peerContact"
+              class="absolute left-5 top-[52px] z-40"
+              @click.stop
+            >
+              <UserProfileCard
+                :user="peerContact"
+                :closable="true"
+                :show-message-btn="false"
+                @close="showDmProfileCard = false"
+              />
+            </div>
           </template>
 
           <template v-else>
+            <template v-if="editingGroupName">
+              <input
+                ref="groupNameInputRef"
+                v-model="groupNameDraft"
+                type="text"
+                maxlength="40"
+                class="w-48 rounded border border-[#2F7CF6] bg-white px-2 py-0.5 text-[15px] font-semibold text-[#1F2329] focus:outline-none"
+                @keydown.enter.prevent="saveGroupName"
+                @keydown.esc.prevent="editingGroupName = false"
+                @blur="saveGroupName"
+              />
+            </template>
+            <template v-else>
+              <h2
+                class="truncate text-[16px] font-semibold text-[#1F2329] cursor-pointer hover:text-[#2F7CF6] transition"
+                title="双击编辑群名称"
+                @dblclick="startEditGroupName"
+              >
+                {{ sessionTitle }}
+              </h2>
+              <button
+                type="button"
+                class="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#8F959E] hover:bg-[#EAEBEE] hover:text-[#1F2329] transition"
+                title="修改群名称"
+                @click.stop="startEditGroupName"
+              >
+                <Pencil class="h-3.5 w-3.5" />
+              </button>
+            </template>
             <span class="text-[13px] font-normal text-[#8F959E] shrink-0">
               ({{ activeSession.memberIds?.length || 0 }})
             </span>
@@ -175,6 +229,7 @@
               <Avatar
                 :name="getSenderDisplayName(msg)"
                 :color="getSenderColor(msg.senderId)"
+                :avatar="getSenderAvatar(msg.senderId)"
                 :size="36"
                 class="cursor-pointer transition-transform active:scale-90"
               />
@@ -249,6 +304,7 @@
             <Avatar
               :name="state.currentUser.name"
               :color="state.currentUser.avatarColor"
+              :avatar="state.currentUser.avatar"
               :size="36"
             />
           </div>
@@ -257,11 +313,21 @@
           </div>
 
           <!-- 3. Bottom Input Area (inside left column so width matches DM) -->
-          <footer class="relative flex min-h-[160px] shrink-0 flex-col border-t border-[#E5E6EB] bg-white">
+          <footer
+            class="relative flex shrink-0 flex-col border-t border-[#E5E6EB] bg-white"
+            :style="{ height: `${inputHeight}px` }"
+          >
+            <!-- Top Resize Handle -->
+            <div
+              class="absolute left-0 right-0 -top-1 z-20 h-2 cursor-ns-resize hover:bg-[#2F7CF6]/30 transition-colors"
+              :class="isResizingInput ? 'bg-[#2F7CF6]/40' : ''"
+              title="上下拖动调整输入框高度"
+              @mousedown="startResizeInput"
+            />
         <!-- WeChat-Style Emoji & Favorite Stickers Popover -->
         <div
           v-if="showEmojiPicker"
-          class="absolute bottom-[164px] left-3 z-30 w-[336px] rounded-lg border border-[#E5E6EB] bg-white shadow-xl overflow-hidden"
+          class="absolute bottom-[calc(100%+4px)] left-3 z-30 w-[336px] rounded-lg border border-[#E5E6EB] bg-white shadow-xl overflow-hidden"
           @click.stop
         >
           <div class="h-[220px] overflow-y-auto p-2.5">
@@ -272,10 +338,18 @@
                   v-for="emoji in EMOJI_LIST"
                   :key="emoji"
                   type="button"
-                  class="flex h-8 w-8 items-center justify-center rounded text-[18px] hover:bg-[#F5F6F7] transition"
+                  class="flex h-8 w-8 items-center justify-center rounded hover:bg-[#F5F6F7] transition"
+                  :title="emoji"
                   @click="insertEmoji(emoji)"
                 >
-                  {{ emoji }}
+                  <img
+                    v-if="COLOR_EMOJI_MAP[emoji]"
+                    :src="COLOR_EMOJI_MAP[emoji]"
+                    :alt="emoji"
+                    class="h-5 w-5 pointer-events-none"
+                    draggable="false"
+                  />
+                  <span v-else class="text-[18px]">{{ emoji }}</span>
                 </button>
               </div>
             </template>
@@ -492,7 +566,7 @@
         <!-- @Mention Autocomplete Popover -->
         <div
           v-if="showMentionPicker && mentionCandidates.length > 0"
-          class="absolute bottom-[164px] left-4 z-30 w-56 max-h-56 overflow-y-auto rounded-lg border border-[#E5E6EB] bg-white py-1 shadow-xl text-[12.5px]"
+          class="absolute bottom-[calc(100%+4px)] left-4 z-30 w-56 max-h-56 overflow-y-auto rounded-lg border border-[#E5E6EB] bg-white py-1 shadow-xl text-[12.5px]"
           @click.stop
         >
           <div class="px-3 py-1 text-[11px] font-medium text-[#8F959E]">选择要 @ 的成员</div>
@@ -575,10 +649,18 @@
         <!-- Full-Height Group Right Sidebar (Announcement & Members, top to bottom) -->
         <aside
           v-if="activeSession.type === 'group' && !readStatusMsg"
-          class="flex w-[220px] shrink-0 flex-col border-l border-[#E5E6EB] bg-[#F7F8FA] select-none"
+          class="relative flex shrink-0 flex-col border-l border-[#E5E6EB] bg-[#F7F8FA] select-none"
+          :style="{ width: `${groupSidebarWidth}px` }"
         >
+          <!-- Left-edge Resize Handle -->
+          <div
+            class="absolute left-0 top-0 bottom-0 z-20 w-1 cursor-ew-resize hover:bg-[#2F7CF6]/40 transition-colors"
+            :class="isResizingGroupSidebar ? 'bg-[#2F7CF6]/50' : ''"
+            title="拖动调整群侧边栏宽度"
+            @mousedown="startResizeGroupSidebar"
+          />
           <!-- Group Announcement -->
-          <div class="shrink-0 border-b border-[#E5E6EB] bg-white/70 p-3">
+          <div class="relative shrink-0 border-b border-[#E5E6EB] bg-white/70 p-3">
             <div class="flex items-center justify-between text-[12px] mb-1.5">
               <span class="font-medium text-[#1F2329]">群公告</span>
               <button
@@ -596,7 +678,7 @@
                 rows="3"
                 maxlength="300"
                 placeholder="输入群公告内容（留空则清空）"
-                class="w-full resize-none rounded border border-[#2F7CF6] bg-white px-2 py-1 text-[12px] text-[#1F2329] focus:outline-none"
+                class="w-full min-h-[60px] max-h-[240px] resize-y rounded border border-[#2F7CF6] bg-white px-2 py-1 text-[12px] text-[#1F2329] focus:outline-none"
               />
               <div class="flex justify-end gap-1.5 text-[11px]">
                 <button
@@ -617,18 +699,44 @@
             </div>
             <p
               v-else
-              class="text-[12px] leading-[1.45] whitespace-pre-wrap break-words"
+              class="text-[12px] leading-[1.45] whitespace-pre-wrap break-words overflow-y-auto"
+              :style="{ maxHeight: `${announcementMaxHeight}px` }"
               :class="activeSession.announcement ? 'text-[#4E5969]' : 'text-[#BBBFC4]'"
             >
               {{ activeSession.announcement || '暂无群公告' }}
             </p>
+            <!-- Bottom Resize Handle for Announcement Box -->
+            <div
+              v-if="!editingAnnouncement"
+              class="absolute left-0 right-0 -bottom-0.5 z-10 h-1.5 cursor-ns-resize hover:bg-[#2F7CF6]/30 transition-colors"
+              title="上下拖动调整群公告区域高度"
+              @mousedown="startResizeAnnouncement"
+            />
           </div>
 
-          <!-- Group Members Header + Subtle More Menu -->
-          <div class="relative flex h-9 shrink-0 items-center justify-between border-b border-[#E5E6EB] px-3 text-[12px]">
-            <span class="font-medium text-[#1F2329]">群成员 ({{ groupMembers.length }})</span>
-            <div class="flex items-center gap-1.5">
+          <!-- Group Sidebar Tabs: 群成员 / 群文件 -->
+          <div class="relative flex h-9 shrink-0 items-center justify-between border-b border-[#E5E6EB] px-2.5 text-[12px]">
+            <div class="flex items-center gap-2">
               <button
+                type="button"
+                class="py-1 font-medium transition"
+                :class="groupSidebarTab === 'members' ? 'text-[#2F7CF6] border-b-2 border-[#2F7CF6]' : 'text-[#646A73] hover:text-[#1F2329]'"
+                @click="groupSidebarTab = 'members'"
+              >
+                群成员 ({{ groupMembers.length }})
+              </button>
+              <button
+                type="button"
+                class="py-1 font-medium transition"
+                :class="groupSidebarTab === 'files' ? 'text-[#2F7CF6] border-b-2 border-[#2F7CF6]' : 'text-[#646A73] hover:text-[#1F2329]'"
+                @click="groupSidebarTab = 'files'; activeSession && requestGroupSync(activeSession.id, true)"
+              >
+                群文件 ({{ groupFilesList.length }})
+              </button>
+            </div>
+            <div class="flex items-center gap-1">
+              <button
+                v-if="groupSidebarTab === 'members'"
                 type="button"
                 class="text-[11px] text-[#2F7CF6] hover:underline"
                 @click="openAddMembers"
@@ -636,63 +744,109 @@
                 + 邀请
               </button>
               <button
-                v-if="isGroupOwner"
+                v-else
+                type="button"
+                class="text-[11px] text-[#2F7CF6] hover:underline"
+                @click="groupFileInputRef?.click()"
+              >
+                + 上传
+              </button>
+              <input
+                ref="groupFileInputRef"
+                type="file"
+                class="hidden"
+                @change="onPickGroupFile"
+              />
+              <button
                 type="button"
                 class="flex h-5 w-5 items-center justify-center rounded text-[#8F959E] hover:bg-[#EAEBEE] hover:text-[#1F2329]"
                 title="更多群管理"
-                @click.stop="showGroupMoreMenu = !showGroupMoreMenu; confirmDissolve = false"
+                @click.stop="showGroupMoreMenu = !showGroupMoreMenu; confirmDissolve = false; confirmLeave = false"
               >
                 <MoreHorizontal class="h-3.5 w-3.5" />
               </button>
             </div>
 
-            <!-- Subtle Group Owner Dropdown (Dissolve Group) -->
+            <!-- Group Dropdown (Dissolve for Owner / Leave for Member) -->
             <div
-              v-if="isGroupOwner && showGroupMoreMenu"
+              v-if="showGroupMoreMenu"
               class="absolute right-2 top-9 z-40 w-44 rounded-md border border-[#E5E6EB] bg-white p-1.5 shadow-lg text-[12px]"
               @click.stop
             >
-              <button
-                v-if="!confirmDissolve"
-                type="button"
-                class="w-full rounded px-2.5 py-1.5 text-left text-[#FA5151] hover:bg-[#FFF5F5]"
-                @click="confirmDissolve = true"
-              >
-                解散群聊
-              </button>
-              <div v-else class="space-y-1.5 p-1">
-                <div class="text-[11px] text-[#FA5151]">确定解散该群聊？</div>
-                <div class="flex gap-1.5">
-                  <button
-                    type="button"
-                    class="flex-1 rounded border border-[#E5E6EB] py-1 text-[11px] text-[#5C6B7F] hover:bg-[#F5F6F7]"
-                    @click="confirmDissolve = false; showGroupMoreMenu = false"
-                  >
-                    取消
-                  </button>
-                  <button
-                    type="button"
-                    class="flex-1 rounded bg-[#FA5151] py-1 text-[11px] text-white hover:bg-[#E04343]"
-                    @click="handleDissolveGroup"
-                  >
-                    确认
-                  </button>
+              <template v-if="isGroupOwner">
+                <button
+                  v-if="!confirmDissolve"
+                  type="button"
+                  class="w-full rounded px-2.5 py-1.5 text-left text-[#FA5151] hover:bg-[#FFF5F5]"
+                  @click="confirmDissolve = true"
+                >
+                  解散群聊
+                </button>
+                <div v-else class="space-y-1.5 p-1">
+                  <div class="text-[11px] text-[#FA5151]">确定解散该群聊？</div>
+                  <div class="flex gap-1.5">
+                    <button
+                      type="button"
+                      class="flex-1 rounded border border-[#E5E6EB] py-1 text-[11px] text-[#5C6B7F] hover:bg-[#F5F6F7]"
+                      @click="confirmDissolve = false; showGroupMoreMenu = false"
+                    >
+                      取消
+                    </button>
+                    <button
+                      type="button"
+                      class="flex-1 rounded bg-[#FA5151] py-1 text-[11px] text-white hover:bg-[#E04343]"
+                      @click="handleDissolveGroup"
+                    >
+                      确认
+                    </button>
+                  </div>
                 </div>
-              </div>
+              </template>
+              <template v-else>
+                <button
+                  v-if="!confirmLeave"
+                  type="button"
+                  class="w-full rounded px-2.5 py-1.5 text-left text-[#FA5151] hover:bg-[#FFF5F5]"
+                  @click="confirmLeave = true"
+                >
+                  退出群聊
+                </button>
+                <div v-else class="space-y-1.5 p-1">
+                  <div class="text-[11px] text-[#FA5151]">确定退出该群聊？</div>
+                  <div class="flex gap-1.5">
+                    <button
+                      type="button"
+                      class="flex-1 rounded border border-[#E5E6EB] py-1 text-[11px] text-[#5C6B7F] hover:bg-[#F5F6F7]"
+                      @click="confirmLeave = false; showGroupMoreMenu = false"
+                    >
+                      取消
+                    </button>
+                    <button
+                      type="button"
+                      class="flex-1 rounded bg-[#FA5151] py-1 text-[11px] text-white hover:bg-[#E04343]"
+                      @click="handleLeaveGroup"
+                    >
+                      确认
+                    </button>
+                  </div>
+                </div>
+              </template>
             </div>
           </div>
 
-          <div class="flex-1 overflow-y-auto py-1">
+          <div v-if="groupSidebarTab === 'members'" class="flex-1 overflow-y-auto py-1">
             <div
               v-for="member in groupMembers"
               :key="member.id"
               class="flex items-center gap-2 px-3 py-1.5 hover:bg-[#EAEBEE] cursor-pointer transition-colors"
               :title="member.id === state.currentUser.id ? '我自己' : '右键可发送消息、@TA 或拍一拍'"
+              @mouseenter="onMemberMouseEnter($event, member)"
+              @mouseleave="onMemberMouseLeave"
               @dblclick="member.id !== state.currentUser.id && openOrCreateDm(member)"
               @contextmenu.prevent.stop="openMemberMenu($event, member)"
             >
               <div class="relative shrink-0">
-                <Avatar :name="member.name" :color="member.avatarColor" :size="26" />
+                <Avatar :name="member.name" :color="member.avatarColor" :avatar="member.avatar" :size="26" />
                 <span
                   class="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-[#F7F8FA]"
                   :class="member.online ? 'bg-emerald-500' : 'bg-slate-300'"
@@ -705,12 +859,51 @@
               </span>
             </div>
           </div>
+
+          <!-- Group Files List -->
+          <div v-else class="flex-1 overflow-y-auto p-2 space-y-1.5">
+            <div
+              v-if="groupFilesList.length === 0"
+              class="py-10 text-center text-[12px] text-[#8F959E]"
+            >
+              暂无群文件，点击右上角“+ 上传”共享给所有群成员
+            </div>
+            <div
+              v-for="gf in groupFilesList"
+              :key="gf.id"
+              class="rounded border border-[#E5E6EB] bg-white p-2 text-[12px] space-y-1"
+            >
+              <div class="truncate font-medium text-[#1F2329]" :title="gf.fileName">{{ gf.fileName }}</div>
+              <div class="flex items-center justify-between text-[10.5px] text-[#8F959E]">
+                <span class="truncate">{{ gf.uploaderName }} · {{ formatFileSize(gf.fileSize) }}</span>
+                <div class="flex items-center gap-2 shrink-0 ml-1">
+                  <button
+                    type="button"
+                    class="text-[#2F7CF6] hover:underline"
+                    @click="downloadGroupFile(activeSession.id, gf)"
+                  >
+                    {{ gf.localPath ? '打开目录' : '下载' }}
+                  </button>
+                  <button
+                    v-if="isGroupOwner || gf.uploaderId === state.currentUser.id"
+                    type="button"
+                    class="text-[#FA5151] hover:underline"
+                    title="删除群文件"
+                    @click="deleteGroupFile(activeSession.id, gf.id)"
+                  >
+                    删除
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
         </aside>
 
         <!-- Full-Height DingTalk-Style Group Read / Unread Side Panel -->
         <aside
           v-if="activeSession.type === 'group' && readStatusMsg"
-          class="flex w-[220px] shrink-0 flex-col border-l border-[#E5E6EB] bg-white select-none"
+          class="flex shrink-0 flex-col border-l border-[#E5E6EB] bg-white select-none"
+          :style="{ width: `${groupSidebarWidth}px` }"
           @click.stop
         >
           <div class="flex h-9 shrink-0 items-center justify-between border-b border-[#E5E6EB] px-3 text-[12px]">
@@ -770,6 +963,7 @@
     <!-- Message Right-Click Context Menu -->
     <div
       v-if="contextMenu.visible"
+      ref="contextMenuRef"
       class="fixed z-50 w-36 rounded-md border border-[#E5E6EB] bg-white py-1 shadow-lg text-[13px]"
       :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
     >
@@ -821,11 +1015,13 @@
     <!-- Group Member / Avatar Right-Click Context Menu -->
     <div
       v-if="memberMenu.visible && memberMenu.member"
+      ref="memberMenuRef"
       class="fixed z-50 w-36 rounded-md border border-[#E5E6EB] bg-white py-1 shadow-lg text-[13px]"
       :style="{ left: `${memberMenu.x}px`, top: `${memberMenu.y}px` }"
       @click.stop
     >
       <button
+        v-if="activeSession?.type !== 'group'"
         type="button"
         class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
         @click="viewMemberProfile"
@@ -869,6 +1065,22 @@
         移出群聊
       </button>
     </div>
+
+    <!-- Group Member Hover Profile Card -->
+    <div
+      v-if="hoveredMember.visible && hoveredMember.member"
+      class="fixed z-50"
+      :style="{ left: `${hoveredMember.x}px`, top: `${hoveredMember.y}px` }"
+      @mouseenter="cancelHideHoveredMember"
+      @mouseleave="onMemberMouseLeave"
+    >
+      <UserProfileCard
+        :user="hoveredMember.member"
+        :closable="false"
+        :show-message-btn="true"
+        @send-message="openOrCreateDm($event); hoveredMember.visible = false"
+      />
+    </div>
   </main>
 </template>
 
@@ -895,24 +1107,18 @@ import {
   Undo2,
   Quote,
   Forward,
-  Heart
+  Heart,
+  Pencil
 } from 'lucide-vue-next'
 import Avatar from './Avatar.vue'
 import WindowControls from './WindowControls.vue'
 import MessageBody from './MessageBody.vue'
+import UserProfileCard from './UserProfileCard.vue'
 import { useImStore } from '../stores/useImStore'
-import { formatMessageTime, shouldShowTimestamp } from '../utils/time'
-
-const EMOJI_LIST = [
-  '😀', '😄', '😁', '😆', '😅', '😂', '🤣', '😊',
-  '😇', '😉', '😍', '🥰', '😘', '😋', '😛', '🤔',
-  '🤫', '🤭', '😶', '😏', '😒', '🙄', '😬', '😌',
-  '😔', '😴', '😷', '🤒', '🤕', '🥳', '😎', '🤓',
-  '😕', '😟', '🙁', '😮', '😯', '😲', '😳', '🥺',
-  '😭', '😱', '😤', '😡', '👍', '👎', '👏', '🙌',
-  '🤝', '🙏', '💪', '👌', '🎉', '🔥', '✨', '❤️',
-  '💔', '💯', '☕', '🚀', '📌', '✅', '❌', '👀'
-]
+import { formatMessageTime, shouldShowTimestamp, formatFileSize } from '../utils/time'
+import { useResizable } from '../utils/resizable'
+import { EMOJI_LIST, COLOR_EMOJI_MAP } from '../utils/colorEmojis'
+import { isVersionOlderThan, MIN_FEATURE_COMPAT_VERSION } from '../utils/version'
 
 const {
   state,
@@ -929,11 +1135,71 @@ const {
   sendNudge,
   removeMemberFromGroup,
   dissolveGroup,
+  leaveGroup,
   updateGroupAnnouncement,
+  updateGroupName,
+  uploadGroupFile,
+  downloadGroupFile,
+  deleteGroupFile,
+  requestGroupSync,
   showToast,
   addFavoriteSticker,
   removeFavoriteSticker
 } = useImStore()
+
+const {
+  size: inputHeight,
+  isResizing: isResizingInput,
+  startResize: startResizeInput
+} = useResizable({
+  storageKey: 'nvv_input_height',
+  defaultSize: 165,
+  min: 120,
+  max: 440,
+  axis: 'y',
+  direction: -1
+})
+
+const {
+  size: groupSidebarWidth,
+  isResizing: isResizingGroupSidebar,
+  startResize: startResizeGroupSidebar
+} = useResizable({
+  storageKey: 'nvv_group_sidebar_width',
+  defaultSize: 220,
+  min: 180,
+  max: 380,
+  axis: 'x',
+  direction: -1
+})
+
+const {
+  size: announcementMaxHeight,
+  startResize: startResizeAnnouncement
+} = useResizable({
+  storageKey: 'nvv_announcement_max_height',
+  defaultSize: 110,
+  min: 48,
+  max: 280,
+  axis: 'y',
+  direction: 1
+})
+
+const showDmProfileCard = ref(false)
+const editingGroupName = ref(false)
+const groupNameDraft = ref('')
+const groupNameInputRef = ref(null)
+const groupSidebarTab = ref('members')
+const groupFileInputRef = ref(null)
+const hoveredMember = ref({
+  visible: false,
+  x: 0,
+  y: 0,
+  member: null
+})
+let hoverHideTimer = null
+const memberMenuRef = ref(null)
+const contextMenuRef = ref(null)
 
 const draftText = ref('')
 const showEmojiPicker = ref(false)
@@ -943,6 +1209,7 @@ const showGroupMoreMenu = ref(false)
 const editingAnnouncement = ref(false)
 const announcementDraft = ref('')
 const confirmDissolve = ref(false)
+const confirmLeave = ref(false)
 const readStatusMsg = ref(null)
 const readPanelTab = ref('unread')
 const showMentionPicker = ref(false)
@@ -976,6 +1243,37 @@ const contextMenu = ref({
 
 const sessionTitle = computed(() => getSessionTitle(activeSession.value))
 const peerContact = computed(() => getPeerForDm(activeSession.value))
+const groupFilesList = computed(() => activeSession.value?.groupFiles || [])
+const peerVersionTip = computed(() => {
+  const p = peerContact.value
+  if (!p || !p.online || p.protocol === 'ipmsg' || String(p.id || '').startsWith('ipmsg-')) return null
+  if (!p.appVersion || isVersionOlderThan(p.appVersion, MIN_FEATURE_COMPAT_VERSION)) {
+    return {
+      label: '对方版本较低',
+      detail: `对方当前版本 ${p.appVersion ? 'v' + p.appVersion : '未知（旧版）'}，部分新特性或特效可能无法展示，建议升级`
+    }
+  }
+  if (state.currentUser.appVersion && isVersionOlderThan(state.currentUser.appVersion, p.appVersion)) {
+    return {
+      label: `对方已用 v${p.appVersion}`,
+      detail: `当前客户端版本 v${state.currentUser.appVersion} 低于对方版本，建议升级以获得完整体验`
+    }
+  }
+  return null
+})
+
+function getSenderAvatar(senderId) {
+  if (!senderId) return ''
+  if (senderId === state.currentUser.id) return state.currentUser.avatar || ''
+  return getContactById(senderId)?.avatar || ''
+}
+
+function onPickGroupFile(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file || !activeSession.value) return
+  uploadGroupFile(activeSession.value.id, file)
+}
 const activeMessages = computed(() =>
   activeSession.value ? getSessionMessages(activeSession.value.id) : []
 )
@@ -1074,18 +1372,19 @@ watch(
   () => {
     readStatusMsg.value = null
     editingAnnouncement.value = false
+    editingGroupName.value = false
+    showDmProfileCard.value = false
+    hoveredMember.value.visible = false
     confirmDissolve.value = false
     showGroupMoreMenu.value = false
   }
 )
 
-const rightExtraWidth = computed(() => {
-  if (!activeSession.value || activeSession.value.type !== 'group') return 0
-  return 220
-})
+const isGroupSession = computed(() => activeSession.value?.type === 'group')
 
-watch(rightExtraWidth, (nextW, prevW = 0) => {
-  const delta = nextW - prevW
+watch(isGroupSession, (nowGroup, prevGroup) => {
+  if (nowGroup === prevGroup) return
+  const delta = nowGroup ? groupSidebarWidth.value : -groupSidebarWidth.value
   if (delta !== 0 && window.electronAPI?.expandWindow) {
     window.electronAPI.expandWindow(delta)
   }
@@ -1272,12 +1571,74 @@ function insertMentionName(name) {
 
 function openMemberMenu(e, member) {
   if (!member || member.id === state.currentUser.id) return
+  hoveredMember.value.visible = false
   memberMenu.value = {
     visible: true,
     x: Math.min(e.clientX, window.innerWidth - 155),
-    y: Math.min(e.clientY, window.innerHeight - 95),
+    y: Math.min(e.clientY, window.innerHeight - 180),
     member
   }
+  nextTick(() => {
+    const el = memberMenuRef.value
+    if (!el) return
+    const w = el.offsetWidth || 150
+    const h = el.offsetHeight || 160
+    memberMenu.value.x = Math.max(8, Math.min(e.clientX, window.innerWidth - w - 8))
+    memberMenu.value.y = Math.max(8, Math.min(e.clientY, window.innerHeight - h - 8))
+  })
+}
+
+function startEditGroupName() {
+  if (!activeSession.value || activeSession.value.type !== 'group') return
+  groupNameDraft.value = activeSession.value.name || ''
+  editingGroupName.value = true
+  nextTick(() => {
+    groupNameInputRef.value?.focus()
+    groupNameInputRef.value?.select()
+  })
+}
+
+function saveGroupName() {
+  if (!editingGroupName.value) return
+  editingGroupName.value = false
+  if (!activeSession.value || activeSession.value.type !== 'group') return
+  const next = groupNameDraft.value.trim()
+  if (next && next !== activeSession.value.name) {
+    updateGroupName(activeSession.value.id, next)
+  }
+}
+
+function onMemberMouseEnter(e, member) {
+  if (!member) return
+  cancelHideHoveredMember()
+  const rect = e.currentTarget.getBoundingClientRect()
+  const cardWidth = 290
+  const cardHeight = 310
+  const canPlaceRight = rect.right + 8 + cardWidth <= window.innerWidth - 8
+  const x = canPlaceRight
+    ? rect.right + 8
+    : Math.max(8, rect.left - cardWidth - 8)
+  const y = Math.max(8, Math.min(rect.top, window.innerHeight - cardHeight - 8))
+  hoveredMember.value = {
+    visible: true,
+    x,
+    y,
+    member
+  }
+}
+
+function cancelHideHoveredMember() {
+  if (hoverHideTimer) {
+    clearTimeout(hoverHideTimer)
+    hoverHideTimer = null
+  }
+}
+
+function onMemberMouseLeave() {
+  cancelHideHoveredMember()
+  hoverHideTimer = setTimeout(() => {
+    hoveredMember.value.visible = false
+  }, 120)
 }
 
 async function nudgeByMsg(msg) {
@@ -1330,6 +1691,13 @@ function handleDissolveGroup() {
   confirmDissolve.value = false
   showGroupMoreMenu.value = false
   dissolveGroup(activeSession.value.id)
+}
+
+function handleLeaveGroup() {
+  if (!activeSession.value) return
+  confirmLeave.value = false
+  showGroupMoreMenu.value = false
+  leaveGroup(activeSession.value.id)
 }
 
 function kickContextMember() {
@@ -1539,9 +1907,17 @@ function openContextMenu(e, msg) {
   contextMenu.value = {
     visible: true,
     x: Math.min(e.clientX, window.innerWidth - 155),
-    y: Math.min(e.clientY, window.innerHeight - 135),
+    y: Math.min(e.clientY, window.innerHeight - 180),
     msg
   }
+  nextTick(() => {
+    const el = contextMenuRef.value
+    if (!el) return
+    const w = el.offsetWidth || 150
+    const h = el.offsetHeight || 160
+    contextMenu.value.x = Math.max(8, Math.min(e.clientX, window.innerWidth - w - 8))
+    contextMenu.value.y = Math.max(8, Math.min(e.clientY, window.innerHeight - h - 8))
+  })
 }
 
 function quoteContextMessage() {
@@ -1572,6 +1948,8 @@ function closeOverlays() {
   showScreenshotMenu.value = false
   showMentionPicker.value = false
   showGroupMoreMenu.value = false
+  showDmProfileCard.value = false
+  hoveredMember.value.visible = false
   contextMenu.value.visible = false
   memberMenu.value.visible = false
 }

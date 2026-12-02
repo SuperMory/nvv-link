@@ -23,9 +23,29 @@
       </div>
     </div>
 
-    <!-- Text Message -->
-    <div v-if="msg.msgType === 'text'" class="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-      {{ msg.content }}
+    <!-- Version Incompatible / Too Old Notice -->
+    <div
+      v-if="isUnsupportedVersion"
+      class="rounded-[4px] border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-800 space-y-1"
+    >
+      <div class="font-medium">当前版本过低，无法完整展示该消息内容或特效</div>
+      <div class="text-[11px] text-amber-700/90">
+        发送方版本要求：v{{ msg.minAppVersion }} · 当前版本：{{ state.currentUser.appVersion ? `v${state.currentUser.appVersion}` : '旧版本' }}，建议升级客户端。
+      </div>
+    </div>
+
+    <!-- Text Message (with cross-platform full-color emoji rendering) -->
+    <div v-else-if="msg.msgType === 'text'" class="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+      <template v-for="(seg, i) in textSegments" :key="i">
+        <img
+          v-if="seg.type === 'emoji'"
+          :src="seg.src"
+          :alt="seg.value"
+          draggable="false"
+          class="inline-block h-[18px] w-[18px] align-text-bottom mx-[1px] select-text"
+        />
+        <template v-else>{{ seg.value }}</template>
+      </template>
     </div>
 
   <!-- Image Message -->
@@ -82,6 +102,9 @@
 import { computed } from 'vue'
 import { FileText, Download, FolderCheck } from 'lucide-vue-next'
 import { formatFileSize } from '../utils/time'
+import { splitTextWithColorEmojis } from '../utils/colorEmojis'
+import { isVersionOlderThan } from '../utils/version'
+import { useImStore } from '../stores/useImStore'
 
 const props = defineProps({
   msg: { type: Object, required: true }
@@ -89,7 +112,19 @@ const props = defineProps({
 
 defineEmits(['preview-image', 'jump-to-message'])
 
+const { state } = useImStore()
 const isElectron = typeof window !== 'undefined' && !!window.electronAPI?.isElectron
+
+const isUnsupportedVersion = computed(() => {
+  const knownTypes = ['text', 'image', 'file', 'system', 'shake']
+  if (!knownTypes.includes(props.msg?.msgType)) return true
+  if (props.msg?.minAppVersion && isVersionOlderThan(state.currentUser.appVersion, props.msg.minAppVersion)) {
+    return true
+  }
+  return false
+})
+
+const textSegments = computed(() => splitTextWithColorEmojis(props.msg?.content || ''))
 
 function openSavedFolder() {
   if (props.msg.savedLocalPath && window.electronAPI?.openPathInFolder) {

@@ -15,6 +15,7 @@
           <Avatar
             :name="state.currentUser.name"
             :color="state.currentUser.avatarColor"
+            :avatar="state.currentUser.avatar"
             :size="40"
           />
           <span
@@ -32,6 +33,7 @@
             <Avatar
               :name="state.currentUser.name"
               :color="state.currentUser.avatarColor"
+              :avatar="state.currentUser.avatar"
               :size="42"
             />
             <div class="min-w-0 flex-1">

@@ -351,6 +351,38 @@
               </div>
             </div>
 
+            <div class="rounded-[6px] border border-[#E5E6EB] bg-[#F7F8FA] p-3.5 space-y-2.5">
+              <div class="flex items-center justify-between gap-3">
+                <div>
+                  <div class="font-medium text-[#1F2329]">记录与配置迁移（导出 / 导入）</div>
+                  <div class="text-[11.5px] text-[#8F959E]">导出全部会话、聊天记录、联系人及收藏表情为 JSON 文件，方便跨设备迁移恢复</div>
+                </div>
+              </div>
+              <div class="flex gap-2 pt-0.5">
+                <button
+                  type="button"
+                  class="rounded-[4px] border border-[#2F7CF6] bg-white px-3 py-1.5 text-[12px] text-[#2F7CF6] hover:bg-[#EEF5FF] transition"
+                  @click="handleExportBackup"
+                >
+                  导出记录备份
+                </button>
+                <button
+                  type="button"
+                  class="rounded-[4px] bg-[#2F7CF6] px-3 py-1.5 text-[12px] text-white hover:bg-[#246BE0] transition"
+                  @click="importFileInputRef?.click()"
+                >
+                  导入记录备份
+                </button>
+                <input
+                  ref="importFileInputRef"
+                  type="file"
+                  accept=".json,application/json"
+                  class="hidden"
+                  @change="handleImportBackup"
+                />
+              </div>
+            </div>
+
             <div class="rounded-[6px] border border-[#E5E6EB] p-3.5 flex items-center justify-between">
               <div>
                 <div class="font-medium text-[#1F2329]">本地聊天缓存</div>
@@ -375,9 +407,18 @@
                   <div class="text-[16px] font-semibold text-[#1F2329]">内网Link (nvv-link)</div>
                   <div class="text-[12px] text-[#8F959E]">轻量级企业内网即时通讯桌面客户端</div>
                 </div>
-                <span class="rounded bg-[#EEF5FF] px-2.5 py-1 font-mono text-[12px] font-medium text-[#2F7CF6]">
-                  v{{ desktopInfo.version || '1.0.0' }}
-                </span>
+                <div class="flex items-center gap-2">
+                  <button
+                    type="button"
+                    class="rounded border border-[#2F7CF6] bg-white px-2.5 py-1 text-[11.5px] text-[#2F7CF6] hover:bg-[#EEF5FF] transition"
+                    @click="state.showSettingsModal = false; state.showOnboarding = true"
+                  >
+                    查看功能引导
+                  </button>
+                  <span class="rounded bg-[#EEF5FF] px-2.5 py-1 font-mono text-[12px] font-medium text-[#2F7CF6]">
+                    v{{ desktopInfo.version || '1.0.0' }}
+                  </span>
+                </div>
               </div>
               <p class="text-[12.5px] leading-[1.65] text-[#4E5969]">
                 专为企业局域网与国产统信 UOS / Windows 桌面环境打造的轻量级三栏式即时通讯工具，开箱即用、无需部署中心服务器。
@@ -437,6 +478,62 @@
           <!-- Tab 2: Personal Profile -->
           <template v-else-if="activeTab === 'profile'">
             <div class="text-[14px] font-semibold text-[#1F2329]">个人名片与状态</div>
+            <div class="rounded-[6px] border border-[#E5E6EB] bg-[#F7F8FA] p-3 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                  <button
+                    type="button"
+                    class="group relative rounded-[4px] overflow-hidden cursor-pointer ring-1 ring-black/10 hover:ring-[#2F7CF6] transition"
+                    title="点击更换头像"
+                    @click="showAvatarPicker = !showAvatarPicker"
+                  >
+                    <Avatar
+                      :name="form.name || state.currentUser.name"
+                      :color="state.currentUser.avatarColor"
+                      :avatar="form.avatar"
+                      :size="44"
+                    />
+                  </button>
+                  <div>
+                    <div class="text-[12.5px] font-medium text-[#1F2329]">头像设置</div>
+                    <div class="text-[11px] text-[#8F959E]">点击左侧头像或右侧按钮从 30 款头像中选择</div>
+                  </div>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    class="rounded border border-[#2F7CF6] bg-white px-2.5 py-1 text-[11px] text-[#2F7CF6] hover:bg-[#EEF5FF] transition"
+                    @click="showAvatarPicker = !showAvatarPicker"
+                  >
+                    {{ showAvatarPicker ? '收起列表' : '更换头像' }}
+                  </button>
+                  <button
+                    v-if="form.avatar"
+                    type="button"
+                    class="rounded border border-[#E5E6EB] bg-white px-2 py-1 text-[11px] text-[#5C6B7F] hover:bg-[#F5F6F7]"
+                    @click="form.avatar = ''"
+                  >
+                    恢复默认
+                  </button>
+                </div>
+              </div>
+              <div
+                v-if="showAvatarPicker"
+                class="grid grid-cols-10 gap-1.5 max-h-[140px] overflow-y-auto p-1.5 bg-white rounded border border-[#E5E6EB]"
+              >
+                <button
+                  v-for="preset in AVATAR_PRESETS"
+                  :key="preset.id"
+                  type="button"
+                  class="relative flex h-9 w-9 items-center justify-center rounded overflow-hidden border-2 transition hover:scale-105"
+                  :class="form.avatar === preset.id ? 'border-[#2F7CF6] ring-2 ring-[#2F7CF6]/30' : 'border-transparent'"
+                  :title="preset.name"
+                  @click="form.avatar = preset.id; showAvatarPicker = false"
+                >
+                  <img :src="preset.url" :alt="preset.name" class="h-full w-full object-cover" draggable="false" />
+                </button>
+              </div>
+            </div>
             <div class="grid grid-cols-2 gap-3">
               <div>
                 <label class="block text-[12px] text-[#5C6B7F] mb-1">姓名 / 昵称</label>
@@ -590,14 +687,26 @@
 <script setup>
 import { ref, reactive, watch } from 'vue'
 import { X, Settings2, User, Radio, FolderOpen, Info, Share2, Bell } from 'lucide-vue-next'
+import Avatar from './Avatar.vue'
+import { AVATAR_PRESETS } from '../utils/avatarPresets'
 import { useImStore } from '../stores/useImStore'
 
-const { state, updateProfile, applyServerSettings, resetLocalCache, showToast } = useImStore()
+const {
+  state,
+  updateProfile,
+  applyServerSettings,
+  resetLocalCache,
+  exportBackupData,
+  importBackupData,
+  showToast
+} = useImStore()
 const isElectron = typeof window !== 'undefined' && !!window.electronAPI?.isElectron
 
 const activeTab = ref('profile')
 const newSubnet = ref('')
 const compatStatus = ref(null)
+const importFileInputRef = ref(null)
+const showAvatarPicker = ref(false)
 
 const tabs = [
   { id: 'profile', label: '个人名片', icon: User },
@@ -621,6 +730,7 @@ const form = reactive({
   dept: state.currentUser.dept,
   bio: state.currentUser.bio || '',
   nudgeSuffix: state.currentUser.nudgeSuffix || '',
+  avatar: state.currentUser.avatar || '',
   status: state.currentUser.status || 'online',
   mode: state.mode,
   serverUrl: state.serverUrl
@@ -720,7 +830,9 @@ watch(
       form.dept = state.currentUser.dept
       form.bio = state.currentUser.bio || ''
       form.nudgeSuffix = state.currentUser.nudgeSuffix || ''
+      form.avatar = state.currentUser.avatar || ''
       form.status = state.currentUser.status || 'online'
+      showAvatarPicker.value = false
       form.mode = state.mode
       form.serverUrl = state.serverUrl
       refreshDesktopSettings()
@@ -770,6 +882,39 @@ function lockImmediately() {
   state.isLocked = true
 }
 
+function handleExportBackup() {
+  try {
+    const backup = exportBackupData()
+    const json = JSON.stringify(backup, null, 2)
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const d = new Date()
+    const pad = (n) => String(n).padStart(2, '0')
+    const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `nvv-link-backup-${stamp}.json`
+    a.click()
+    URL.revokeObjectURL(url)
+    showToast('已导出聊天记录与配置备份')
+  } catch (err) {
+    showToast(`导出失败：${err?.message || '未知错误'}`)
+  }
+}
+
+async function handleImportBackup(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  try {
+    const text = await file.text()
+    const parsed = JSON.parse(text)
+    await importBackupData(parsed)
+  } catch (err) {
+    showToast(`导入失败：${err?.message || '文件格式无效'}`)
+  }
+}
+
 async function saveAll() {
   try {
     updateProfile({
@@ -778,6 +923,7 @@ async function saveAll() {
       dept: form.dept,
       bio: form.bio,
       nudgeSuffix: form.nudgeSuffix,
+      avatar: form.avatar,
       status: form.status
     })
     state.lockPassword = desktopCfg.lockPassword || ''
