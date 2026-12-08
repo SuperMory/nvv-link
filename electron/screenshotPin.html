@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>贴图</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        user-select: none;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+        cursor: grab;
+      }
+      body.dragging {
+        cursor: grabbing;
+      }
+      .wrap {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #14171c;
+        box-shadow: inset 0 0 0 1px rgba(0, 168, 255, 0.55);
+      }
+      .wrap:hover {
+        box-shadow: inset 0 0 0 2px #00a8ff;
+      }
+      img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: fill;
+        pointer-events: none;
+        image-rendering: -webkit-optimize-contrast;
+      }
+      .hud {
+        position: absolute;
+        top: 6px;
+        right: 6px;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 3px 5px;
+        border-radius: 6px;
+        background: rgba(20, 23, 28, 0.85);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        opacity: 0;
+        transition: opacity 0.14s ease;
+        z-index: 10;
+      }
+      .wrap:hover .hud {
+        opacity: 1;
+      }
+      .hud-btn {
+        border: none;
+        background: transparent;
+        color: #f3f4f6;
+        font-size: 11px;
+        line-height: 1;
+        padding: 4px 6px;
+        border-radius: 4px;
+        cursor: pointer;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+      }
+      .hud-btn:hover {
+        background: rgba(255, 255, 255, 0.16);
+      }
+      .hud-btn.close:hover {
+        background: #e11d48;
+        color: #fff;
+      }
+      .scale-pill {
+        position: absolute;
+        left: 6px;
+        bottom: 6px;
+        padding: 2px 6px;
+        border-radius: 4px;
+        background: rgba(20, 23, 28, 0.82);
+        color: #e5e7eb;
+        font-size: 11px;
+        font-family: Consolas, monospace;
+        opacity: 0;
+        transition: opacity 0.14s ease;
+        pointer-events: none;
+      }
+      .scale-pill.visible {
+        opacity: 1;
+      }
+      .toast {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        padding: 5px 10px;
+        border-radius: 6px;
+        background: rgba(15, 23, 42, 0.88);
+        color: #fff;
+        font-size: 12px;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.16s ease;
+      }
+      .toast.visible {
+        opacity: 1;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap" id="wrap">
+      <img id="pinImg" alt="贴图" />
+      <div class="hud" id="hud">
+        <button class="hud-btn" id="btnReset" title="还原 1:1 大小 (0)">1:1</button>
+        <button class="hud-btn" id="btnCopy" title="复制图片 (Ctrl+C)">复制</button>
+        <button class="hud-btn" id="btnAlpha" title="切换半透明">透明</button>
+        <button class="hud-btn close" id="btnClose" title="关闭贴图 (Esc / 双击)">✕</button>
+      </div>
+      <div class="scale-pill" id="scalePill">100%</div>
+      <div class="toast" id="toast">已复制</div>
+    </div>
+
+    <script>
+      const pinImg = document.getElementById('pinImg')
+      const hud = document.getElementById('hud')
+      const btnReset = document.getElementById('btnReset')
+      const btnCopy = document.getElementById('btnCopy')
+      const btnAlpha = document.getElementById('btnAlpha')
+      const btnClose = document.getElementById('btnClose')
+      const scalePill = document.getElementById('scalePill')
+      const toast = document.getElementById('toast')
+
+      let imageDataUrl = ''
+      let baseWidth = 200
+      let baseHeight = 200
+      let zoom = 1
+      let translucent = false
+      let dragging = false
+      let dragStartScreenX = 0
+      let dragStartScreenY = 0
+      let dragStartWinX = 0
+      let dragStartWinY = 0
+      let currentX = 0
+      let currentY = 0
+      let currentW = 200
+      let currentH = 200
+      let scaleTimer = null
+      let toastTimer = null
+
+      function showToast(msg) {
+        toast.textContent = msg
+        toast.classList.add('visible')
+        clearTimeout(toastTimer)
+        toastTimer = setTimeout(() => toast.classList.remove('visible'), 1100)
+      }
+
+      function showScaleBadge() {
+        scalePill.textContent = `${Math.round(zoom * 100)}%`
+        scalePill.classList.add('visible')
+        clearTimeout(scaleTimer)
+        scaleTimer = setTimeout(() => scalePill.classList.remove('visible'), 900)
+      }
+
+      function applyZoom(nextZoom, anchorCenter = true) {
+        const clamped = Math.max(0.2, Math.min(4, Math.round(nextZoom * 100) / 100))
+        if (Math.abs(clamped - zoom) < 0.001) {
+          showScaleBadge()
+          return
+        }
+        const newW = Math.max(36, Math.round(baseWidth * clamped))
+        const newH = Math.max(24, Math.round(baseHeight * clamped))
+        if (anchorCenter) {
+          currentX = Math.round(currentX + (currentW - newW) / 2)
+          currentY = Math.round(currentY + (currentH - newH) / 2)
+        }
+        zoom = clamped
+        currentW = newW
+        currentH = newH
+        window.pinAPI.setBounds({ x: currentX, y: currentY, width: currentW, height: currentH })
+        showScaleBadge()
+      }
+
+      function toggleTranslucent() {
+        translucent = !translucent
+        window.pinAPI.setOpacity(translucent ? 0.55 : 1)
+        showToast(translucent ? '透明度 55%' : '透明度 100%')
+      }
+
+      function copyCurrentImage() {
+        if (!imageDataUrl) return
+        window.pinAPI.copyImage(imageDataUrl)
+        showToast('已复制到剪贴板')
+      }
+
+      window.pinAPI.onInitPin((payload) => {
+        imageDataUrl = payload.dataUrl || ''
+        baseWidth = Math.max(20, Math.round(payload.width || 200))
+        baseHeight = Math.max(20, Math.round(payload.height || 200))
+        currentX = Math.round(payload.x || 0)
+        currentY = Math.round(payload.y || 0)
+        currentW = baseWidth
+        currentH = baseHeight
+        zoom = 1
+        pinImg.src = imageDataUrl
+      })
+
+      document.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || e.target.closest('#hud')) return
+        dragging = true
+        document.body.classList.add('dragging')
+        dragStartScreenX = e.screenX
+        dragStartScreenY = e.screenY
+        dragStartWinX = window.screenX
+        dragStartWinY = window.screenY
+        currentX = dragStartWinX
+        currentY = dragStartWinY
+      })
+
+      window.addEventListener('mousemove', (e) => {
+        if (!dragging) return
+        const dx = e.screenX - dragStartScreenX
+        const dy = e.screenY - dragStartScreenY
+        currentX = Math.round(dragStartWinX + dx)
+        currentY = Math.round(dragStartWinY + dy)
+        window.pinAPI.setBounds({
+          x: currentX,
+          y: currentY,
+          width: currentW,
+          height: currentH
+        })
+      })
+
+      window.addEventListener('mouseup', () => {
+        if (!dragging) return
+        dragging = false
+        document.body.classList.remove('dragging')
+      })
+
+      window.addEventListener(
+        'wheel',
+        (e) => {
+          e.preventDefault()
+          const step = e.deltaY < 0 ? 0.1 : -0.1
+          applyZoom(zoom + step, true)
+        },
+        { passive: false }
+      )
+
+      document.addEventListener('dblclick', (e) => {
+        if (e.target.closest('#hud')) return
+        window.pinAPI.closePin()
+      })
+
+      window.addEventListener('contextmenu', async (e) => {
+        e.preventDefault()
+        const action = await window.pinAPI.showContextMenu({ translucent, zoom })
+        if (action === 'copy') copyCurrentImage()
+        else if (action === 'reset') applyZoom(1, true)
+        else if (action === 'alpha') toggleTranslucent()
+        else if (action === 'close') window.pinAPI.closePin()
+      })
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          window.pinAPI.closePin()
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+          e.preventDefault()
+          copyCurrentImage()
+        } else if (e.key === '0') {
+          applyZoom(1, true)
+        } else if (e.key === '+' || e.key === '=') {
+          applyZoom(zoom + 0.1, true)
+        } else if (e.key === '-') {
+          applyZoom(zoom - 0.1, true)
+        }
+      })
+
+      btnReset.addEventListener('click', () => applyZoom(1, true))
+      btnCopy.addEventListener('click', copyCurrentImage)
+      btnAlpha.addEventListener('click', toggleTranslucent)
+      btnClose.addEventListener('click', () => window.pinAPI.closePin())
+    </script>
+  </body>
+</html>

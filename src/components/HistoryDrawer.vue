@@ -109,6 +109,21 @@
               @click="state.previewImageUrl = item.content"
             />
           </template>
+          <template v-else-if="item.msgType === 'mixed'">
+            <div v-if="item.images?.length" class="mt-1 flex flex-wrap gap-1">
+              <img
+                v-for="(img, idx) in item.images"
+                :key="idx"
+                :src="img.content"
+                class="h-14 w-14 rounded border border-[#E5E6EB] object-cover cursor-zoom-in"
+                @click="state.previewImageUrl = img.content"
+              />
+            </div>
+            <div v-if="item.content" class="mt-1">{{ item.content }}</div>
+          </template>
+          <template v-else-if="item.msgType === 'forward'">
+            <span class="text-[#2F7CF6]">[聊天记录] {{ item.forwardTitle || item.content }}</span>
+          </template>
           <template v-else-if="item.msgType === 'file'">
             <a
               :href="item.fileUrl || item.content"
@@ -203,7 +218,7 @@ const results = computed(() => {
   const q = keyword.value.trim().toLowerCase()
   return [...list]
     .filter((m) => !m.recalled && m.msgType !== 'system')
-    .filter((m) => (filterType.value === 'all' ? true : m.msgType === filterType.value))
+    .filter((m) => (filterType.value === 'all' ? true : filterType.value === 'image' ? m.msgType === 'image' || m.msgType === 'mixed' : m.msgType === filterType.value))
     .filter((m) => (senderFilter.value === 'all' ? true : m.senderId === senderFilter.value))
     .filter((m) => (dateFilter.value ? formatLocalDate(m.timestamp) === dateFilter.value : true))
     .filter((m) => {

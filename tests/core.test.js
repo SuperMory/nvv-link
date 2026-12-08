@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import zlib from 'zlib'
 import { formatSessionTime, formatMessageTime, shouldShowTimestamp, formatFileSize } from '../src/utils/time'
 import { getAvatarColor, getShortName } from '../src/utils/avatar'
@@ -209,5 +209,289 @@ describe('Security boundaries & group file permissions', () => {
     await store.deleteGroupFile('group-sec-test', 'gf-mine')
     g = store.state.sessions.find((s) => s.id === 'group-sec-test')
     expect(g.groupFiles.some((f) => f.id === 'gf-mine')).toBe(false)
+  })
+
+  it('preserves independent drafts per chat session', () => {
+    const store = useImStore()
+    store.setSessionDraft('dm-a', '给A的未发送草稿', null)
+    store.setSessionDraft('dm-b', '给B的紧急回复', null)
+    expect(store.getSessionDraft('dm-a').text).toBe('给A的未发送草稿')
+    expect(store.getSessionDraft('dm-b').text).toBe('给B的紧急回复')
+    store.setSessionDraft('dm-b', '', null)
+    expect(store.getSessionDraft('dm-b').text).toBe('')
+    expect(store.getSessionDraft('dm-a').text).toBe('给A的未发送草稿')
+  })
+
+  it('deletes messages and pins/unpins group messages cleanly', () => {
+    const store = useImStore()
+    store.state.sessions.push({
+      id: 'group-pin-test',
+      type: 'group',
+      name: '置顶测试群',
+      memberIds: [store.state.currentUser.id]
+    })
+    const m1 = { id: 'm-1', sessionId: 'group-pin-test', senderId: store.state.currentUser.id, msgType: 'text', content: '置顶内容' }
+    const m2 = { id: 'm-2', sessionId: 'group-pin-test', senderId: store.state.currentUser.id, msgType: 'text', content: '待删除内容' }
+    store.state.messagesBySession['group-pin-test'] = [m1, m2]
+
+    store.togglePinGroupMessage('group-pin-test', m1)
+    expect(store.state.sessions.find((s) => s.id === 'group-pin-test').pinnedMessage?.id).toBe('m-1')
+
+    store.deleteMessage('group-pin-test', 'm-2')
+    expect(store.state.messagesBySession['group-pin-test'].map((m) => m.id)).toEqual(['m-1'])
+
+    store.deleteMessage('group-pin-test', 'm-1')
+    expect(store.state.sessions.find((s) => s.id === 'group-pin-test').pinnedMessage).toBeNull()
+  })
+
+  it('auto-restores sessions and messages from disk chat-store on empty local cache', async () => {
+    const diskSnapshot = {
+      savedAt: Date.now(),
+      profile: {
+        currentUser: { id: 'u-disk-self', name: 'DiskUser', status: 'online' },
+        mode: 'lan',
+        onboarded: true
+      },
+      contacts: [{ id: 'u-disk-peer', name: '同事A', ip: '172.26.1.10', online: false }],
+      sessions: [
+        {
+          id: 'dm-disk-peer',
+          type: 'dm',
+          name: '同事A',
+          peerIp: '172.26.1.10',
+          memberIds: ['u-disk-self', 'u-disk-peer'],
+          unreadCount: 0,
+          updatedAt: 1700000005000
+        }
+      ],
+      messagesBySession: {
+        'dm-disk-peer': [
+          {
+            id: 'msg-disk-1',
+            sessionId: 'dm-disk-peer',
+            senderId: 'u-disk-peer',
+            msgType: 'text',
+            content: '历史消息测试',
+            timestamp: 1700000005000
+          }
+        ]
+      },
+      favoriteStickers: []
+    }
+
+    globalThis.window = {
+      addEventListener: () => {},
+      electronAPI: {
+        isElectron: true,
+        isMaximized: async () => false,
+        onMaximizedChange: () => () => {},
+        loadChatStore: async () => diskSnapshot,
+        saveChatStore: async () => true,
+        getDesktopConfig: async () => ({}),
+        getDesktopInfo: async () => ({ version: '1.1.5', localIps: ['172.16.1.2'] }),
+        getLanStatus: async () => ({ localIp: '172.16.1.2' }),
+        updateLanUser: async () => ({}),
+        getLanPeers: async () => [],
+        onLanPeersUpdate: () => () => {},
+        onLanIncomingEvent: () => () => {},
+        onOpenSession: () => () => {},
+        onScreenshotCaptured: () => () => {}
+      }
+    }
+
+    vi.resetModules()
+    const { useImStore } = await import('../src/stores/useImStore.js')
+    const store = useImStore()
+    await store.initStore()
+
+    expect(store.state.sessions.some((s) => s.id === 'dm-disk-peer')).toBe(true)
+    expect(store.state.messagesBySession['dm-disk-peer']?.length).toBe(1)
+    expect(store.state.messagesBySession['dm-disk-peer'][0].content).toBe('历史消息测试')
+    expect(store.state.activeSessionId).toBe('dm-disk-peer')
+    expect(store.state.showOnboarding).toBe(false)
+
+    delete globalThis.window
+  })
+
+  it('prevents deleted group files from resurrecting and supports merged/individual multi-forwarding', async () => {
+    vi.resetModules()
+    const { useImStore } = await import('../src/stores/useImStore.js')
+    const store = useImStore()
+    const selfId = store.state.currentUser.id
+
+    const group = {
+      id: 'group-tombstone-test',
+      type: 'group',
+      name: '墓碑测试群',
+      ownerId: selfId,
+      memberIds: [selfId, 'u-peer-1'],
+      groupFiles: [
+        { id: 'gf-keep', fileName: 'keep.txt', uploaderId: selfId, uploadedAt: 2 },
+        { id: 'gf-del', fileName: 'del.txt', uploaderId: 'u-peer-1', uploadedAt: 1 }
+      ]
+    }
+    const targetDm = {
+      id: 'dm-forward-target',
+      type: 'dm',
+      name: '接收同事',
+      memberIds: [selfId, 'u-peer-1'],
+      updatedAt: 1
+    }
+    store.state.sessions.push(group, targetDm)
+    store.state.messagesBySession['group-tombstone-test'] = []
+    store.state.messagesBySession['dm-forward-target'] = []
+
+    await store.deleteGroupFile('group-tombstone-test', 'gf-del')
+    expect(group.groupFiles.map((f) => f.id)).toEqual(['gf-keep'])
+    expect(group.deletedGroupFileIds).toContain('gf-del')
+
+    // Simulate stale backup/sync carrying the deleted file again
+    await store.importBackupData(
+      {
+        sessions: [
+          {
+            id: 'group-tombstone-test',
+            type: 'group',
+            groupFiles: [
+              { id: 'gf-keep', fileName: 'keep.txt', uploaderId: selfId, uploadedAt: 2 },
+              { id: 'gf-del', fileName: 'del.txt', uploaderId: 'u-peer-1', uploadedAt: 1 }
+            ]
+          }
+        ],
+        messagesBySession: {}
+      },
+      { silent: true }
+    )
+    expect(group.groupFiles.map((f) => f.id)).toEqual(['gf-keep'])
+
+    // Test merged & individual multi-forwarding
+    const sampleMsgs = [
+      { id: 'f-1', senderId: selfId, msgType: 'text', content: '第一条', timestamp: 100 },
+      { id: 'f-2', senderId: 'u-peer-1', senderName: '李四', msgType: 'text', content: '第二条', timestamp: 200 }
+    ]
+    await store.forwardMessagesToTargets(sampleMsgs, [{ kind: 'session', id: 'dm-forward-target' }], {
+      mode: 'merged',
+      title: '测试聊天记录'
+    })
+    const afterMerged = store.state.messagesBySession['dm-forward-target']
+    expect(afterMerged.length).toBe(1)
+    expect(afterMerged[0].msgType).toBe('forward')
+    expect(afterMerged[0].forwardItems.length).toBe(2)
+
+    await store.forwardMessagesToTargets(sampleMsgs, [{ kind: 'session', id: 'dm-forward-target' }], {
+      mode: 'individual'
+    })
+    expect(store.state.messagesBySession['dm-forward-target'].length).toBe(3)
+  })
+
+  it('persists WeChat-style sharded JSONL logs, externalizes base64 media, and pages older history', async () => {
+    const os = await import('os')
+    const fs = await import('fs')
+    const path = await import('path')
+    const chatStorageV2 = await import('../electron/chatStorageV2.cjs')
+
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nvv-storage-v2-'))
+    const primaryDir = path.join(tempRoot, 'primary')
+    const fallbackDir = path.join(tempRoot, 'fallback')
+    fs.mkdirSync(primaryDir, { recursive: true })
+    fs.mkdirSync(fallbackDir, { recursive: true })
+
+    // >1KB base64 PNG dataUrl
+    const largeRaw = Buffer.alloc(1500, 65).toString('base64')
+    const fakeDataUrl = `data:image/png;base64,${largeRaw}`
+
+    // Create 75 messages in legacy chat-store.json (message 70 carries image)
+    const legacyMsgs = []
+    for (let i = 1; i <= 75; i++) {
+      legacyMsgs.push({
+        id: `m-${i}`,
+        sessionId: 'dm-v2-peer',
+        senderId: i % 2 === 0 ? 'self-1' : 'peer-1',
+        msgType: i === 70 ? 'image' : 'text',
+        content: i === 70 ? fakeDataUrl : `hello-${i}`,
+        timestamp: 1000 + i
+      })
+    }
+    const legacyFile = path.join(primaryDir, 'chat-store.json')
+    fs.writeFileSync(
+      legacyFile,
+      JSON.stringify({
+        savedAt: 5000,
+        profile: { currentUser: { id: 'self-1', name: 'Me' }, mode: 'lan', onboarded: true },
+        contacts: [],
+        sessions: [{ id: 'dm-v2-peer', type: 'dm', name: 'Peer', memberIds: ['self-1', 'peer-1'], updatedAt: 5000 }],
+        messagesBySession: { 'dm-v2-peer': legacyMsgs },
+        favoriteStickers: [fakeDataUrl]
+      }),
+      'utf8'
+    )
+
+    const loaded = chatStorageV2.loadChatStoreV2({
+      primaryDir,
+      fallbackDir,
+      loadLegacyFn: () => JSON.parse(fs.readFileSync(legacyFile, 'utf8')),
+      tailLimit: 60
+    })
+
+    expect(loaded.version).toBe(2)
+    expect(loaded.recentMessagesBySession['dm-v2-peer'].length).toBe(60)
+    expect(loaded.sessionHistoryMeta['dm-v2-peer'].totalCount).toBe(75)
+    expect(loaded.sessionHistoryMeta['dm-v2-peer'].hasMore).toBe(true)
+
+    const imgMsg = loaded.recentMessagesBySession['dm-v2-peer'].find((m) => m.id === 'm-70')
+    expect(imgMsg.content.startsWith('nvv-media://local/')).toBe(true)
+    expect(loaded.meta.favoriteStickers[0]).toBe(imgMsg.content) // deduplicated via SHA1
+
+    // Page older 15 messages
+    const older = chatStorageV2.loadSessionOlderMessages({
+      primaryDir,
+      fallbackDir,
+      sessionId: 'dm-v2-peer',
+      loadedCount: 60,
+      limit: 80
+    })
+    expect(older.messages.length).toBe(15)
+    expect(older.messages[0].id).toBe('m-1')
+    expect(older.hasMore).toBe(false)
+
+    // Incremental append + patch + read_ack + delete
+    const diag = chatStorageV2.applyPersistDelta({
+      primaryDir,
+      fallbackDir,
+      delta: {
+        appends: [
+          {
+            sessionId: 'dm-v2-peer',
+            msg: {
+              id: 'm-76',
+              sessionId: 'dm-v2-peer',
+              senderId: 'self-1',
+              msgType: 'image',
+              content: fakeDataUrl,
+              timestamp: 2000
+            }
+          }
+        ],
+        patches: [{ sessionId: 'dm-v2-peer', id: 'm-75', patch: { recalled: true, recalledBy: 'Peer' } }],
+        readAcks: [{ sessionId: 'dm-v2-peer', senderId: 'self-1', readerId: 'peer-1', messageIds: ['m-76'] }],
+        deletes: [{ sessionId: 'dm-v2-peer', id: 'm-1' }],
+        meta: loaded.meta
+      }
+    })
+    expect(diag.ok).toBe(true)
+
+    const reloaded = chatStorageV2.loadChatStoreV2({ primaryDir, fallbackDir, tailLimit: 60 })
+    expect(reloaded.sessionHistoryMeta['dm-v2-peer'].totalCount).toBe(75) // +1 (m-76) -1 (m-1)
+    const m75 = reloaded.recentMessagesBySession['dm-v2-peer'].find((m) => m.id === 'm-75')
+    const m76 = reloaded.recentMessagesBySession['dm-v2-peer'].find((m) => m.id === 'm-76')
+    expect(m75.recalled).toBe(true)
+    expect(m76.status).toBe('read')
+    expect(m76.content).toBe(imgMsg.content)
+
+    // Hydration restores data:image/... transiently for outbound LAN send
+    const hydrated = chatStorageV2.hydrateObjectMediaClone(m76, [primaryDir, fallbackDir])
+    expect(hydrated.content).toBe(fakeDataUrl)
+
+    fs.rmSync(tempRoot, { recursive: true, force: true })
   })
 })

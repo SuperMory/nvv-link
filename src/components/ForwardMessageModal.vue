@@ -1,13 +1,15 @@
 <template>
   <div
-    v-if="state.forwardTargetMsg"
+    v-if="isOpen"
     class="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4"
     @click.self="closeModal"
   >
     <div class="w-full max-w-[440px] rounded-lg border border-[#E5E6EB] bg-white shadow-2xl overflow-hidden">
       <!-- Header -->
       <div class="flex items-center justify-between border-b border-[#E5E6EB] px-5 py-3.5">
-        <h3 class="text-[15px] font-semibold text-[#1F2329]">转发消息</h3>
+        <h3 class="text-[15px] font-semibold text-[#1F2329]">
+          {{ isMulti ? (localForwardMode === 'merged' ? '合并转发' : '逐条转发') : '转发消息' }}
+        </h3>
         <button
           type="button"
           class="rounded p-1 text-[#8F959E] hover:bg-[#F5F6F7] hover:text-[#1F2329]"
@@ -19,22 +21,63 @@
 
       <!-- Body -->
       <div class="p-5 space-y-3.5">
-        <!-- Message Preview -->
-        <div class="rounded-[4px] border border-[#E5E6EB] bg-[#F7F8FA] px-3 py-2 text-[12px] text-[#5C6B7F]">
-          <div class="mb-0.5 text-[11px] text-[#8F959E]">转发内容：</div>
-          <div v-if="state.forwardTargetMsg.msgType === 'image'" class="flex items-center gap-2">
-            <img
-              :src="state.forwardTargetMsg.content"
-              class="h-10 w-14 rounded border border-[#E5E6EB] object-cover"
-            />
-            <span>[图片]</span>
+        <!-- Message Preview & Mode Toggle (when multi-select) -->
+        <div class="rounded-[4px] border border-[#E5E6EB] bg-[#F7F8FA] px-3 py-2 text-[12px] text-[#5C6B7F] space-y-2">
+          <div v-if="isMulti" class="flex items-center justify-between gap-2">
+            <span class="text-[11px] text-[#8F959E]">
+              已选 {{ forwardMsgs.length }} 条消息
+            </span>
+            <div class="inline-flex rounded border border-[#E5E6EB] bg-white p-0.5 text-[11px]">
+              <button
+                type="button"
+                class="rounded px-2 py-0.5 transition"
+                :class="localForwardMode === 'individual' ? 'bg-[#2F7CF6] text-white' : 'text-[#5C6B7F] hover:text-[#1F2329]'"
+                @click="localForwardMode = 'individual'"
+              >
+                逐条转发
+              </button>
+              <button
+                type="button"
+                class="rounded px-2 py-0.5 transition"
+                :class="localForwardMode === 'merged' ? 'bg-[#2F7CF6] text-white' : 'text-[#5C6B7F] hover:text-[#1F2329]'"
+                @click="localForwardMode = 'merged'"
+              >
+                合并转发
+              </button>
+            </div>
           </div>
-          <div v-else-if="state.forwardTargetMsg.msgType === 'file'" class="truncate text-[#1F2329]">
-            [文件] {{ state.forwardTargetMsg.fileName || '未命名文件' }}
+          <div v-if="isMulti" class="truncate text-[#1F2329] font-medium">
+            {{ localForwardMode === 'merged' ? `[聊天记录] ${mergedTitle}` : `将逐条发送 ${forwardMsgs.length} 条消息` }}
           </div>
-          <div v-else class="line-clamp-2 text-[#1F2329] break-words">
-            {{ state.forwardTargetMsg.content }}
-          </div>
+          <template v-else-if="singleMsg">
+            <div class="mb-0.5 text-[11px] text-[#8F959E]">转发内容：</div>
+            <div v-if="singleMsg.msgType === 'image'" class="flex items-center gap-2">
+              <img
+                :src="singleMsg.content"
+                class="h-10 w-14 rounded border border-[#E5E6EB] object-cover"
+              />
+              <span>[图片]</span>
+            </div>
+            <div v-else-if="singleMsg.msgType === 'mixed'" class="flex items-center gap-2">
+              <img
+                v-if="singleMsg.images?.length"
+                :src="singleMsg.images[0].content"
+                class="h-10 w-14 rounded border border-[#E5E6EB] object-cover shrink-0"
+              />
+              <span class="truncate text-[#1F2329]">
+                [{{ singleMsg.images?.length || 0 }}张图片] {{ singleMsg.content || '' }}
+              </span>
+            </div>
+            <div v-else-if="singleMsg.msgType === 'forward'" class="truncate text-[#1F2329]">
+              [聊天记录] {{ singleMsg.forwardTitle || singleMsg.content || '' }}
+            </div>
+            <div v-else-if="singleMsg.msgType === 'file'" class="truncate text-[#1F2329]">
+              [文件] {{ singleMsg.fileName || '未命名文件' }}
+            </div>
+            <div v-else class="line-clamp-2 text-[#1F2329] break-words">
+              {{ singleMsg.content }}
+            </div>
+          </template>
         </div>
 
         <!-- Search -->
@@ -130,22 +173,42 @@ import { sortContactsByElinkAndAlpha } from '../utils/contacts'
 
 const {
   state,
+  activeSession,
   getContactById,
   getSessionTitle,
-  forwardMessageToTargets
+  forwardMessagesToTargets
 } = useImStore()
 
 const searchQuery = ref('')
 const selectedKeys = ref([])
 const sending = ref(false)
+const localForwardMode = ref('individual')
+
+const forwardMsgs = computed(() => {
+  if (Array.isArray(state.forwardTargetMsgs) && state.forwardTargetMsgs.length > 0) {
+    return state.forwardTargetMsgs
+  }
+  return state.forwardTargetMsg ? [state.forwardTargetMsg] : []
+})
+const singleMsg = computed(() => (forwardMsgs.value.length === 1 ? forwardMsgs.value[0] : null))
+const isMulti = computed(() => forwardMsgs.value.length > 1)
+const isOpen = computed(() => forwardMsgs.value.length > 0)
+
+const mergedTitle = computed(() => {
+  const s = activeSession.value
+  if (!s) return '聊天记录'
+  if (s.type === 'group') return `${getSessionTitle(s)}的聊天记录`
+  return `${state.currentUser.name}和${getSessionTitle(s)}的聊天记录`
+})
 
 watch(
-  () => state.forwardTargetMsg,
+  () => isOpen.value,
   (val) => {
     if (val) {
       searchQuery.value = ''
       selectedKeys.value = []
       sending.value = false
+      localForwardMode.value = state.forwardMode || 'individual'
     }
   }
 )
@@ -204,17 +267,21 @@ const targetItems = computed(() => {
 
 function closeModal() {
   state.forwardTargetMsg = null
+  state.forwardTargetMsgs = []
 }
 
 async function confirmForward() {
-  if (!state.forwardTargetMsg || selectedKeys.value.length === 0 || sending.value) return
+  if (forwardMsgs.value.length === 0 || selectedKeys.value.length === 0 || sending.value) return
   sending.value = true
   try {
     const targets = selectedKeys.value.map((key) => {
       const idx = key.indexOf(':')
       return { kind: key.slice(0, idx), id: key.slice(idx + 1) }
     })
-    await forwardMessageToTargets(state.forwardTargetMsg, targets)
+    await forwardMessagesToTargets(forwardMsgs.value, targets, {
+      mode: isMulti.value ? localForwardMode.value : 'individual',
+      title: mergedTitle.value
+    })
     closeModal()
   } finally {
     sending.value = false

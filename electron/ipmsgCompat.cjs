@@ -135,6 +135,7 @@ class IpmsgCompatEngine {
     }
     this.onPeersChange = () => {}
     this.onIncomingMessage = () => {}
+    this.onNvvPeerHint = () => {}
   }
 
   getPort() {
@@ -147,12 +148,13 @@ class IpmsgCompatEngine {
     return String(this.packetSeq)
   }
 
-  async start({ config, selfUser, onPeersChange, onIncomingMessage }) {
+  async start({ config, selfUser, onPeersChange, onIncomingMessage, onNvvPeerHint }) {
     await this.stop()
     if (config) this.config = { ...this.config, ...config }
     if (selfUser) this.selfUser = { ...this.selfUser, ...selfUser }
     if (onPeersChange) this.onPeersChange = onPeersChange
     if (onIncomingMessage) this.onIncomingMessage = onIncomingMessage
+    if (onNvvPeerHint) this.onNvvPeerHint = onNvvPeerHint
 
     if (!this.config.enabled) return { running: false }
 
@@ -303,9 +305,20 @@ class IpmsgCompatEngine {
     }
     for (const cidr of this.config.whitelistSubnets || []) {
       const [netStr, prefixStr] = String(cidr).trim().split('/')
-      if (Number(prefixStr) === 24) {
+      const prefix = prefixStr !== undefined ? Number(prefixStr) : 24
+      if (prefix >= 21 && prefix <= 32) {
         const parts = netStr.split('.')
-        if (parts.length === 4) prefixes.add(`${parts[0]}.${parts[1]}.${parts[2]}`)
+        if (parts.length === 4) {
+          if (prefix >= 24) {
+            prefixes.add(`${parts[0]}.${parts[1]}.${parts[2]}`)
+          } else {
+            const count = Math.pow(2, 24 - prefix)
+            const baseThird = Number(parts[2]) & (~(count - 1) & 255)
+            for (let k = 0; k < count; k++) {
+              prefixes.add(`${parts[0]}.${parts[1]}.${baseThird + k}`)
+            }
+          }
+        }
       }
     }
     const port = this.getPort()
@@ -340,8 +353,14 @@ class IpmsgCompatEngine {
     const peerId = `ipmsg-${peerIp}`
 
     if (pkt.mode === IPMSG_BR_ENTRY || pkt.mode === IPMSG_ANSENTRY) {
-      // Ignore other NVV-Link clients on 2425; they communicate natively via LAN P2P
-      if (pkt.groupName === '内网Link' || pkt.groupName === '内网Elink') return
+      // Ignore other NVV-Link clients on 2425 as IPMsg contacts, but hint LAN P2P to probe their IP & subnet
+      const isNvv = pkt.groupName === '内网Link' || pkt.groupName === '内网Elink'
+      try {
+        this.onNvvPeerHint(peerIp, { ...pkt, isNvv })
+      } catch {
+        // ignore
+      }
+      if (isNvv) return
 
       const peer = {
         id: peerId,
@@ -571,7 +590,8 @@ class IpmsgCompatEngine {
         const stat = fs.statSync(msg.filePath)
         this.outgoingFiles.set(`${packetNo}:${fileId}`, {
           fileName: sendFileName,
-          filePath: msg.filePath
+          filePath: msg.filePath,
+          createdAt: Date.now()
         })
         const sizeHex = stat.size.toString(16)
         const mtimeHex = Math.floor(Date.now() / 1000).toString(16)
@@ -595,7 +615,8 @@ class IpmsgCompatEngine {
           const buffer = Buffer.from(match[2], 'base64')
           this.outgoingFiles.set(`${packetNo}:${fileId}`, {
             fileName: sendFileName,
-            buffer
+            buffer,
+            createdAt: Date.now()
           })
           const sizeHex = buffer.length.toString(16)
           const mtimeHex = Math.floor(Date.now() / 1000).toString(16)
@@ -649,6 +670,17 @@ class IpmsgCompatEngine {
     }
     if (changed) {
       this.onPeersChange(this.getPeersList())
+    }
+    // Prune expired outgoing file buffers (> 30 min) or excess entries (> 50)
+    for (const [key, entry] of this.outgoingFiles.entries()) {
+      if (entry?.createdAt && now - entry.createdAt > 30 * 60 * 1000) {
+        this.outgoingFiles.delete(key)
+      }
+    }
+    while (this.outgoingFiles.size > 50) {
+      const oldestKey = this.outgoingFiles.keys().next().value
+      if (!oldestKey) break
+      this.outgoingFiles.delete(oldestKey)
     }
   }
 

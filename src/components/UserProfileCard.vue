@@ -44,7 +44,18 @@
         </div>
         <div class="flex justify-between gap-2">
           <span class="text-[#8F959E] shrink-0">内网 IP</span>
-          <span class="font-mono text-[#1F2329] truncate">{{ user.ip || '-' }}</span>
+          <span class="flex items-center gap-1 font-mono text-[#1F2329] truncate">
+            <span>{{ user.ip || '-' }}</span>
+            <button
+              v-if="user.ip"
+              type="button"
+              class="inline-flex items-center rounded p-0.5 text-[#8F959E] hover:bg-[#EAEBEE] hover:text-[#2F7CF6] transition"
+              title="复制 IP"
+              @click.stop="copyIp(user.ip)"
+            >
+              <Copy class="h-3 w-3" />
+            </button>
+          </span>
         </div>
         <div class="flex justify-between gap-2">
           <span class="text-[#8F959E] shrink-0">协议类型</span>
@@ -86,7 +97,7 @@
 
 <script setup>
 import { computed } from 'vue'
-import { X } from 'lucide-vue-next'
+import { X, Copy } from 'lucide-vue-next'
 import Avatar from './Avatar.vue'
 import { useImStore } from '../stores/useImStore'
 
@@ -98,7 +109,13 @@ const props = defineProps({
 
 defineEmits(['close', 'send-message'])
 
-const { state } = useImStore()
+const { state, showToast } = useImStore()
+
+async function copyIp(ip) {
+  if (!ip || !navigator.clipboard) return
+  await navigator.clipboard.writeText(ip).catch(() => {})
+  showToast(`已复制 IP：${ip}`)
+}
 
 const isSelf = computed(() => props.user?.id === state.currentUser.id)
 const isIpmsgUser = computed(

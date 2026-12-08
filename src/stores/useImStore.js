@@ -1,5 +1,5 @@
 import { reactive, computed, watch } from 'vue'
-import { dbGet, dbSet, dbClearAll } from '../utils/db'
+import { dbGet, dbSet, dbDelete, dbClearAll } from '../utils/db'
 import { createMockState } from '../services/mockData'
 import { imClient } from '../services/imClient'
 import { isNativeElinkUser, sortContactsByElinkAndAlpha } from '../utils/contacts'
@@ -33,6 +33,11 @@ function generateUniqueUserId() {
 
 const state = reactive({
   initialized: false,
+  initProgress: 0,
+  initStage: '正在准备初始化...',
+  initTimedOut: false,
+  initError: '',
+  persistenceDiag: null,
   onboarded: true,
   showOnboarding: false,
   mode: isElectronEnv ? 'lan' : 'mock', // 'lan' (serverless P2P) | 'live' (WS server) | 'mock' (demo)
@@ -60,6 +65,10 @@ const state = reactive({
   contacts: [],
   sessions: [],
   messagesBySession: {},
+  sessionHistoryMeta: {},
+  draftsBySession: {},
+  typingBySession: {},
+  enableTypingIndicator: true,
 
   // Modals & drawers & lock
   showCreateChatModal: false,
@@ -69,6 +78,9 @@ const state = reactive({
   showSponsorModal: false,
   profileModalUser: null,
   forwardTargetMsg: null,
+  forwardTargetMsgs: [],
+  forwardMode: 'individual', // 'individual' | 'merged'
+  viewingForwardMsg: null,
   portConflictInfo: null,
   lastShakenAt: 0,
   lastNudgeTs: 0,
@@ -76,11 +88,15 @@ const state = reactive({
   showHistoryDrawer: false,
   favoriteStickers: [],
   previewImageUrl: '',
-  pendingScreenshot: '',
+  pendingImages: [],
   isLocked: false,
   lockPassword: '',
   toastMessage: '',
-  isMaximized: false
+  isMaximized: false,
+  updateInfo: null,
+  showUpdateModal: false,
+  ignoredUpdateVersion: '',
+  autoCheckUpdate: true
 })
 
 let toastTimer = null
@@ -183,6 +199,8 @@ function deduplicateDmSessions() {
       targetMsgs.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
       state.messagesBySession[existing.id] = targetMsgs
       delete state.messagesBySession[s.id]
+      recordSessionReplace(existing.id)
+      recordSessionClear(s.id)
       existing.unreadCount = (existing.unreadCount || 0) + (s.unreadCount || 0)
       existing.updatedAt = Math.max(existing.updatedAt || 0, s.updatedAt || 0)
       if (!existing.name && s.name) existing.name = s.name
@@ -234,24 +252,330 @@ function getMessagePreview(msg, session) {
       ? `${getSenderDisplayName(msg)}: `
       : ''
   if (msg.msgType === 'image') return `${prefix}[图片]`
+  if (msg.msgType === 'mixed') {
+    const count = Array.isArray(msg.images) ? msg.images.length : 0
+    const imgTag = count > 1 ? `[${count}张图片]` : '[图片]'
+    return msg.content ? `${prefix}${imgTag} ${msg.content}` : `${prefix}${imgTag}`
+  }
   if (msg.msgType === 'file') return `${prefix}[文件] ${msg.fileName || ''}`
+  if (msg.msgType === 'forward') return `${prefix}[聊天记录] ${msg.forwardTitle || msg.content || ''}`
   return `${prefix}${msg.content}`
 }
 
-async function persistAll() {
+async function externalizeUrlIfElectron(dataUrl) {
+  if (
+    typeof dataUrl === 'string' &&
+    dataUrl.startsWith('data:') &&
+    dataUrl.length > 1024 &&
+    typeof window !== 'undefined' &&
+    window.electronAPI?.externalizeMedia
+  ) {
+    try {
+      return await window.electronAPI.externalizeMedia(dataUrl)
+    } catch {
+      return dataUrl
+    }
+  }
+  return dataUrl
+}
+
+function addPendingImage({ dataUrl, fileName = '', mimeType = 'image/png' } = {}) {
+  if (!dataUrl || typeof dataUrl !== 'string') return
+  const id = `img-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+  const entry = reactive({
+    id,
+    dataUrl,
+    fileName: fileName || `image-${Date.now()}.png`,
+    mimeType: mimeType || 'image/png'
+  })
+  state.pendingImages.push(entry)
+  if (dataUrl.startsWith('data:') && dataUrl.length > 1024) {
+    externalizeUrlIfElectron(dataUrl).then((stored) => {
+      if (stored && stored !== dataUrl) {
+        entry.dataUrl = stored
+      }
+    })
+  }
+}
+
+function removePendingImage(id) {
+  state.pendingImages = state.pendingImages.filter((item) => item.id !== id)
+}
+
+function clearPendingImages() {
+  state.pendingImages = []
+}
+
+let persistInFlight = null
+let persistQueued = false
+let persistQueuedForceEmpty = false
+let persistDebounceTimer = null
+let persistDebounceResolvers = []
+
+const RAM_SESSION_TRIM_THRESHOLD = 120
+const RAM_SESSION_KEEP_TAIL = 80
+
+const pendingDelta = {
+  metaDirty: false,
+  appends: [],
+  patches: [],
+  readAcks: [],
+  deletes: [],
+  clearSessions: new Set(),
+  replaceSessions: new Set(),
+  resetAll: false
+}
+
+function recordMsgAppend(sessionId, msg, metaDirty = true) {
+  if (sessionId && msg) {
+    pendingDelta.appends.push({ sessionId, msg: toPlainData(msg) })
+    const meta = state.sessionHistoryMeta[sessionId]
+    if (meta) {
+      meta.totalCount = (meta.totalCount || 0) + 1
+    } else {
+      state.sessionHistoryMeta[sessionId] = {
+        totalCount: (state.messagesBySession[sessionId] || []).length,
+        hasMore: false
+      }
+    }
+  }
+  if (metaDirty) pendingDelta.metaDirty = true
+}
+
+function recordMsgPatch(sessionId, id, patch, metaDirty = false) {
+  if (sessionId && id && patch) {
+    pendingDelta.patches.push({ sessionId, id, patch: toPlainData(patch) })
+  }
+  if (metaDirty) pendingDelta.metaDirty = true
+}
+
+function recordMsgReadAck(sessionId, senderId, readerId, messageIds = []) {
+  if (sessionId) {
+    pendingDelta.readAcks.push({
+      sessionId,
+      senderId,
+      readerId,
+      messageIds: Array.isArray(messageIds) ? [...messageIds] : []
+    })
+  }
+}
+
+function recordMsgDelete(sessionId, id, metaDirty = true) {
+  if (sessionId && id) {
+    pendingDelta.deletes.push({ sessionId, id })
+    const meta = state.sessionHistoryMeta[sessionId]
+    if (meta && meta.totalCount > 0) meta.totalCount -= 1
+  }
+  if (metaDirty) pendingDelta.metaDirty = true
+}
+
+function recordSessionClear(sessionId) {
+  if (sessionId) {
+    pendingDelta.clearSessions.add(sessionId)
+    pendingDelta.replaceSessions.delete(sessionId)
+    state.sessionHistoryMeta[sessionId] = { totalCount: 0, hasMore: false }
+  }
+  pendingDelta.metaDirty = true
+}
+
+function recordSessionReplace(sessionId) {
+  if (sessionId) {
+    pendingDelta.replaceSessions.add(sessionId)
+  }
+  pendingDelta.metaDirty = true
+}
+
+function trimInactiveSessionsInRam(activeSid) {
+  for (const [sid, list] of Object.entries(state.messagesBySession)) {
+    if (sid === activeSid || !Array.isArray(list) || list.length <= RAM_SESSION_TRIM_THRESHOLD) continue
+    const dropped = list.length - RAM_SESSION_KEEP_TAIL
+    if (dropped > 0) {
+      state.messagesBySession[sid] = list.slice(dropped)
+      const prevMeta = state.sessionHistoryMeta[sid] || { totalCount: list.length, hasMore: false }
+      state.sessionHistoryMeta[sid] = {
+        totalCount: Math.max(prevMeta.totalCount || 0, list.length),
+        hasMore: true
+      }
+    }
+  }
+}
+
+async function loadMoreSessionMessages(sessionId, limit = 80) {
+  if (!sessionId || typeof window === 'undefined' || !window.electronAPI?.loadSessionMessages) {
+    return { loaded: 0, hasMore: false }
+  }
+  const current = state.messagesBySession[sessionId] || []
+  const res = await window.electronAPI.loadSessionMessages({
+    sessionId,
+    loadedCount: current.length,
+    limit
+  })
+  const older = Array.isArray(res?.messages) ? res.messages : []
+  if (older.length > 0) {
+    const existingIds = new Set(current.map((m) => m.id))
+    const uniqueOlder = older.filter((m) => m?.id && !existingIds.has(m.id))
+    if (uniqueOlder.length > 0) {
+      state.messagesBySession[sessionId] = [...uniqueOlder, ...current]
+    }
+  }
+  state.sessionHistoryMeta[sessionId] = {
+    totalCount: Number(res?.totalCount) || (state.messagesBySession[sessionId]?.length || 0),
+    hasMore: Boolean(res?.hasMore)
+  }
+  return { loaded: older.length, hasMore: Boolean(res?.hasMore) }
+}
+
+function withTimeout(promise, ms = 2500, fallbackValue = null) {
+  let timer = null
+  return Promise.race([
+    Promise.resolve(promise).catch(() => fallbackValue),
+    new Promise((resolve) => {
+      timer = setTimeout(() => resolve(fallbackValue), ms)
+    })
+  ]).finally(() => {
+    if (timer) clearTimeout(timer)
+  })
+}
+
+async function runPersistOnce({ forceEmpty = false } = {}) {
   const isMock = state.mode === 'mock'
+  const profileData = {
+    currentUser: toPlainData(state.currentUser),
+    mode: state.mode,
+    serverUrl: state.serverUrl,
+    onboarded: state.onboarded
+  }
+
+  // WeChat-style incremental disk persistence in Electron (avoids serializing/duplicating entire history in RAM & IDB)
+  if (typeof window !== 'undefined' && window.electronAPI?.persistChatDelta && !isMock) {
+    const appends = pendingDelta.appends.splice(0)
+    const patches = pendingDelta.patches.splice(0)
+    const readAcks = pendingDelta.readAcks.splice(0)
+    const deletes = pendingDelta.deletes.splice(0)
+    const clearSessions = Array.from(pendingDelta.clearSessions)
+    pendingDelta.clearSessions.clear()
+    const replaceIds = Array.from(pendingDelta.replaceSessions)
+    pendingDelta.replaceSessions.clear()
+    const resetAll = pendingDelta.resetAll
+    pendingDelta.resetAll = false
+    const shouldWriteMeta = pendingDelta.metaDirty || forceEmpty
+    pendingDelta.metaDirty = false
+
+    const replaceSessions = {}
+    for (const sid of replaceIds) {
+      replaceSessions[sid] = toPlainData(state.messagesBySession[sid] || [])
+    }
+
+    const delta = {
+      forceEmpty,
+      resetAll,
+      appends,
+      patches,
+      readAcks,
+      deletes,
+      clearSessions,
+      replaceSessions,
+      ...(shouldWriteMeta
+        ? {
+            meta: {
+              savedAt: Date.now(),
+              profile: profileData,
+              contacts: toPlainData(state.contacts),
+              sessions: toPlainData(state.sessions),
+              favoriteStickers: toPlainData(state.favoriteStickers)
+            }
+          }
+        : {})
+    }
+
+    if (
+      !delta.meta &&
+      appends.length === 0 &&
+      patches.length === 0 &&
+      readAcks.length === 0 &&
+      deletes.length === 0 &&
+      clearSessions.length === 0 &&
+      replaceIds.length === 0 &&
+      !resetAll
+    ) {
+      return
+    }
+
+    try {
+      const diag = await window.electronAPI.persistChatDelta(delta)
+      if (diag && typeof diag === 'object') {
+        state.persistenceDiag = diag
+      } else {
+        state.persistenceDiag = { ok: Boolean(diag), savedAt: Date.now() }
+      }
+    } catch (err) {
+      state.persistenceDiag = { ok: false, primaryError: err?.message || 'IPC 增量保存异常' }
+    }
+    return
+  }
+
+  // Web / Mock IndexedDB fallback
+  const snapshotObj = {
+    savedAt: Date.now(),
+    forceEmpty,
+    profile: profileData,
+    contacts: state.contacts,
+    sessions: state.sessions,
+    messagesBySession: state.messagesBySession,
+    favoriteStickers: state.favoriteStickers
+  }
+  const plain = toPlainData(snapshotObj)
   await Promise.all([
-    dbSet(STORAGE_KEYS.PROFILE, {
-      currentUser: state.currentUser,
-      mode: state.mode,
-      serverUrl: state.serverUrl,
-      onboarded: state.onboarded
-    }),
-    dbSet(STORAGE_KEYS.CONTACTS, state.contacts),
-    dbSet(isMock ? STORAGE_KEYS.MOCK_SESSIONS : STORAGE_KEYS.SESSIONS, state.sessions),
-    dbSet(isMock ? STORAGE_KEYS.MOCK_MESSAGES : STORAGE_KEYS.MESSAGES, state.messagesBySession),
-    dbSet(STORAGE_KEYS.STICKERS, state.favoriteStickers)
+    dbSet(STORAGE_KEYS.PROFILE, plain.profile, { alreadyPlain: true }).catch(() => {}),
+    dbSet(STORAGE_KEYS.CONTACTS, plain.contacts, { alreadyPlain: true }).catch(() => {}),
+    dbSet(isMock ? STORAGE_KEYS.MOCK_SESSIONS : STORAGE_KEYS.SESSIONS, plain.sessions, { alreadyPlain: true }).catch(() => {}),
+    dbSet(isMock ? STORAGE_KEYS.MOCK_MESSAGES : STORAGE_KEYS.MESSAGES, plain.messagesBySession, { alreadyPlain: true }).catch(() => {}),
+    dbSet(STORAGE_KEYS.STICKERS, plain.favoriteStickers, { alreadyPlain: true }).catch(() => {})
   ])
+}
+
+function flushPersistQueue(forceEmpty = false) {
+  if (persistInFlight) {
+    persistQueued = true
+    if (forceEmpty) persistQueuedForceEmpty = true
+    return persistInFlight
+  }
+  persistInFlight = (async () => {
+    let nextForce = forceEmpty
+    do {
+      persistQueued = false
+      persistQueuedForceEmpty = false
+      await runPersistOnce({ forceEmpty: nextForce })
+      nextForce = persistQueuedForceEmpty
+    } while (persistQueued)
+  })().finally(() => {
+    persistInFlight = null
+  })
+  return persistInFlight
+}
+
+function persistAll({ forceEmpty = false, immediate = false, metaDirty = true } = {}) {
+  if (!state.initialized && !forceEmpty) return Promise.resolve()
+  if (metaDirty) pendingDelta.metaDirty = true
+  if (immediate || forceEmpty) {
+    if (persistDebounceTimer) {
+      clearTimeout(persistDebounceTimer)
+      persistDebounceTimer = null
+    }
+    const p = flushPersistQueue(forceEmpty)
+    const waiting = persistDebounceResolvers.splice(0)
+    p.finally(() => waiting.forEach((r) => r()))
+    return p
+  }
+  return new Promise((resolve) => {
+    persistDebounceResolvers.push(resolve)
+    if (persistDebounceTimer) clearTimeout(persistDebounceTimer)
+    persistDebounceTimer = setTimeout(() => {
+      persistDebounceTimer = null
+      const waiting = persistDebounceResolvers.splice(0)
+      flushPersistQueue(false).finally(() => waiting.forEach((r) => r()))
+    }, 350)
+  })
 }
 
 function triggerDesktopNotification(title, body, sessionId) {
@@ -272,25 +596,59 @@ function buildGroupSessionMeta(session) {
   if (!session) return null
   const memberIds = toPlainData(session.memberIds || [])
   const groupFiles = toPlainData(session.groupFiles || []).map((f) => ({ ...f, localPath: '' }))
+  const deletedGroupFileIds = toPlainData(session.deletedGroupFileIds || []).slice(-200)
   return {
     id: session.id,
     type: 'group',
     name: session.name,
     ownerId: session.ownerId || memberIds[0] || '',
     announcement: session.announcement || '',
+    pinnedMessage: session.pinnedMessage ? toPlainData(session.pinnedMessage) : null,
     groupFiles,
+    deletedGroupFileIds,
     memberIds,
     updatedAt: session.updatedAt || Date.now()
   }
 }
 
-function mergeGroupFiles(session, incomingFiles = []) {
-  if (!session || !Array.isArray(incomingFiles) || incomingFiles.length === 0) return
+function recordDeletedGroupFileId(session, fileId) {
+  if (!session || !fileId) return
+  session.deletedGroupFileIds = Array.isArray(session.deletedGroupFileIds) ? session.deletedGroupFileIds : []
+  if (!session.deletedGroupFileIds.includes(fileId)) {
+    session.deletedGroupFileIds.push(fileId)
+    if (session.deletedGroupFileIds.length > 200) {
+      session.deletedGroupFileIds = session.deletedGroupFileIds.slice(-200)
+    }
+  }
+}
+
+function mergeGroupFiles(session, incomingFiles = [], deletedIds = []) {
+  if (!session) return
+  session.deletedGroupFileIds = Array.isArray(session.deletedGroupFileIds) ? session.deletedGroupFileIds : []
+  let changed = false
+  if (Array.isArray(deletedIds) && deletedIds.length > 0) {
+    for (const did of deletedIds) {
+      if (did && !session.deletedGroupFileIds.includes(did)) {
+        session.deletedGroupFileIds.push(did)
+        changed = true
+      }
+    }
+    if (session.deletedGroupFileIds.length > 200) {
+      session.deletedGroupFileIds = session.deletedGroupFileIds.slice(-200)
+    }
+  }
+  const deletedSet = new Set(session.deletedGroupFileIds)
   session.groupFiles = Array.isArray(session.groupFiles) ? session.groupFiles : []
+  const beforeLen = session.groupFiles.length
+  if (deletedSet.size > 0) {
+    session.groupFiles = session.groupFiles.filter((f) => f?.id && !deletedSet.has(f.id))
+    if (session.groupFiles.length !== beforeLen) changed = true
+  }
+  if (!Array.isArray(incomingFiles) || incomingFiles.length === 0) return
   const existingIds = new Set(session.groupFiles.map((f) => f.id))
   let added = false
   for (const f of incomingFiles) {
-    if (f?.id && !existingIds.has(f.id)) {
+    if (f?.id && !deletedSet.has(f.id) && !existingIds.has(f.id)) {
       existingIds.add(f.id)
       const sanitized =
         f.uploaderId && f.uploaderId !== state.currentUser.id ? { ...f, localPath: '' } : f
@@ -362,6 +720,11 @@ function handleIncomingMessage(msg) {
     senderContact.online = true
   }
 
+  // Clear typing status immediately when a message arrives from this sender
+  if (msg.senderId && state.typingBySession[msg.sessionId]?.[msg.senderId]) {
+    delete state.typingBySession[msg.sessionId][msg.senderId]
+  }
+
   // Ensure session exists automatically for serverless P2P DM or group messages
   const isGroupMsg = msg.sessionMeta?.type === 'group' || String(msg.sessionId).startsWith('group-')
   let session = state.sessions.find((s) => s.id === msg.sessionId)
@@ -414,8 +777,8 @@ function handleIncomingMessage(msg) {
 
   if (session) {
     session.hidden = false
-    if (session.type === 'group' && Array.isArray(msg.sessionMeta?.groupFiles)) {
-      mergeGroupFiles(session, msg.sessionMeta.groupFiles)
+    if (session.type === 'group' && (Array.isArray(msg.sessionMeta?.groupFiles) || Array.isArray(msg.sessionMeta?.deletedGroupFileIds))) {
+      mergeGroupFiles(session, msg.sessionMeta.groupFiles || [], msg.sessionMeta.deletedGroupFileIds || [])
     }
     if (session.type === 'dm') {
       if (senderIp && isSelfIp(session.peerIp)) {
@@ -434,7 +797,8 @@ function handleIncomingMessage(msg) {
     state.messagesBySession[msg.sessionId] = []
   }
   const list = state.messagesBySession[msg.sessionId]
-  if (!list.some((m) => m.id === msg.id)) {
+  const isNewMsg = !list.some((m) => m.id === msg.id)
+  if (isNewMsg) {
     list.push(msg)
   }
 
@@ -461,13 +825,15 @@ function handleIncomingMessage(msg) {
     const windowFocused = typeof document !== 'undefined' ? document.hasFocus() : true
     if (isIncoming && (state.activeSessionId !== msg.sessionId || !windowFocused)) {
       session.unreadCount = (session.unreadCount || 0) + 1
-      const mentionedAll = Array.isArray(msg.mentions) && msg.mentions.includes('all')
+      const mentionedAll =
+        (Array.isArray(msg.mentions) && msg.mentions.includes('all')) ||
+        (typeof msg.content === 'string' && (msg.content.includes('@所有人') || /(^|\s)@all(\s|$)/i.test(msg.content)))
       const mentionedMe =
         (Array.isArray(msg.mentions) && msg.mentions.includes(state.currentUser.id)) ||
         (typeof msg.content === 'string' && msg.content.includes(`@${state.currentUser.name}`))
       if (mentionedAll || mentionedMe) {
         session.hasMention = true
-        session.mentionLabel = mentionedAll ? '[@所有人]' : '[有人@我]'
+        session.mentionLabel = mentionedAll && !mentionedMe ? '[@所有人]' : '[有人@我]'
         session.mentionMessageId = msg.id
       }
       const preview = getMessagePreview(msg, session)
@@ -475,6 +841,9 @@ function handleIncomingMessage(msg) {
     } else if (isIncoming && state.activeSessionId === msg.sessionId && windowFocused) {
       sendReadReceipt(session)
     }
+  }
+  if (isNewMsg) {
+    recordMsgAppend(msg.sessionId, msg, true)
   }
   persistAll()
 }
@@ -497,15 +866,29 @@ function handleIncomingRecall({ sessionId, messageId, recalledBy }) {
     }
     target.recalled = true
     target.recalledBy = recalledBy
-    persistAll()
+    recordMsgPatch(
+      target.sessionId || sessionId,
+      target.id,
+      {
+        recalled: true,
+        recalledBy,
+        ...(target.originalContent ? { originalContent: target.originalContent } : {})
+      },
+      false
+    )
+    persistAll({ metaDirty: false })
   }
 }
 
 function handleReadAck({ sessionId, readerId, messageIds }) {
   let list = state.messagesBySession[sessionId]
+  let resolvedSid = sessionId
   if (!list && readerId) {
     const dmSession = findExistingDmSession(readerId)
-    if (dmSession) list = state.messagesBySession[dmSession.id]
+    if (dmSession) {
+      list = state.messagesBySession[dmSession.id]
+      resolvedSid = dmSession.id
+    }
   }
   if (!Array.isArray(list)) return
   let changed = false
@@ -525,7 +908,10 @@ function handleReadAck({ sessionId, readerId, messageIds }) {
       }
     }
   }
-  if (changed) persistAll()
+  if (changed) {
+    recordMsgReadAck(resolvedSid, state.currentUser.id, readerId, messageIds)
+    persistAll({ metaDirty: false })
+  }
 }
 
 function mergeLanPeers(peers = []) {
@@ -590,7 +976,12 @@ function mergeLanPeers(peers = []) {
     }
   }
   deduplicateDmSessions()
-  dbSet(STORAGE_KEYS.CONTACTS, state.contacts)
+  if (!(typeof window !== 'undefined' && window.electronAPI?.persistChatDelta && state.mode !== 'mock')) {
+    dbSet(STORAGE_KEYS.CONTACTS, state.contacts)
+  } else {
+    pendingDelta.metaDirty = true
+    persistAll()
+  }
   resendOfflineMessages()
 
   // Sync group metadata/files for groups whose members are online (handles upgraded/reconnected clients)
@@ -632,6 +1023,7 @@ async function resendOfflineMessages() {
           if (res?.ok) {
             m.pendingOffline = false
             m.status = 'sent'
+            recordMsgPatch(s.id, m.id, { pendingOffline: false, status: 'sent' }, false)
             resentAny = true
           }
         } catch {
@@ -641,7 +1033,7 @@ async function resendOfflineMessages() {
     }
   }
   if (resentAny) {
-    persistAll()
+    persistAll({ metaDirty: false })
     showToast('对方已上线，离线消息已自动重发')
   }
 }
@@ -683,7 +1075,11 @@ function bindClientEvents() {
 
   imClient.on('contacts:update', (contacts) => {
     state.contacts = contacts
-    dbSet(STORAGE_KEYS.CONTACTS, state.contacts)
+    if (typeof window !== 'undefined' && window.electronAPI?.persistChatDelta && state.mode !== 'mock') {
+      persistAll()
+    } else {
+      dbSet(STORAGE_KEYS.CONTACTS, state.contacts)
+    }
   })
 
   imClient.on('session:created', (session) => {
@@ -749,8 +1145,8 @@ function bindClientEvents() {
             if (s.announcement !== undefined && existing.announcement === undefined) {
               existing.announcement = s.announcement
             }
-            if (Array.isArray(s.groupFiles)) {
-              mergeGroupFiles(existing, s.groupFiles)
+            if (Array.isArray(s.groupFiles) || Array.isArray(s.deletedGroupFileIds)) {
+              mergeGroupFiles(existing, s.groupFiles || [], s.deletedGroupFileIds || [])
             }
             persistAll()
           }
@@ -778,8 +1174,8 @@ function bindClientEvents() {
         const { sessionId, sessionMeta } = payload.data || {}
         const session = state.sessions.find((s) => s.id === sessionId)
         if (session && session.type === 'group' && sessionMeta) {
-          if (Array.isArray(sessionMeta.groupFiles)) {
-            mergeGroupFiles(session, sessionMeta.groupFiles)
+          if (Array.isArray(sessionMeta.groupFiles) || Array.isArray(sessionMeta.deletedGroupFileIds)) {
+            mergeGroupFiles(session, sessionMeta.groupFiles || [], sessionMeta.deletedGroupFileIds || [])
           }
           if (sessionMeta.name && sessionMeta.updatedAt > (session.updatedAt || 0)) {
             session.name = sessionMeta.name
@@ -787,8 +1183,39 @@ function bindClientEvents() {
           if (sessionMeta.announcement !== undefined && !session.announcement && sessionMeta.announcement) {
             session.announcement = sessionMeta.announcement
           }
+          if (sessionMeta.pinnedMessage !== undefined) {
+            session.pinnedMessage = sessionMeta.pinnedMessage
+          }
           persistAll()
         }
+      } else if (payload.type === 'session:pinned_message_updated') {
+        const { sessionId, pinnedMessage } = payload.data || {}
+        const session = state.sessions.find((s) => s.id === sessionId)
+        if (session && session.type === 'group') {
+          session.pinnedMessage = pinnedMessage || null
+          persistAll()
+        }
+      } else if (payload.type === 'session:typing') {
+        if (!state.enableTypingIndicator) return
+        const { sessionId, userId, userName } = payload.data || {}
+        if (!sessionId || !userId || userId === state.currentUser.id) return
+        let targetSession = state.sessions.find((s) => s.id === sessionId)
+        if (!targetSession) {
+          targetSession = findExistingDmSession(userId)
+        }
+        if (!targetSession || targetSession.type !== 'dm') return
+        const sid = targetSession.id
+        state.typingBySession[sid] = state.typingBySession[sid] || {}
+        state.typingBySession[sid][userId] = {
+          name: userName || getContactById(userId)?.name || '对方',
+          expiresAt: Date.now() + 3500
+        }
+        setTimeout(() => {
+          const entry = state.typingBySession[sid]?.[userId]
+          if (entry && Date.now() >= entry.expiresAt) {
+            delete state.typingBySession[sid][userId]
+          }
+        }, 3600)
       } else if (payload.type === 'session:group_file_added') {
         const { sessionId, file, sessionMeta } = payload.data || {}
         let session = state.sessions.find((s) => s.id === sessionId)
@@ -802,13 +1229,15 @@ function bindClientEvents() {
           persistAll()
         }
       } else if (payload.type === 'session:group_file_removed') {
-        const { sessionId, fileId, operatorId } = payload.data || {}
+        const { sessionId, fileId, operatorId, deletedGroupFileIds } = payload.data || {}
         const session = state.sessions.find((s) => s.id === sessionId)
-        if (session && fileId && Array.isArray(session.groupFiles)) {
-          const target = session.groupFiles.find((f) => f.id === fileId)
+        if (session && fileId) {
+          const list = Array.isArray(session.groupFiles) ? session.groupFiles : []
+          const target = list.find((f) => f.id === fileId)
           const ownerId = session.ownerId || session.memberIds?.[0]
-          if (target && (operatorId === ownerId || operatorId === target.uploaderId)) {
-            session.groupFiles = session.groupFiles.filter((f) => f.id !== fileId)
+          if (!target || operatorId === ownerId || operatorId === target.uploaderId) {
+            recordDeletedGroupFileId(session, fileId)
+            mergeGroupFiles(session, [], deletedGroupFileIds || [fileId])
             persistAll()
           }
         }
@@ -880,7 +1309,11 @@ function bindClientEvents() {
     // Global screenshot hotkey handler
     window.electronAPI.onScreenshotCaptured((dataUrl) => {
       if (!dataUrl) return
-      state.pendingScreenshot = dataUrl
+      addPendingImage({
+        dataUrl,
+        fileName: `screenshot-${Date.now()}.png`,
+        mimeType: 'image/png'
+      })
       if (!state.activeSessionId) {
         showToast('已捕获屏幕截图，请选择聊天会话后发送')
       }
@@ -889,6 +1322,75 @@ function bindClientEvents() {
     if (window.electronAPI.onCompatPortConflict) {
       window.electronAPI.onCompatPortConflict((info) => {
         state.portConflictInfo = info
+      })
+    }
+    if (window.electronAPI.onSettingsAction) {
+      window.electronAPI.onSettingsAction(async (action) => {
+        if (!action || !action.type) return
+        if (action.type === 'saveSettings') {
+          if (action.profile) updateProfile(action.profile)
+          if (action.desktopFlags) {
+            state.lockPassword = action.desktopFlags.lockPassword || ''
+            state.enableTypingIndicator = action.desktopFlags.enableTypingIndicator !== false
+            state.autoCheckUpdate = action.desktopFlags.autoCheckUpdate !== false
+            if (!state.enableTypingIndicator) {
+              state.typingBySession = {}
+            }
+          }
+          if (action.server) {
+            await applyServerSettings(action.server)
+          }
+          showToast('设置已保存并生效')
+        } else if (action.type === 'lockNow') {
+          if (action.password) {
+            state.lockPassword = action.password
+            state.isLocked = true
+          }
+        } else if (action.type === 'openOnboarding') {
+          state.showOnboarding = true
+        } else if (action.type === 'ignoreUpdate') {
+          state.ignoredUpdateVersion = action.version || ''
+          state.showUpdateModal = false
+        } else if (action.type === 'updateInfo') {
+          state.updateInfo = action.updateInfo || null
+        } else if (action.type === 'restoreFromDisk') {
+          try {
+            const res = await restoreFromDiskChatStore()
+            if (res?.ok) {
+              showToast(`已恢复 ${res.sessionCount} 个会话、${res.msgCount} 条聊天记录`)
+            } else {
+              showToast('当前目录未检测到有效记录，请手动导入 chat-store.json')
+            }
+          } catch (err) {
+            showToast(`恢复失败：${err?.message || '文件格式无效'}`)
+          }
+        } else if (action.type === 'importBackup' && action.backup) {
+          try {
+            await importBackupData(action.backup)
+          } catch (err) {
+            showToast(`导入失败：${err?.message || '文件格式无效'}`)
+          }
+        } else if (action.type === 'exportBackup') {
+          try {
+            const backup = await exportBackupDataAsync()
+            const json = JSON.stringify(backup, null, 2)
+            const blob = new Blob([json], { type: 'application/json;charset=utf-8' })
+            const url = URL.createObjectURL(blob)
+            const d = new Date()
+            const pad = (n) => String(n).padStart(2, '0')
+            const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`
+            const a = document.createElement('a')
+            a.href = url
+            a.download = `nvv-link-backup-${stamp}.json`
+            a.click()
+            URL.revokeObjectURL(url)
+            showToast('已导出聊天记录与配置备份')
+          } catch (err) {
+            showToast(`导出失败：${err?.message || '未知错误'}`)
+          }
+        } else if (action.type === 'resetCache') {
+          await resetLocalCache()
+        }
       })
     }
   }
@@ -904,103 +1406,327 @@ function bindClientEvents() {
         persistAll()
       }
     })
+    window.addEventListener('beforeunload', () => {
+      persistAll({ immediate: true })
+    })
   }
 }
 
-async function initStore() {
-  bindClientEvents()
-  const savedProfile = await dbGet(STORAGE_KEYS.PROFILE, null)
-
-  let runtimeVersion = ''
-  if (window.electronAPI) {
-    try {
-      const [cfg, info, lanStatus] = await Promise.all([
-        window.electronAPI.getDesktopConfig(),
-        window.electronAPI.getDesktopInfo(),
-        window.electronAPI.getLanStatus()
-      ])
-      runtimeVersion = info?.version || ''
-      state.lockPassword = cfg.lockPassword || ''
-      if (cfg.lockEnabled && cfg.lockPassword) {
-        state.isLocked = true
-      }
-      if (lanStatus?.localIp) {
-        state.currentUser.ip = lanStatus.localIp
-      } else if (info?.localIps?.[0]) {
-        state.currentUser.ip = info.localIps[0]
-      }
-    } catch {
-      // ignore
-    }
-  }
-
-  if (savedProfile?.currentUser) {
-    state.currentUser = { ...state.currentUser, ...savedProfile.currentUser }
-    if (!state.currentUser.id || state.currentUser.id === 'me') {
-      state.currentUser.id = generateUniqueUserId()
-    }
-    state.mode = savedProfile.mode || (isElectronEnv ? 'lan' : 'mock')
-    state.serverUrl = savedProfile.serverUrl || state.serverUrl
-  } else {
-    state.mode = isElectronEnv ? 'lan' : 'mock'
-  }
-  if (runtimeVersion) {
-    state.currentUser.appVersion = runtimeVersion
-  }
-
-  const savedContacts = await dbGet(STORAGE_KEYS.CONTACTS, [])
-  const savedSessions = await dbGet(
-    state.mode === 'mock' ? STORAGE_KEYS.MOCK_SESSIONS : STORAGE_KEYS.SESSIONS,
-    []
-  )
-  const savedMessages = await dbGet(
-    state.mode === 'mock' ? STORAGE_KEYS.MOCK_MESSAGES : STORAGE_KEYS.MESSAGES,
-    {}
-  )
-  const savedStickers = await dbGet(STORAGE_KEYS.STICKERS, [])
-  state.favoriteStickers = Array.isArray(savedStickers) ? savedStickers : []
-
-  if (window.electronAPI?.updateLanUser) {
-    await window.electronAPI.updateLanUser(toPlainData(state.currentUser))
-  }
-
-  if (state.mode === 'mock') {
-    if (savedSessions.length > 0) {
-      state.contacts = savedContacts
-      state.sessions = savedSessions
-      state.messagesBySession = savedMessages
-    } else {
-      const mock = createMockState(state.currentUser)
-      state.contacts = mock.contacts
-      state.sessions = mock.sessions
-      state.messagesBySession = mock.messages
-      state.activeSessionId = 'dm-linxiaofeng'
-    }
-    imClient.connectMock(state.currentUser)
-    state.connectionStatus = 'mock'
-  } else if (state.mode === 'lan' && window.electronAPI) {
-    state.contacts = (Array.isArray(savedContacts) ? savedContacts : []).map((c) => ({
-      ...c,
-      online: c.id === state.currentUser.id
-    }))
-    state.sessions = savedSessions
-    state.messagesBySession = savedMessages
-    deduplicateDmSessions()
-    state.connectionStatus = 'lan'
-    await window.electronAPI.updateLanUser(toPlainData(state.currentUser))
-    const peers = await window.electronAPI.getLanPeers()
-    mergeLanPeers(peers)
-  } else {
-    state.sessions = savedSessions
-    state.messagesBySession = savedMessages
-    imClient.connectLive(state.serverUrl, state.currentUser)
-  }
-
-  const needsOnboarding = !savedProfile?.currentUser || savedProfile.onboarded !== true
-  state.onboarded = !needsOnboarding
-  state.showOnboarding = needsOnboarding
+function skipInitAndEnter() {
+  state.initTimedOut = false
+  state.initError = ''
+  state.initProgress = 100
+  state.initStage = '已跳过恢复，进入会话'
+  state.showOnboarding = false
   state.initialized = true
-  await persistAll()
+}
+
+async function retryInitStore() {
+  state.initialized = false
+  state.initTimedOut = false
+  state.initError = ''
+  await initStore()
+}
+
+async function initStore() {
+  state.initTimedOut = false
+  state.initError = ''
+  state.initProgress = 10
+  state.initStage = '正在初始化应用事件...'
+  bindClientEvents()
+
+  const watchdog = setTimeout(() => {
+    if (!state.initialized) {
+      state.initTimedOut = true
+      state.initError = '读取本地缓存或磁盘备份超时，可尝试重新恢复或跳过直接进入'
+    }
+  }, 10000)
+
+  let savedProfile = null
+  let diskStore = null
+  let diskV2 = null
+  try {
+    state.initProgress = 20
+    state.initStage = '正在读取本地缓存配置...'
+    if (typeof window !== 'undefined' && window.electronAPI?.loadChatStoreV2) {
+      diskV2 = await withTimeout(window.electronAPI.loadChatStoreV2(), 5000, null)
+    } else if (typeof window !== 'undefined' && window.electronAPI?.loadChatStore) {
+      diskStore = await withTimeout(window.electronAPI.loadChatStore(), 3000, null)
+    }
+
+    savedProfile = diskV2?.meta?.profile || (await withTimeout(dbGet(STORAGE_KEYS.PROFILE, null), 2200, null))
+    if (!savedProfile?.currentUser && diskStore?.profile?.currentUser) {
+      savedProfile = diskStore.profile
+    }
+
+    state.initProgress = 52
+    state.initStage = '正在加载桌面配置与网络状态...'
+    let runtimeVersion = ''
+    if (window.electronAPI) {
+      try {
+        const [cfg, info, lanStatus] = await Promise.all([
+          withTimeout(window.electronAPI.getDesktopConfig(), 2500, {}),
+          withTimeout(window.electronAPI.getDesktopInfo(), 2500, {}),
+          withTimeout(window.electronAPI.getLanStatus(), 2500, {})
+        ])
+        runtimeVersion = info?.version || ''
+        state.enableTypingIndicator = cfg?.enableTypingIndicator !== false
+        state.lockPassword = cfg?.lockPassword || ''
+        state.ignoredUpdateVersion = cfg?.ignoredUpdateVersion || ''
+        state.autoCheckUpdate = cfg?.autoCheckUpdate !== false
+        if (cfg?.lockEnabled && cfg?.lockPassword) {
+          state.isLocked = true
+        }
+        if (lanStatus?.localIp) {
+          state.currentUser.ip = lanStatus.localIp
+        } else if (info?.localIps?.[0]) {
+          state.currentUser.ip = info.localIps[0]
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    if (savedProfile?.currentUser) {
+      state.currentUser = { ...state.currentUser, ...savedProfile.currentUser }
+      if (!state.currentUser.id || state.currentUser.id === 'me') {
+        state.currentUser.id = generateUniqueUserId()
+      }
+      state.mode = savedProfile.mode || (isElectronEnv ? 'lan' : 'mock')
+      state.serverUrl = savedProfile.serverUrl || state.serverUrl
+    } else {
+      state.mode = isElectronEnv ? 'lan' : 'mock'
+    }
+    if (runtimeVersion) {
+      state.currentUser.appVersion = runtimeVersion
+    }
+
+    state.initProgress = 68
+    state.initStage = '正在加载并合并历史消息...'
+    let savedContacts = []
+    let savedSessions = []
+    let savedMessages = {}
+    let savedStickers = []
+    let usedDiskV2 = false
+    let cleanupLegacyIdbAfterPersist = false
+
+    if (state.mode !== 'mock' && diskV2 && diskV2.version === 2) {
+      usedDiskV2 = true
+      savedContacts = Array.isArray(diskV2.meta?.contacts) ? diskV2.meta.contacts : []
+      savedSessions = Array.isArray(diskV2.meta?.sessions) ? diskV2.meta.sessions : []
+      savedMessages = diskV2.recentMessagesBySession || {}
+      savedStickers = Array.isArray(diskV2.meta?.favoriteStickers) ? diskV2.meta.favoriteStickers : []
+      state.sessionHistoryMeta = diskV2.sessionHistoryMeta || {}
+
+      // One-time safety check for legacy IndexedDB entries before purging bloated IDB message store
+      const [idbContacts, idbSessions, idbMsgs, idbStickers] = await Promise.all([
+        withTimeout(dbGet(STORAGE_KEYS.CONTACTS, null), 1500, null),
+        withTimeout(dbGet(STORAGE_KEYS.SESSIONS, null), 1500, null),
+        withTimeout(dbGet(STORAGE_KEYS.MESSAGES, null), 1800, null),
+        withTimeout(dbGet(STORAGE_KEYS.STICKERS, null), 1500, null)
+      ])
+      if (Array.isArray(idbContacts) && idbContacts.length > 0) {
+        const contactMap = new Map(savedContacts.filter((c) => c?.id).map((c) => [c.id, c]))
+        for (const c of idbContacts) {
+          if (c?.id && !contactMap.has(c.id)) {
+            contactMap.set(c.id, c)
+            pendingDelta.metaDirty = true
+          }
+        }
+        savedContacts = Array.from(contactMap.values())
+      }
+      if (Array.isArray(idbSessions) && idbSessions.length > 0) {
+        const sessionMap = new Map(savedSessions.filter((s) => s?.id).map((s) => [s.id, s]))
+        for (const s of idbSessions) {
+          if (s?.id && !sessionMap.has(s.id)) {
+            sessionMap.set(s.id, s)
+            pendingDelta.metaDirty = true
+          }
+        }
+        savedSessions = Array.from(sessionMap.values())
+      }
+      if (idbMsgs && typeof idbMsgs === 'object') {
+        for (const [sid, curList] of Object.entries(idbMsgs)) {
+          if (!Array.isArray(curList) || curList.length === 0) continue
+          const existing = Array.isArray(savedMessages[sid]) ? savedMessages[sid] : []
+          const existingIds = new Set(existing.map((m) => m?.id).filter(Boolean))
+          const missing = curList.filter((m) => m?.id && !existingIds.has(m.id))
+          if (missing.length > 0 && !(state.sessionHistoryMeta[sid]?.totalCount >= curList.length)) {
+            const combined = [...existing, ...missing].sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
+            savedMessages[sid] = combined.slice(-60)
+            for (const m of missing) {
+              recordMsgAppend(sid, m, false)
+            }
+            pendingDelta.metaDirty = true
+          }
+        }
+      }
+      if (Array.isArray(idbStickers) && idbStickers.length > 0 && savedStickers.length === 0) {
+        savedStickers = idbStickers
+        pendingDelta.metaDirty = true
+      }
+      if (idbMsgs || idbSessions || idbContacts || idbStickers) {
+        cleanupLegacyIdbAfterPersist = true
+      }
+    } else {
+      ;[savedContacts, savedSessions, savedMessages, savedStickers] = await Promise.all([
+        withTimeout(dbGet(STORAGE_KEYS.CONTACTS, []), 2200, []),
+        withTimeout(dbGet(state.mode === 'mock' ? STORAGE_KEYS.MOCK_SESSIONS : STORAGE_KEYS.SESSIONS, []), 2200, []),
+        withTimeout(dbGet(state.mode === 'mock' ? STORAGE_KEYS.MOCK_MESSAGES : STORAGE_KEYS.MESSAGES, {}), 2200, {}),
+        withTimeout(dbGet(STORAGE_KEYS.STICKERS, []), 2200, [])
+      ])
+
+      // Smart recovery & merge from disk chat-store.json if IndexedDB was lost/corrupted/partial on crash or reboot
+      if (state.mode !== 'mock' && diskStore) {
+        if (Array.isArray(diskStore.contacts) && diskStore.contacts.length > 0) {
+          const contactMap = new Map()
+          for (const c of Array.isArray(savedContacts) ? savedContacts : []) {
+            if (c?.id) contactMap.set(c.id, c)
+          }
+          for (const c of diskStore.contacts) {
+            if (c?.id && !contactMap.has(c.id)) contactMap.set(c.id, c)
+          }
+          savedContacts = Array.from(contactMap.values())
+        }
+        if (Array.isArray(diskStore.sessions) && diskStore.sessions.length > 0) {
+          const sessionMap = new Map()
+          for (const s of Array.isArray(savedSessions) ? savedSessions : []) {
+            if (s?.id) sessionMap.set(s.id, s)
+          }
+          for (const s of diskStore.sessions) {
+            if (!s?.id) continue
+            const cur = sessionMap.get(s.id)
+            if (!cur || (s.lastTime || 0) > (cur.lastTime || 0)) {
+              sessionMap.set(s.id, s)
+            }
+          }
+          savedSessions = Array.from(sessionMap.values())
+        }
+        if (diskStore.messagesBySession && typeof diskStore.messagesBySession === 'object') {
+          const mergedMsgs = savedMessages && typeof savedMessages === 'object' ? { ...savedMessages } : {}
+          for (const [sid, diskList] of Object.entries(diskStore.messagesBySession)) {
+            if (!Array.isArray(diskList) || diskList.length === 0) continue
+            const curList = Array.isArray(mergedMsgs[sid]) ? mergedMsgs[sid] : []
+            const byId = new Map()
+            for (const m of curList) {
+              if (m?.id) byId.set(m.id, m)
+            }
+            for (const m of diskList) {
+              if (m?.id && !byId.has(m.id)) byId.set(m.id, m)
+            }
+            mergedMsgs[sid] = Array.from(byId.values()).sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
+          }
+          savedMessages = mergedMsgs
+        }
+        if ((!Array.isArray(savedStickers) || savedStickers.length === 0) && Array.isArray(diskStore.favoriteStickers) && diskStore.favoriteStickers.length > 0) {
+          savedStickers = diskStore.favoriteStickers
+        }
+      }
+      if (state.mode !== 'mock' && window.electronAPI?.persistChatDelta) {
+        for (const sid of Object.keys(savedMessages || {})) {
+          if (Array.isArray(savedMessages[sid]) && savedMessages[sid].length > 0) {
+            recordSessionReplace(sid)
+          }
+        }
+        pendingDelta.metaDirty = true
+        cleanupLegacyIdbAfterPersist = true
+      }
+    }
+    state.favoriteStickers = Array.isArray(savedStickers) ? savedStickers : []
+
+    state.initProgress = 86
+    state.initStage = '正在连接局域网通讯服务...'
+    if (window.electronAPI?.updateLanUser) {
+      await withTimeout(window.electronAPI.updateLanUser(toPlainData(state.currentUser)), 2000, null)
+    }
+
+    if (state.mode === 'mock') {
+      if (savedSessions.length > 0) {
+        state.contacts = savedContacts
+        state.sessions = savedSessions
+        state.messagesBySession = savedMessages
+      } else {
+        const mock = createMockState(state.currentUser)
+        state.contacts = mock.contacts
+        state.sessions = mock.sessions
+        state.messagesBySession = mock.messages
+        state.activeSessionId = 'dm-linxiaofeng'
+      }
+      imClient.connectMock(state.currentUser)
+      state.connectionStatus = 'mock'
+    } else if (state.mode === 'lan' && window.electronAPI) {
+      state.contacts = (Array.isArray(savedContacts) ? savedContacts : []).map((c) => ({
+        ...c,
+        online: c.id === state.currentUser.id
+      }))
+      state.sessions = Array.isArray(savedSessions) ? savedSessions : []
+      state.messagesBySession = savedMessages && typeof savedMessages === 'object' ? savedMessages : {}
+      deduplicateDmSessions()
+      state.connectionStatus = 'lan'
+      if (window.electronAPI.seedLanPeerIps) {
+        const knownIps = state.contacts
+          .filter((c) => c?.id !== state.currentUser.id && c?.ip)
+          .map((c) => c.ip)
+        if (knownIps.length > 0) {
+          window.electronAPI.seedLanPeerIps(knownIps).catch(() => {})
+        }
+      }
+      const peers = await withTimeout(window.electronAPI.getLanPeers(), 2000, [])
+      mergeLanPeers(Array.isArray(peers) ? peers : [])
+    } else {
+      state.sessions = Array.isArray(savedSessions) ? savedSessions : []
+      state.messagesBySession = savedMessages && typeof savedMessages === 'object' ? savedMessages : {}
+      imClient.connectLive(state.serverUrl, state.currentUser)
+    }
+
+    if (state.mode !== 'mock' && state.sessions.length === 0 && diskStore && (diskStore.sessions?.length > 0 || Object.keys(diskStore.messagesBySession || {}).length > 0)) {
+      try {
+        await withTimeout(importBackupData(diskStore, { silent: true }), 2500, null)
+      } catch {
+        // ignore
+      }
+    }
+    if (!state.activeSessionId && state.sessions.length > 0) {
+      state.activeSessionId = sortedSessions.value[0]?.id || state.sessions[0].id
+    }
+
+    const hasRestoredHistory =
+      (Array.isArray(state.sessions) && state.sessions.length > 0) ||
+      (state.messagesBySession && Object.keys(state.messagesBySession).length > 0)
+    const needsOnboarding = !savedProfile?.currentUser || (savedProfile.onboarded !== true && !hasRestoredHistory)
+    state.onboarded = !needsOnboarding
+    state.showOnboarding = needsOnboarding
+    state.initProgress = 100
+    state.initStage = '初始化完成'
+    state.initTimedOut = false
+    state.initError = ''
+  } catch (err) {
+    state.initError = err?.message || '初始化异常，已进入安全模式'
+  } finally {
+    clearTimeout(watchdog)
+    state.initialized = true
+  }
+
+  await withTimeout(persistAll({ immediate: true, metaDirty: Boolean(!diskV2 || pendingDelta.metaDirty) }), 3000, null)
+
+  if (typeof window !== 'undefined' && window.electronAPI?.persistChatDelta && state.mode !== 'mock') {
+    if (cleanupLegacyIdbAfterPersist) {
+      Promise.all([
+        dbDelete(STORAGE_KEYS.MESSAGES),
+        dbDelete(STORAGE_KEYS.SESSIONS),
+        dbDelete(STORAGE_KEYS.CONTACTS),
+        dbDelete(STORAGE_KEYS.STICKERS)
+      ]).catch(() => {})
+    }
+    // Keep only tail 60 messages in RAM for initial sessions once persisted
+    trimInactiveSessionsInRam(state.activeSessionId)
+  }
+
+  if (typeof window !== 'undefined' && window.electronAPI?.checkAppUpdate) {
+    setTimeout(() => {
+      checkForUpdates({ force: false, silent: true }).catch(() => {})
+    }, 8000)
+  }
 }
 
 function completeOnboarding(profileData = {}) {
@@ -1022,18 +1748,63 @@ function sendReadReceipt(session) {
   }
 }
 
+const lastTypingSentAt = new Map()
+
+function sendTypingStatus(sessionId) {
+  if (!sessionId || state.mode !== 'lan' || typeof window === 'undefined' || !window.electronAPI?.sendLanEvent) return
+  const session = state.sessions.find((s) => s.id === sessionId)
+  if (!session || session.type !== 'dm') return
+  const now = Date.now()
+  if (now - (lastTypingSentAt.get(sessionId) || 0) < 2000) return
+  lastTypingSentAt.set(sessionId, now)
+
+  const targets = toPlainData(
+    (session.memberIds || []).filter((id) => id !== state.currentUser.id && !String(id).startsWith('ipmsg-'))
+  )
+  if (targets.length === 0) return
+  window.electronAPI.sendLanEvent(targets, {
+    type: 'session:typing',
+    data: {
+      sessionId: session.id,
+      userId: state.currentUser.id,
+      userName: state.currentUser.name
+    }
+  })
+}
+
+function setSessionDraft(sessionId, text, quote = null) {
+  if (!sessionId) return
+  const hasText = Boolean(text && String(text).length > 0)
+  const hasQuote = Boolean(quote)
+  if (!hasText && !hasQuote) {
+    delete state.draftsBySession[sessionId]
+    return
+  }
+  state.draftsBySession[sessionId] = {
+    text: String(text || ''),
+    quote: quote ? toPlainData(quote) : null
+  }
+}
+
+function getSessionDraft(sessionId) {
+  if (!sessionId) return { text: '', quote: null }
+  return state.draftsBySession[sessionId] || { text: '', quote: null }
+}
+
 function selectSession(sessionId) {
   state.activeNav = 'messages'
   state.activeSessionId = sessionId
+  trimInactiveSessionsInRam(sessionId)
   const session = state.sessions.find((s) => s.id === sessionId)
   if (session) {
+    const hadUnread = (session.unreadCount || 0) > 0 || Boolean(session.hasMention)
     session.unreadCount = 0
     session.hasMention = false
     sendReadReceipt(session)
     if (session.type === 'group') {
       requestGroupSync(session.id, false)
     }
-    persistAll()
+    if (hadUnread) persistAll()
   }
 }
 
@@ -1139,6 +1910,7 @@ function createGroupChat({ name, memberIds }) {
   }
   state.sessions.unshift(session)
   state.messagesBySession[groupId] = [sysMsg]
+  recordMsgAppend(groupId, sysMsg, true)
 
   if (state.mode === 'lan' && window.electronAPI) {
     window.electronAPI.sendLanEvent(toPlainData(uniqueIds), { type: 'session:created', data: toPlainData(session) })
@@ -1146,6 +1918,7 @@ function createGroupChat({ name, memberIds }) {
   }
 
   selectSession(groupId)
+  persistAll()
 }
 
 function addMembersToActiveSession(memberIds) {
@@ -1198,6 +1971,7 @@ function addMembersToActiveSession(memberIds) {
     timestamp: Date.now()
   }
   state.messagesBySession[session.id].push(sysMsg)
+  recordMsgAppend(session.id, sysMsg, true)
   if (state.mode === 'lan' && window.electronAPI) {
     const syncSession = {
       ...toPlainData(session),
@@ -1240,6 +2014,7 @@ function removeMemberFromGroup(sessionId, memberId) {
   }
   state.messagesBySession[session.id] = state.messagesBySession[session.id] || []
   state.messagesBySession[session.id].push(sysMsg)
+  recordMsgAppend(session.id, sysMsg, true)
 
   if (state.mode === 'lan' && window.electronAPI) {
     window.electronAPI.sendLanEvent(toPlainData(prevMembers), {
@@ -1272,6 +2047,7 @@ function dissolveGroup(sessionId) {
   const idx = state.sessions.findIndex((s) => s.id === sessionId)
   if (idx !== -1) state.sessions.splice(idx, 1)
   delete state.messagesBySession[sessionId]
+  recordSessionClear(sessionId)
   if (state.activeSessionId === sessionId) {
     state.activeSessionId = state.sessions[0]?.id || ''
   }
@@ -1314,6 +2090,7 @@ function leaveGroup(sessionId) {
   const idx = state.sessions.findIndex((s) => s.id === sessionId)
   if (idx !== -1) state.sessions.splice(idx, 1)
   delete state.messagesBySession[sessionId]
+  recordSessionClear(sessionId)
   if (state.activeSessionId === sessionId) {
     state.activeSessionId = state.sessions[0]?.id || ''
   }
@@ -1366,6 +2143,7 @@ function updateGroupAnnouncement(sessionId, announcement) {
   }
   state.messagesBySession[session.id] = state.messagesBySession[session.id] || []
   state.messagesBySession[session.id].push(sysMsg)
+  recordMsgAppend(session.id, sysMsg, true)
 
   const members = toPlainData((session.memberIds || []).filter((id) => !String(id).startsWith('ipmsg-')))
   if (state.mode === 'lan' && window.electronAPI && members.length > 0) {
@@ -1411,6 +2189,7 @@ function updateGroupName(sessionId, newName) {
   }
   state.messagesBySession[session.id] = state.messagesBySession[session.id] || []
   state.messagesBySession[session.id].push(sysMsg)
+  recordMsgAppend(session.id, sysMsg, true)
 
   const members = toPlainData((session.memberIds || []).filter((id) => !String(id).startsWith('ipmsg-')))
   if (state.mode === 'lan' && window.electronAPI && members.length > 0) {
@@ -1435,6 +2214,9 @@ async function sendMessage({
   targetSessionId = '',
   msgType = 'text',
   content = '',
+  images = [],
+  forwardTitle = '',
+  forwardItems = [],
   filePath = '',
   fileName = '',
   fileSize = 0,
@@ -1448,11 +2230,31 @@ async function sendMessage({
 
   let finalContent = content
   let fileUrl = ''
+  let finalImages = Array.isArray(images) ? images.map((img) => ({ ...img })) : []
+  const finalForwardItems = Array.isArray(forwardItems) ? toPlainData(forwardItems) : []
 
   if (state.mode === 'live' && (msgType === 'image' || msgType === 'file') && content.startsWith('data:')) {
     const uploaded = await imClient.uploadDataUrl(fileName, content)
     fileUrl = uploaded.url
     if (msgType === 'image') finalContent = uploaded.url
+  } else if (state.mode === 'live' && msgType === 'mixed' && finalImages.length > 0) {
+    for (const img of finalImages) {
+      if (img?.content && img.content.startsWith('data:')) {
+        const uploaded = await imClient.uploadDataUrl(img.fileName || `image-${Date.now()}.png`, img.content)
+        img.content = uploaded.url
+      }
+    }
+  } else if (state.mode !== 'mock') {
+    if ((msgType === 'image' || msgType === 'file') && typeof finalContent === 'string' && finalContent.startsWith('data:')) {
+      finalContent = await externalizeUrlIfElectron(finalContent)
+    }
+    if (finalImages.length > 0) {
+      for (const img of finalImages) {
+        if (img?.content && img.content.startsWith('data:')) {
+          img.content = await externalizeUrlIfElectron(img.content)
+        }
+      }
+    }
   }
 
   const msg = {
@@ -1463,6 +2265,9 @@ async function sendMessage({
     groupId: session.type === 'group' ? session.id : '',
     msgType,
     content: finalContent,
+    ...(finalImages.length > 0 ? { images: finalImages } : {}),
+    ...(forwardTitle ? { forwardTitle } : {}),
+    ...(finalForwardItems.length > 0 ? { forwardItems: finalForwardItems } : {}),
     filePath: filePath || '',
     savedLocalPath: filePath || '',
     fileName,
@@ -1486,6 +2291,7 @@ async function sendMessage({
   if (!state.messagesBySession[session.id]) state.messagesBySession[session.id] = []
   state.messagesBySession[session.id].push(msg)
   session.updatedAt = msg.timestamp
+  recordMsgAppend(session.id, msg, true)
   persistAll()
 
   if (state.mode === 'lan' && window.electronAPI) {
@@ -1501,16 +2307,7 @@ async function sendMessage({
     const dmTargetIp = resolvedPeer?.ip || (!isSelfIp(session.peerIp) ? session.peerIp : '')
     const sessionMeta =
       session.type === 'group'
-        ? {
-            id: session.id,
-            type: 'group',
-            name: session.name,
-            ownerId: session.ownerId || memberIds[0] || '',
-            announcement: session.announcement || '',
-            groupFiles: toPlainData(session.groupFiles || []),
-            memberIds,
-            updatedAt: session.updatedAt
-          }
+        ? buildGroupSessionMeta(session)
         : {
             id: session.id,
             type: 'dm',
@@ -1524,7 +2321,8 @@ async function sendMessage({
     if (session.type === 'dm' && !dmTargetIp && (!resolvedPeer || !resolvedPeer.online)) {
       msg.status = 'failed'
       msg.pendingOffline = true
-      persistAll()
+      recordMsgPatch(session.id, msg.id, { status: 'failed', pendingOffline: true }, false)
+      persistAll({ metaDirty: false })
       showToast('对方当前不在线，消息已暂存，上线后自动重发')
       return
     }
@@ -1536,7 +2334,8 @@ async function sendMessage({
     if (session.type === 'dm' && !res?.ok) {
       msg.status = 'failed'
       msg.pendingOffline = true
-      persistAll()
+      recordMsgPatch(session.id, msg.id, { status: 'failed', pendingOffline: true }, false)
+      persistAll({ metaDirty: false })
       showToast('对方未收到（可能已离线），消息已暂存待重发')
     }
   } else if (state.mode === 'mock') {
@@ -1550,8 +2349,57 @@ async function sendMessage({
   }
 }
 
-async function forwardMessageToTargets(msg, targets = []) {
-  if (!msg || !Array.isArray(targets) || targets.length === 0) return 0
+async function forwardSingleMessageToSession(sessionId, msg) {
+  if (!sessionId || !msg) return
+  if (msg.msgType === 'forward') {
+    await sendMessage({
+      targetSessionId: sessionId,
+      msgType: 'forward',
+      content: msg.forwardTitle || msg.content || '聊天记录',
+      forwardTitle: msg.forwardTitle || msg.content || '聊天记录',
+      forwardItems: Array.isArray(msg.forwardItems) ? msg.forwardItems : []
+    })
+  } else if (msg.msgType === 'mixed') {
+    await sendMessage({
+      targetSessionId: sessionId,
+      msgType: 'mixed',
+      content: msg.content || '',
+      images: Array.isArray(msg.images) ? msg.images.map((img) => ({ ...img })) : []
+    })
+  } else if (msg.msgType === 'image') {
+    await sendMessage({
+      targetSessionId: sessionId,
+      msgType: 'image',
+      content: msg.content || msg.fileUrl || '',
+      fileName: msg.fileName || `forward-${Date.now()}.png`,
+      fileSize: msg.fileSize || 0,
+      mimeType: msg.mimeType || 'image/png'
+    })
+  } else if (msg.msgType === 'file') {
+    await sendMessage({
+      targetSessionId: sessionId,
+      msgType: 'file',
+      content: msg.content || '',
+      filePath: msg.savedLocalPath || msg.filePath || '',
+      fileName: msg.fileName || '转发文件',
+      fileSize: msg.fileSize || 0,
+      mimeType: msg.mimeType || ''
+    })
+  } else {
+    await sendMessage({
+      targetSessionId: sessionId,
+      msgType: 'text',
+      content: msg.content || ''
+    })
+  }
+}
+
+async function forwardMessagesToTargets(msgs = [], targets = [], { mode = 'individual', title = '' } = {}) {
+  const validMsgs = (Array.isArray(msgs) ? msgs : []).filter(
+    (m) => m && !m.recalled && m.msgType !== 'system' && m.msgType !== 'shake'
+  )
+  if (validMsgs.length === 0 || !Array.isArray(targets) || targets.length === 0) return 0
+  const sortedMsgs = [...validMsgs].sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
   let sentCount = 0
 
   for (const target of targets) {
@@ -1585,41 +2433,48 @@ async function forwardMessageToTargets(msg, targets = []) {
 
     if (!sessionId) continue
 
-    if (msg.msgType === 'image') {
+    if (mode === 'merged') {
+      const forwardItems = sortedMsgs.map((m) => ({
+        id: m.id,
+        senderName: m.senderId === state.currentUser.id ? state.currentUser.name : getContactById(m.senderId)?.name || m.senderName || '内网同事',
+        msgType: m.msgType,
+        content: m.content || '',
+        images: Array.isArray(m.images) ? m.images.map((img) => ({ ...img })) : undefined,
+        forwardTitle: m.forwardTitle || undefined,
+        forwardItems: Array.isArray(m.forwardItems) ? m.forwardItems : undefined,
+        fileName: m.fileName || '',
+        fileSize: m.fileSize || 0,
+        timestamp: m.timestamp
+      }))
+      const finalTitle = title || '聊天记录'
       await sendMessage({
         targetSessionId: sessionId,
-        msgType: 'image',
-        content: msg.content || msg.fileUrl || '',
-        fileName: msg.fileName || `forward-${Date.now()}.png`,
-        fileSize: msg.fileSize || 0,
-        mimeType: msg.mimeType || 'image/png'
-      })
-      sentCount += 1
-    } else if (msg.msgType === 'file') {
-      await sendMessage({
-        targetSessionId: sessionId,
-        msgType: 'file',
-        content: msg.content || '',
-        filePath: msg.savedLocalPath || msg.filePath || '',
-        fileName: msg.fileName || '转发文件',
-        fileSize: msg.fileSize || 0,
-        mimeType: msg.mimeType || ''
+        msgType: 'forward',
+        content: finalTitle,
+        forwardTitle: finalTitle,
+        forwardItems
       })
       sentCount += 1
     } else {
-      await sendMessage({
-        targetSessionId: sessionId,
-        msgType: 'text',
-        content: msg.content || ''
-      })
+      for (const m of sortedMsgs) {
+        await forwardSingleMessageToSession(sessionId, m)
+      }
       sentCount += 1
     }
   }
 
   if (sentCount > 0) {
-    showToast(`已转发至 ${sentCount} 个会话`)
+    showToast(
+      mode === 'merged'
+        ? `已合并转发 ${sortedMsgs.length} 条消息至 ${sentCount} 个会话`
+        : `已逐条转发 ${sortedMsgs.length} 条消息至 ${sentCount} 个会话`
+    )
   }
   return sentCount
+}
+
+async function forwardMessageToTargets(msg, targets = []) {
+  return forwardMessagesToTargets(msg ? [msg] : [], targets, { mode: 'individual' })
 }
 
 function recallMessage(sessionId, messageId) {
@@ -1639,7 +2494,17 @@ function recallMessage(sessionId, messageId) {
     }
     target.recalled = true
     target.recalledBy = state.currentUser.name
-    persistAll()
+    recordMsgPatch(
+      sessionId,
+      messageId,
+      {
+        recalled: true,
+        recalledBy: state.currentUser.name,
+        ...(target.originalContent ? { originalContent: target.originalContent } : {})
+      },
+      false
+    )
+    persistAll({ metaDirty: false })
     const session = state.sessions.find((s) => s.id === sessionId)
     if (state.mode === 'lan' && session && window.electronAPI) {
       window.electronAPI.sendLanEvent(toPlainData(session.memberIds), {
@@ -1648,6 +2513,55 @@ function recallMessage(sessionId, messageId) {
       })
     }
   }
+}
+
+function deleteMessage(sessionId, messageId) {
+  if (!sessionId || !messageId) return
+  const list = state.messagesBySession[sessionId]
+  if (!Array.isArray(list)) return
+  const idx = list.findIndex((m) => m.id === messageId)
+  if (idx === -1) return
+  list.splice(idx, 1)
+  const session = state.sessions.find((s) => s.id === sessionId)
+  if (session?.pinnedMessage?.id === messageId) {
+    session.pinnedMessage = null
+  }
+  recordMsgDelete(sessionId, messageId, true)
+  persistAll()
+  showToast('已删除该消息')
+}
+
+function togglePinGroupMessage(sessionId, msg) {
+  const session = state.sessions.find((s) => s.id === sessionId)
+  if (!session || session.type !== 'group') return
+  const isCurrentlyPinned = msg && session.pinnedMessage?.id === msg.id
+  const nextPinned =
+    !msg || isCurrentlyPinned
+      ? null
+      : {
+          id: msg.id,
+          senderName: getSenderDisplayName(msg),
+          msgType: msg.msgType,
+          content: msg.content || '',
+          fileName: msg.fileName || '',
+          pinnedBy: state.currentUser.name,
+          pinnedAt: Date.now()
+        }
+  session.pinnedMessage = nextPinned
+  session.updatedAt = Date.now()
+
+  const members = toPlainData((session.memberIds || []).filter((id) => !String(id).startsWith('ipmsg-')))
+  if (state.mode === 'lan' && typeof window !== 'undefined' && window.electronAPI && members.length > 0) {
+    window.electronAPI.sendLanEvent(members, {
+      type: 'session:pinned_message_updated',
+      data: {
+        sessionId: session.id,
+        pinnedMessage: nextPinned
+      }
+    })
+  }
+  persistAll()
+  showToast(nextPinned ? '已置顶该消息' : '已取消置顶')
 }
 
 function updateProfile({ name, empId, dept, bio, status, nudgeSuffix, avatar }) {
@@ -1702,6 +2616,14 @@ async function applyServerSettings({ serverUrl, mode }) {
     }
     state.connectionStatus = 'lan'
     await window.electronAPI.updateLanUser(toPlainData(state.currentUser))
+    if (window.electronAPI.seedLanPeerIps) {
+      const knownIps = state.contacts
+        .filter((c) => c?.id !== state.currentUser.id && c?.ip)
+        .map((c) => c.ip)
+      if (knownIps.length > 0) {
+        window.electronAPI.seedLanPeerIps(knownIps).catch(() => {})
+      }
+    }
     const peers = await window.electronAPI.getLanPeers()
     mergeLanPeers(peers)
     showToast('已切换为免服务端局域网直连模式')
@@ -1729,10 +2651,53 @@ async function applyServerSettings({ serverUrl, mode }) {
   await persistAll()
 }
 
+function openSettings(tab = 'system') {
+  if (typeof window !== 'undefined' && window.electronAPI?.openSettingsWindow) {
+    window.electronAPI.openSettingsWindow({
+      tab,
+      initState: toPlainData({
+        activeTab: tab,
+        currentUser: state.currentUser,
+        mode: state.mode,
+        serverUrl: state.serverUrl,
+        updateInfo: state.updateInfo,
+        ignoredUpdateVersion: state.ignoredUpdateVersion
+      })
+    })
+    return
+  }
+  state.settingsTab = tab
+  state.showSettingsModal = true
+}
+
+async function initSettingsWindowState() {
+  if (typeof window === 'undefined' || !window.electronAPI?.getSettingsInitState) return
+  try {
+    const init = await window.electronAPI.getSettingsInitState()
+    if (init) {
+      if (init.currentUser) state.currentUser = { ...state.currentUser, ...init.currentUser }
+      if (init.mode) state.mode = init.mode
+      if (init.serverUrl) state.serverUrl = init.serverUrl
+      if (init.updateInfo !== undefined) state.updateInfo = init.updateInfo
+      if (init.ignoredUpdateVersion !== undefined) state.ignoredUpdateVersion = init.ignoredUpdateVersion
+      if (init.activeTab) state.settingsTab = init.activeTab
+    }
+    if (window.electronAPI.onSettingsTabSwitch) {
+      window.electronAPI.onSettingsTabSwitch((payload) => {
+        if (payload?.activeTab) state.settingsTab = payload.activeTab
+        if (payload?.currentUser) state.currentUser = { ...state.currentUser, ...payload.currentUser }
+        if (payload?.updateInfo !== undefined) state.updateInfo = payload.updateInfo
+      })
+    }
+  } catch {
+    // ignore
+  }
+}
+
 function lockScreen() {
   if (!state.lockPassword) {
     showToast('请先在“系统设置”中设置锁屏密码')
-    state.showSettingsModal = true
+    openSettings('system')
     return
   }
   state.isLocked = true
@@ -1758,8 +2723,16 @@ async function resetLocalCache() {
     state.messagesBySession = {}
   }
   state.activeSessionId = null
+  state.sessionHistoryMeta = {}
   state.onboarded = false
-  await persistAll()
+  pendingDelta.resetAll = true
+  pendingDelta.appends.length = 0
+  pendingDelta.patches.length = 0
+  pendingDelta.readAcks.length = 0
+  pendingDelta.deletes.length = 0
+  pendingDelta.clearSessions.clear()
+  pendingDelta.replaceSessions.clear()
+  await persistAll({ forceEmpty: true, immediate: true })
   showToast('本地聊天缓存已重置（重启后将展示首次引导）')
 }
 
@@ -1792,6 +2765,49 @@ const sortedSessions = computed(() => {
       return msgs.some((m) => !m.recalled && (m.content || '').toLowerCase().includes(q))
     })
 })
+
+const hasUnreadUpdate = computed(() =>
+  Boolean(state.updateInfo?.hasUpdate && state.ignoredUpdateVersion !== state.updateInfo.latestVersion)
+)
+
+async function checkForUpdates({ force = false, silent = true } = {}) {
+  if (typeof window === 'undefined' || !window.electronAPI?.checkAppUpdate) {
+    if (!silent) showToast('仅桌面端支持自动检查更新')
+    return null
+  }
+  try {
+    const res = await window.electronAPI.checkAppUpdate(force)
+    if (res?.ok) {
+      state.updateInfo = res
+      if (res.hasUpdate) {
+        if (force || state.ignoredUpdateVersion !== res.latestVersion) {
+          state.showUpdateModal = true
+        }
+      } else if (!silent) {
+        showToast(`当前已是最新版本 v${res.currentVersion}`)
+      }
+    } else if (!silent) {
+      showToast('当前处于离线或内网环境，无法连接 GitHub / Gitee')
+    }
+    return res
+  } catch {
+    if (!silent) showToast('检查更新失败，请稍后再试')
+    return null
+  }
+}
+
+async function ignoreUpdateVersion(version) {
+  const ver = String(version || state.updateInfo?.latestVersion || '')
+  state.ignoredUpdateVersion = ver
+  state.showUpdateModal = false
+  if (typeof window !== 'undefined' && window.electronAPI?.saveDesktopConfig) {
+    await window.electronAPI.saveDesktopConfig({ ignoredUpdateVersion: ver }).catch(() => {})
+  }
+}
+
+function dismissUpdateModal() {
+  state.showUpdateModal = false
+}
 
 const filteredContacts = computed(() => {
   const q = state.searchQuery.trim().toLowerCase()
@@ -1865,14 +2881,24 @@ function addFavoriteSticker(dataUrl) {
     return
   }
   state.favoriteStickers.unshift(dataUrl)
-  dbSet(STORAGE_KEYS.STICKERS, state.favoriteStickers)
+  if (dataUrl.startsWith('data:') && dataUrl.length > 1024) {
+    externalizeUrlIfElectron(dataUrl).then((stored) => {
+      if (stored && stored !== dataUrl) {
+        const idx = state.favoriteStickers.indexOf(dataUrl)
+        if (idx !== -1) state.favoriteStickers[idx] = stored
+      }
+      persistAll()
+    })
+  } else {
+    persistAll()
+  }
   showToast('已添加到收藏表情')
 }
 
 function removeFavoriteSticker(index) {
   if (index >= 0 && index < state.favoriteStickers.length) {
     state.favoriteStickers.splice(index, 1)
-    dbSet(STORAGE_KEYS.STICKERS, state.favoriteStickers)
+    persistAll()
   }
 }
 
@@ -1930,6 +2956,7 @@ function hideSession(sessionId) {
 function clearSessionMessages(sessionId) {
   if (!sessionId) return
   state.messagesBySession[sessionId] = []
+  recordSessionClear(sessionId)
   persistAll()
   showToast('已清空聊天记录')
 }
@@ -1937,6 +2964,7 @@ function clearSessionMessages(sessionId) {
 function deleteSession(sessionId) {
   state.sessions = state.sessions.filter((x) => x.id !== sessionId)
   delete state.messagesBySession[sessionId]
+  recordSessionClear(sessionId)
   if (state.activeSessionId === sessionId) {
     state.activeSessionId = null
   }
@@ -2034,6 +3062,7 @@ async function uploadGroupFile(sessionId, fileObj) {
   }
   state.messagesBySession[session.id] = state.messagesBySession[session.id] || []
   state.messagesBySession[session.id].push(sysMsg)
+  recordMsgAppend(session.id, sysMsg, true)
 
   const members = toPlainData((session.memberIds || []).filter((id) => !String(id).startsWith('ipmsg-')))
   if (state.mode === 'lan' && window.electronAPI && members.length > 0) {
@@ -2105,6 +3134,7 @@ async function deleteGroupFile(sessionId, fileId) {
   }
 
   session.groupFiles = list.filter((f) => f.id !== fileId)
+  recordDeletedGroupFileId(session, fileId)
   session.updatedAt = Date.now()
   if (typeof window !== 'undefined' && window.electronAPI?.unregisterGroupFile) {
     await window.electronAPI.unregisterGroupFile(fileId)
@@ -2122,6 +3152,7 @@ async function deleteGroupFile(sessionId, fileId) {
   }
   state.messagesBySession[session.id] = state.messagesBySession[session.id] || []
   state.messagesBySession[session.id].push(sysMsg)
+  recordMsgAppend(session.id, sysMsg, true)
 
   const members = toPlainData((session.memberIds || []).filter((id) => !String(id).startsWith('ipmsg-')))
   if (state.mode === 'lan' && window.electronAPI && members.length > 0) {
@@ -2131,7 +3162,8 @@ async function deleteGroupFile(sessionId, fileId) {
       data: {
         sessionId: session.id,
         fileId,
-        operatorId: state.currentUser.id
+        operatorId: state.currentUser.id,
+        deletedGroupFileIds: groupMeta.deletedGroupFileIds
       }
     })
     window.electronAPI.sendLanEvent(members, {
@@ -2141,6 +3173,31 @@ async function deleteGroupFile(sessionId, fileId) {
   }
   persistAll()
   showToast(`已删除群文件：${target.fileName}`)
+}
+
+async function exportBackupDataAsync() {
+  if (typeof window !== 'undefined' && window.electronAPI?.exportChatStore && state.mode !== 'mock') {
+    try {
+      const full = await window.electronAPI.exportChatStore()
+      if (full && (Array.isArray(full.sessions) || full.messagesBySession)) {
+        return {
+          backupVersion: 1,
+          appVersion: state.currentUser.appVersion || '',
+          exportedAt: Date.now(),
+          data: {
+            profile: full.profile?.currentUser || full.profile || exportBackupData().data.profile,
+            contacts: Array.isArray(full.contacts) ? full.contacts : [],
+            sessions: Array.isArray(full.sessions) ? full.sessions : [],
+            messagesBySession: full.messagesBySession || {},
+            favoriteStickers: Array.isArray(full.favoriteStickers) ? full.favoriteStickers : []
+          }
+        }
+      }
+    } catch {
+      // fall through to in-memory export
+    }
+  }
+  return exportBackupData()
 }
 
 function exportBackupData() {
@@ -2166,13 +3223,14 @@ function exportBackupData() {
   }
 }
 
-async function importBackupData(backup) {
-  const payload = backup?.data
+async function importBackupData(backup, { silent = false } = {}) {
+  const payload = backup?.data && typeof backup.data === 'object' ? backup.data : backup
   if (!payload || !Array.isArray(payload.sessions) || typeof payload.messagesBySession !== 'object') {
     throw new Error('备份文件格式无效')
   }
-  if (payload.profile) {
-    updateProfile(payload.profile)
+  const profileObj = payload.profile?.currentUser ? payload.profile.currentUser : payload.profile
+  if (profileObj && typeof profileObj === 'object') {
+    updateProfile(profileObj)
   }
   if (Array.isArray(payload.contacts)) {
     const existingIds = new Set(state.contacts.map((c) => c.id))
@@ -2189,8 +3247,8 @@ async function importBackupData(backup) {
     if (!existingSessionMap.has(s.id)) {
       state.sessions.push(s)
       existingSessionMap.set(s.id, s)
-    } else if (s.type === 'group' && Array.isArray(s.groupFiles)) {
-      mergeGroupFiles(existingSessionMap.get(s.id), s.groupFiles)
+    } else if (s.type === 'group' && (Array.isArray(s.groupFiles) || Array.isArray(s.deletedGroupFileIds))) {
+      mergeGroupFiles(existingSessionMap.get(s.id), s.groupFiles || [], s.deletedGroupFileIds || [])
     }
   }
   for (const [sid, msgs] of Object.entries(payload.messagesBySession || {})) {
@@ -2206,6 +3264,7 @@ async function importBackupData(backup) {
     }
     target.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
     state.messagesBySession[sid] = target
+    recordSessionReplace(sid)
   }
   if (Array.isArray(payload.favoriteStickers)) {
     for (const st of payload.favoriteStickers) {
@@ -2218,8 +3277,30 @@ async function importBackupData(backup) {
   if (!state.activeSessionId && state.sessions.length > 0) {
     state.activeSessionId = state.sessions[0].id
   }
-  await persistAll()
-  showToast('备份记录已成功导入并合并')
+  await persistAll({ immediate: true })
+  if (!silent) {
+    showToast('备份记录已成功导入并合并')
+  }
+}
+
+async function restoreFromDiskChatStore() {
+  if (typeof window === 'undefined' || !window.electronAPI?.loadChatStore) {
+    return { ok: false, reason: 'not-electron' }
+  }
+  const diskStore = await window.electronAPI.loadChatStore()
+  if (!diskStore || (!Array.isArray(diskStore.sessions) && !diskStore.messagesBySession)) {
+    return { ok: false, reason: 'empty' }
+  }
+  const sessionCount = Array.isArray(diskStore.sessions) ? diskStore.sessions.length : 0
+  let msgCount = 0
+  for (const list of Object.values(diskStore.messagesBySession || {})) {
+    if (Array.isArray(list)) msgCount += list.length
+  }
+  if (sessionCount === 0 && msgCount === 0) {
+    return { ok: false, reason: 'empty' }
+  }
+  await importBackupData(diskStore)
+  return { ok: true, sessionCount, msgCount }
 }
 
 export function useImStore() {
@@ -2230,15 +3311,29 @@ export function useImStore() {
     activeSession,
     sortedSessions,
     filteredContacts,
+    hasUnreadUpdate,
+    checkForUpdates,
+    ignoreUpdateVersion,
+    dismissUpdateModal,
     initStore,
+    initSettingsWindowState,
+    openSettings,
+    retryInitStore,
+    skipInitAndEnter,
     completeOnboarding,
     selectSession,
+    sendTypingStatus,
+    setSessionDraft,
+    getSessionDraft,
     openOrCreateDm,
     createGroupChat,
     addMembersToActiveSession,
     sendMessage,
     forwardMessageToTargets,
+    forwardMessagesToTargets,
     recallMessage,
+    deleteMessage,
+    togglePinGroupMessage,
     updateProfile,
     applyServerSettings,
     lockScreen,
@@ -2273,6 +3368,12 @@ export function useImStore() {
     deleteGroupFile,
     requestGroupSync,
     exportBackupData,
-    importBackupData
+    exportBackupDataAsync,
+    importBackupData,
+    restoreFromDiskChatStore,
+    loadMoreSessionMessages,
+    addPendingImage,
+    removePendingImage,
+    clearPendingImages
   }
 }

@@ -2,11 +2,17 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
 function toPlain(val) {
   if (val === null || val === undefined || typeof val !== 'object') return val
-  try {
-    return JSON.parse(JSON.stringify(val))
-  } catch {
-    return val
+  if (Array.isArray(val)) return val.map((item) => toPlain(item))
+  if (val instanceof Date) return val.toISOString()
+  if (ArrayBuffer.isView(val) || val instanceof ArrayBuffer) return val
+  const out = {}
+  for (const key of Object.keys(val)) {
+    const v = val[key]
+    if (v !== undefined && typeof v !== 'function') {
+      out[key] = toPlain(v)
+    }
   }
+  return out
 }
 
 contextBridge.exposeInMainWorld('electronAPI', {
@@ -36,8 +42,22 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Desktop config, hotkeys, screenshot, file reveal
   getDesktopConfig: () => ipcRenderer.invoke('desktop:get-config'),
   saveDesktopConfig: (cfg) => ipcRenderer.invoke('desktop:save-config', toPlain(cfg)),
+  loadChatStore: () => ipcRenderer.invoke('desktop:load-chat-store'),
+  loadChatStoreV2: () => ipcRenderer.invoke('desktop:load-chat-store-v2'),
+  persistChatDelta: (delta) => ipcRenderer.invoke('desktop:persist-chat-delta', toPlain(delta)),
+  loadSessionMessages: (payload) => ipcRenderer.invoke('desktop:load-session-messages', toPlain(payload)),
+  externalizeMedia: (dataUrl) => ipcRenderer.invoke('desktop:externalize-media', String(dataUrl || '')),
+  exportChatStore: () => ipcRenderer.invoke('desktop:export-chat-store'),
+  saveChatStore: (snapshot) =>
+    ipcRenderer.invoke('desktop:save-chat-store', typeof snapshot === 'string' ? snapshot : toPlain(snapshot)),
+  getChatStoreStatus: () => ipcRenderer.invoke('desktop:get-chat-store-status'),
+  readClipboardFiles: () => ipcRenderer.invoke('clipboard:read-file-paths'),
+  writeClipboardFile: (filePath) => ipcRenderer.invoke('clipboard:write-file-path', String(filePath || '')),
+  writeClipboardImage: (payload) => ipcRenderer.invoke('clipboard:write-image', toPlain(payload)),
   getDesktopInfo: () => ipcRenderer.invoke('desktop:get-info'),
   selectSaveDir: () => ipcRenderer.invoke('desktop:select-save-dir'),
+  selectChatStoreDir: () => ipcRenderer.invoke('desktop:select-chat-store-dir'),
+  saveFileAs: (payload) => ipcRenderer.invoke('desktop:save-file-as', toPlain(payload)),
   captureScreen: (opts) => ipcRenderer.invoke('desktop:capture-screen', toPlain(opts)),
   onScreenshotCaptured: (cb) => {
     const handler = (_event, dataUrl) => cb(dataUrl)
@@ -54,7 +74,22 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   // Serverless LAN P2P discovery & messaging
   openImageWindow: (url) => ipcRenderer.invoke('window:open-image', url),
+  openSettingsWindow: (payload) => ipcRenderer.invoke('window:open-settings', toPlain(payload)),
+  closeSettingsWindow: () => ipcRenderer.invoke('window:close-settings'),
+  getSettingsInitState: () => ipcRenderer.invoke('settings:get-init-state'),
+  dispatchSettingsAction: (action) => ipcRenderer.invoke('settings:dispatch-action', toPlain(action)),
+  onSettingsAction: (cb) => {
+    const handler = (_event, action) => cb(action)
+    ipcRenderer.on('settings:sync-action', handler)
+    return () => ipcRenderer.removeListener('settings:sync-action', handler)
+  },
+  onSettingsTabSwitch: (cb) => {
+    const handler = (_event, payload) => cb(payload)
+    ipcRenderer.on('settings:switch-tab', handler)
+    return () => ipcRenderer.removeListener('settings:switch-tab', handler)
+  },
   getLanPeers: () => ipcRenderer.invoke('lan:get-peers'),
+  seedLanPeerIps: (ips) => ipcRenderer.invoke('lan:seed-peer-ips', toPlain(ips)),
   refreshLanPeers: () => ipcRenderer.invoke('lan:refresh-peers'),
   getLanStatus: () => ipcRenderer.invoke('lan:get-status'),
   updateLanUser: (user) => ipcRenderer.invoke('lan:update-user', toPlain(user)),
@@ -78,6 +113,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   // Optional embedded server
   checkCompatPort: (port) => ipcRenderer.invoke('compat:check-port', Number(port) || 2425),
+  checkCompatFirewall: (targetIp) => ipcRenderer.invoke('compat:check-firewall', { targetIp: String(targetIp || '') }),
   forceRecoverCompatPort: (port) => ipcRenderer.invoke('compat:force-recover', Number(port) || 2425),
   onCompatPortConflict: (cb) => {
     const handler = (_event, info) => cb(info)
@@ -86,5 +122,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   getServerStatus: () => ipcRenderer.invoke('server:get-status'),
   startEmbeddedServer: (port) => ipcRenderer.invoke('server:start', { port }),
-  stopEmbeddedServer: () => ipcRenderer.invoke('server:stop')
+  stopEmbeddedServer: () => ipcRenderer.invoke('server:stop'),
+  checkAppUpdate: (force = false) => ipcRenderer.invoke('app:check-update', { force: Boolean(force) })
 })
