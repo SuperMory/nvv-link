@@ -1,5 +1,20 @@
 <template>
   <div
+    v-if="isSettingsWindow"
+    class="relative h-screen w-screen overflow-hidden bg-white text-[#1F2329]"
+  >
+    <SettingsModal :standalone="true" />
+    <Transition name="fade">
+      <div
+        v-if="state.toastMessage"
+        class="pointer-events-none fixed left-1/2 top-5 z-[60] -translate-x-1/2 rounded-md bg-[#1F2329]/85 px-4 py-2 text-[12.5px] text-white shadow-lg"
+      >
+        {{ state.toastMessage }}
+      </div>
+    </Transition>
+  </div>
+  <div
+    v-else
     class="relative flex h-screen w-screen overflow-hidden bg-[#F5F6F7] text-[#1F2329]"
     :class="isAppShaking ? 'app-shake' : ''"
   >
@@ -24,7 +39,9 @@
     <UserProfileModal />
     <PortConflictModal />
     <ForwardMessageModal />
+    <ForwardDetailModal />
     <OnboardingModal />
+    <UpdateModal />
 
     <!-- Toast Notification -->
     <Transition name="fade">
@@ -52,10 +69,15 @@ import SponsorModal from './components/SponsorModal.vue'
 import UserProfileModal from './components/UserProfileModal.vue'
 import PortConflictModal from './components/PortConflictModal.vue'
 import ForwardMessageModal from './components/ForwardMessageModal.vue'
+import ForwardDetailModal from './components/ForwardDetailModal.vue'
 import OnboardingModal from './components/OnboardingModal.vue'
+import UpdateModal from './components/UpdateModal.vue'
 import { useImStore } from './stores/useImStore'
 
-const { state, initStore } = useImStore()
+const { state, initStore, initSettingsWindowState } = useImStore()
+const isSettingsWindow =
+  typeof window !== 'undefined' &&
+  new URLSearchParams(window.location.search).get('window') === 'settings'
 const isAppShaking = ref(false)
 let shakeTimer = null
 
@@ -75,7 +97,11 @@ watch(
 )
 
 onMounted(() => {
-  initStore()
+  if (isSettingsWindow) {
+    initSettingsWindowState()
+  } else {
+    initStore()
+  }
 })
 </script>
 

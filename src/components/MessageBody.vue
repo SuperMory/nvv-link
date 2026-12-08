@@ -13,10 +13,18 @@
         alt="引用图片"
         class="h-10 w-10 shrink-0 rounded object-cover border border-black/10 bg-white"
       />
+      <img
+        v-else-if="msg.quote.msgType === 'mixed' && msg.quote.images?.length"
+        :src="msg.quote.images[0].content"
+        alt="引用图片"
+        class="h-10 w-10 shrink-0 rounded object-cover border border-black/10 bg-white"
+      />
       <div class="min-w-0 flex-1">
         <div class="font-medium text-[#1F2329]/80 truncate">{{ msg.quote.senderName }}</div>
         <div class="truncate">
           <template v-if="msg.quote.msgType === 'image'">[图片]</template>
+          <template v-else-if="msg.quote.msgType === 'mixed'">[图片] {{ msg.quote.content || '' }}</template>
+          <template v-else-if="msg.quote.msgType === 'forward'">[聊天记录] {{ msg.quote.forwardTitle || msg.quote.content || '' }}</template>
           <template v-else-if="msg.quote.msgType === 'file'">[文件] {{ msg.quote.fileName }}</template>
           <template v-else>{{ msg.quote.content }}</template>
         </div>
@@ -56,6 +64,59 @@
       class="max-h-[220px] max-w-[260px] rounded-[4px] object-contain cursor-zoom-in bg-white/60"
       @click="$emit('preview-image', msg.content)"
     />
+  </div>
+
+  <!-- Mixed Multi-Image + Text Message -->
+  <div v-else-if="msg.msgType === 'mixed'" class="space-y-1.5 py-0.5">
+    <div v-if="Array.isArray(msg.images) && msg.images.length > 0" class="flex flex-wrap gap-1.5">
+      <img
+        v-for="(img, idx) in msg.images"
+        :key="idx"
+        :src="img.content"
+        :alt="img.fileName || '图片'"
+        :class="
+          msg.images.length === 1
+            ? 'max-h-[220px] max-w-[260px] rounded-[4px] object-contain cursor-zoom-in bg-white/60'
+            : 'h-[112px] w-[112px] rounded-[4px] object-cover cursor-zoom-in bg-white/60 border border-black/5'
+        "
+        @click="$emit('preview-image', img.content)"
+      />
+    </div>
+    <div v-if="msg.content" class="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+      <template v-for="(seg, i) in textSegments" :key="i">
+        <img
+          v-if="seg.type === 'emoji'"
+          :src="seg.src"
+          :alt="seg.value"
+          draggable="false"
+          class="inline-block h-[18px] w-[18px] align-text-bottom mx-[1px] select-text"
+        />
+        <template v-else>{{ seg.value }}</template>
+      </template>
+    </div>
+  </div>
+
+  <!-- Merged Forward Chat History Card (WeChat Style) -->
+  <div
+    v-else-if="msg.msgType === 'forward'"
+    class="min-w-[230px] max-w-[280px] rounded-[5px] border border-black/10 bg-white/95 px-3 py-2.5 cursor-pointer hover:bg-white transition"
+    @click.stop="state.viewingForwardMsg = msg"
+  >
+    <div class="truncate text-[13.5px] font-medium text-[#1F2329]">
+      {{ msg.forwardTitle || msg.content || '聊天记录' }}
+    </div>
+    <div class="mt-1.5 space-y-0.5 text-[11.5px] leading-[1.45] text-[#8F959E]">
+      <div
+        v-for="(item, idx) in (msg.forwardItems || []).slice(0, 4)"
+        :key="idx"
+        class="truncate"
+      >
+        {{ item.senderName || '同事' }}：{{ formatForwardItemPreview(item) }}
+      </div>
+    </div>
+    <div class="mt-2 border-t border-[#F0F1F5] pt-1 text-[10.5px] text-[#BBBFC4]">
+      聊天记录（共 {{ (msg.forwardItems || []).length }} 条）
+    </div>
   </div>
 
   <!-- File Card Message -->
@@ -116,7 +177,7 @@ const { state } = useImStore()
 const isElectron = typeof window !== 'undefined' && !!window.electronAPI?.isElectron
 
 const isUnsupportedVersion = computed(() => {
-  const knownTypes = ['text', 'image', 'file', 'system', 'shake']
+  const knownTypes = ['text', 'image', 'mixed', 'forward', 'file', 'system', 'shake']
   if (!knownTypes.includes(props.msg?.msgType)) return true
   if (props.msg?.minAppVersion && isVersionOlderThan(state.currentUser.appVersion, props.msg.minAppVersion)) {
     return true
@@ -125,6 +186,18 @@ const isUnsupportedVersion = computed(() => {
 })
 
 const textSegments = computed(() => splitTextWithColorEmojis(props.msg?.content || ''))
+
+function formatForwardItemPreview(item) {
+  if (!item) return ''
+  if (item.msgType === 'image') return '[图片]'
+  if (item.msgType === 'mixed') {
+    const cnt = Array.isArray(item.images) ? item.images.length : 0
+    return item.content ? `[${cnt}张图片] ${item.content}` : `[${cnt}张图片]`
+  }
+  if (item.msgType === 'file') return `[文件] ${item.fileName || ''}`
+  if (item.msgType === 'forward') return `[聊天记录] ${item.forwardTitle || item.content || ''}`
+  return item.content || ''
+}
 
 function openSavedFolder() {
   if (props.msg.savedLocalPath && window.electronAPI?.openPathInFolder) {

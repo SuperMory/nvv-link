@@ -244,11 +244,15 @@
       <!-- Settings Gear -->
       <button
         type="button"
-        class="flex h-9 w-9 items-center justify-center rounded-[8px] text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#2B7CD3] transition"
-        title="系统设置"
+        class="relative flex h-9 w-9 items-center justify-center rounded-[8px] text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#2B7CD3] transition"
+        :title="hasUnreadUpdate ? '系统设置（发现新版本）' : '系统设置'"
         @click="openSystemSettings"
       >
         <Settings class="h-[20px] w-[20px]" :stroke-width="1.8" />
+        <span
+          v-if="hasUnreadUpdate"
+          class="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#FA5151] ring-2 ring-[#E5ECF4]"
+        />
       </button>
     </div>
   </aside>
@@ -260,7 +264,7 @@ import { MessageCircle, Network, Settings, Lock, Heart, RefreshCw } from 'lucide
 import Avatar from './Avatar.vue'
 import { useImStore } from '../stores/useImStore'
 
-const { state, totalUnreadBadge, updateProfile, lockScreen, refreshNetworkAndPeers } = useImStore()
+const { state, totalUnreadBadge, hasUnreadUpdate, updateProfile, lockScreen, refreshNetworkAndPeers, openSettings } = useImStore()
 
 const showProfilePopover = ref(false)
 const draftName = ref(state.currentUser.name)
@@ -347,17 +351,14 @@ function saveQuickProfile() {
 
 function openProfileSettings() {
   showProfilePopover.value = false
-  state.settingsTab = 'profile'
-  state.showSettingsModal = true
+  openSettings('profile')
 }
 
 function openModeSettings() {
-  state.settingsTab = 'mode'
-  state.showSettingsModal = true
+  openSettings('mode')
 }
 
 function openSystemSettings() {
-  state.settingsTab = 'system'
-  state.showSettingsModal = true
+  openSettings('system')
 }
 </script>

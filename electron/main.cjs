@@ -10,15 +10,35 @@ const {
   desktopCapturer,
   shell,
   screen,
-  dialog
+  dialog,
+  clipboard,
+  protocol,
+  net
 } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const os = require('os')
+const http = require('http')
+const https = require('https')
+const { pathToFileURL } = require('url')
 const { exec } = require('child_process')
 const { startImServer, getLocalIPv4List } = require('../server/index.js')
-const { LanP2pEngine, getNetworkInterfacesList } = require('./lanP2p.cjs')
+const { LanP2pEngine, getNetworkInterfacesList, isIpInSubnets } = require('./lanP2p.cjs')
 const { IpmsgCompatEngine } = require('./ipmsgCompat.cjs')
+const chatStorageV2 = require('./chatStorageV2.cjs')
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'nvv-media',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      stream: true,
+      corsEnabled: true
+    }
+  }
+])
 
 const STARTUP_LOG_PATH = path.join(os.tmpdir(), 'nvv-link-startup.log')
 function logStartup(msg) {
@@ -73,11 +93,13 @@ const DEFAULT_DESKTOP_CONFIG = {
   enableWindowShake: true,
   enableNudgeAnimation: true,
   enableScreenCrackNudge: true,
+  enableTypingIndicator: true,
   autoStartServer: false,
   bindInterface: '0.0.0.0',
   serverPort: 3001,
   autoAcceptFiles: true,
   autoSaveDir: '',
+  chatStoreDir: '',
   ipmsg2425Enabled: true,
   ipmsgPort: 2425,
   lockEnabled: false,
@@ -85,6 +107,9 @@ const DEFAULT_DESKTOP_CONFIG = {
   showHotkey: 'Alt+W',
   screenshotHotkey: 'Alt+A',
   whitelistSubnets: ['192.168.0.0/16', '10.0.0.0/8', '172.16.0.0/12'],
+  autoCheckUpdate: true,
+  lastVersionCheckAt: 0,
+  ignoredUpdateVersion: '',
   lastUserProfile: null
 }
 
@@ -92,6 +117,223 @@ let desktopConfig = { ...DEFAULT_DESKTOP_CONFIG }
 
 function getConfigFilePath() {
   return path.join(app.getPath('userData'), 'desktop-config.json')
+}
+
+function getDefaultChatStoreDir() {
+  return path.join(app.getPath('documents'), 'NVV-Link')
+}
+
+function getChatStoreDir() {
+  return desktopConfig.chatStoreDir || process.env.NVV_DATA_DIR || getDefaultChatStoreDir()
+}
+
+function getChatStoreScanDirs() {
+  return [
+    getChatStoreDir(),
+    app.getPath('userData'),
+    path.join(app.getPath('documents'), 'NVV-Link'),
+    path.join(os.homedir(), 'Documents', 'NVV-Link'),
+    path.join(os.homedir(), '文档', 'NVV-Link')
+  ]
+}
+
+function getChatStoreFilePath() {
+  return path.join(getChatStoreDir(), 'chat-store.json')
+}
+
+function isValidStoreSnapshot(obj) {
+  if (!obj || typeof obj !== 'object') return false
+  return Boolean(obj.profile || Array.isArray(obj.sessions) || obj.messagesBySession || Array.isArray(obj.contacts))
+}
+
+function hasStoreHistory(obj) {
+  if (!obj || typeof obj !== 'object') return false
+  const hasSessions = Array.isArray(obj.sessions) && obj.sessions.length > 0
+  const hasMsgs = obj.messagesBySession && Object.keys(obj.messagesBySession).length > 0
+  return hasSessions || hasMsgs
+}
+
+function loadChatStoreSync() {
+  const dirs = [
+    getChatStoreDir(),
+    app.getPath('userData'),
+    path.join(app.getPath('documents'), 'NVV-Link'),
+    path.join(os.homedir(), 'Documents', 'NVV-Link'),
+    path.join(os.homedir(), '文档', 'NVV-Link')
+  ]
+  const uniqueDirs = Array.from(new Set(dirs.filter(Boolean).map((d) => path.resolve(d))))
+  let best = null
+  let bestTs = -1
+
+  for (const dir of uniqueDirs) {
+    const primary = path.join(dir, 'chat-store.json')
+    const backup = path.join(dir, 'chat-store.json.bak')
+    let picked = null
+    let pickedTs = 0
+
+    for (const file of [primary, backup]) {
+      try {
+        if (!fs.existsSync(file)) continue
+        const raw = fs.readFileSync(file, 'utf8')
+        if (!raw || !raw.trim()) continue
+        const parsed = JSON.parse(raw)
+        if (!isValidStoreSnapshot(parsed)) continue
+        if (!hasStoreHistory(parsed) && best && hasStoreHistory(best)) continue
+        const stat = fs.statSync(file)
+        picked = parsed
+        pickedTs = Number(parsed.savedAt) || stat.mtimeMs || 0
+        break
+      } catch (err) {
+        console.warn(`[ChatStore] Failed to load ${file}:`, err.message)
+      }
+    }
+
+    if (picked) {
+      const hasHist = hasStoreHistory(picked)
+      const bestHasHist = best ? hasStoreHistory(best) : false
+      if (
+        !best ||
+        (hasHist && !bestHasHist) ||
+        (hasHist === bestHasHist && pickedTs > bestTs)
+      ) {
+        best = picked
+        bestTs = pickedTs
+      }
+    }
+  }
+  return best
+}
+
+let lastSaveDiag = {
+  ok: true,
+  savedAt: 0,
+  primaryPath: '',
+  fallbackPath: '',
+  primaryOk: true,
+  fallbackOk: true,
+  primaryError: '',
+  fallbackError: '',
+  skippedEmpty: false
+}
+
+function writeSnapshotToDir(targetDir, snapshot, jsonText) {
+  const file = path.join(targetDir, 'chat-store.json')
+  try {
+    fs.mkdirSync(targetDir, { recursive: true })
+    if (!snapshot.forceEmpty && !hasStoreHistory(snapshot) && fs.existsSync(file)) {
+      try {
+        const existing = JSON.parse(fs.readFileSync(file, 'utf8'))
+        if (hasStoreHistory(existing)) {
+          return { ok: true, skippedEmpty: true, error: '' }
+        }
+      } catch {
+        // existing file unreadable, allow overwrite
+      }
+    }
+    if (fs.existsSync(file)) {
+      try {
+        const stat = fs.statSync(file)
+        if (stat.size > 2) {
+          fs.copyFileSync(file, `${file}.bak`)
+        }
+      } catch {
+        // ignore backup copy error
+      }
+    }
+    const tmp = `${file}.tmp`
+    fs.writeFileSync(tmp, jsonText, 'utf8')
+    try {
+      fs.renameSync(tmp, file)
+    } catch (renameErr) {
+      // Fallback for Windows OneDrive/antivirus EPERM/EBUSY file locks on rename
+      fs.writeFileSync(file, jsonText, 'utf8')
+      try {
+        if (fs.existsSync(tmp)) fs.unlinkSync(tmp)
+      } catch {
+        // ignore cleanup error
+      }
+      logStartup(`[ChatStore] renameSync fallback used for ${file}: ${renameErr.message}`)
+    }
+    return { ok: true, skippedEmpty: false, error: '' }
+  } catch (err) {
+    const msg = err?.message || String(err)
+    logStartup(`[ChatStore] Failed to save ${file}: ${msg}`)
+    console.warn(`[ChatStore] Failed to save ${targetDir}:`, msg)
+    return { ok: false, skippedEmpty: false, error: msg }
+  }
+}
+
+let latestChatStoreSnapshot = null
+function saveChatStoreSync(snapshotInput) {
+  let snapshot = snapshotInput
+  let jsonText = ''
+  if (typeof snapshotInput === 'string') {
+    jsonText = snapshotInput
+    try {
+      snapshot = JSON.parse(snapshotInput)
+    } catch (err) {
+      logStartup(`[ChatStore] Invalid JSON snapshot passed to saveChatStoreSync: ${err.message}`)
+      return { ok: false, error: err.message }
+    }
+  }
+  if (!snapshot || typeof snapshot !== 'object') {
+    return { ok: false, error: '无效的快照对象' }
+  }
+  if (!jsonText) {
+    try {
+      jsonText = JSON.stringify(snapshot)
+    } catch (err) {
+      logStartup(`[ChatStore] Failed to stringify snapshot: ${err.message}`)
+      return { ok: false, error: err.message }
+    }
+  }
+  const primaryDir = getChatStoreDir()
+  const userDataDir = app.getPath('userData')
+  const sameDir = path.resolve(primaryDir) === path.resolve(userDataDir)
+  const primaryRes = writeSnapshotToDir(primaryDir, snapshot, jsonText)
+  const fallbackRes = sameDir ? primaryRes : writeSnapshotToDir(userDataDir, snapshot, jsonText)
+  const okAny = primaryRes.ok || fallbackRes.ok
+  // Release large snapshot memory immediately once persisted to disk; only retain if both writes failed
+  latestChatStoreSnapshot = okAny ? null : jsonText
+  lastSaveDiag = {
+    ok: okAny,
+    savedAt: Date.now(),
+    primaryPath: path.join(primaryDir, 'chat-store.json'),
+    fallbackPath: path.join(userDataDir, 'chat-store.json'),
+    primaryOk: primaryRes.ok,
+    fallbackOk: fallbackRes.ok,
+    primaryError: primaryRes.error || '',
+    fallbackError: fallbackRes.error || '',
+    skippedEmpty: Boolean(primaryRes.skippedEmpty && fallbackRes.skippedEmpty)
+  }
+  return lastSaveDiag
+}
+
+function getChatStoreDiag() {
+  const primaryDir = getChatStoreDir()
+  const fallbackDir = app.getPath('userData')
+  const v2Primary = chatStorageV2.getStorageV2Stats(primaryDir)
+  const v2Fallback = chatStorageV2.getStorageV2Stats(fallbackDir)
+  const inspectFile = (filePath) => {
+    try {
+      if (!fs.existsSync(filePath)) return { path: filePath, exists: false, size: 0, mtimeMs: 0 }
+      const stat = fs.statSync(filePath)
+      return { path: filePath, exists: true, size: stat.size, mtimeMs: stat.mtimeMs }
+    } catch (err) {
+      return { path: filePath, exists: false, size: 0, mtimeMs: 0, error: err.message }
+    }
+  }
+  const primaryLegacy = inspectFile(getChatStoreFilePath())
+  const fallbackLegacy = inspectFile(path.join(fallbackDir, 'chat-store.json'))
+  return {
+    primary: v2Primary.exists
+      ? { path: chatStorageV2.getMetaPath(primaryDir), exists: true, size: v2Primary.size, mtimeMs: v2Primary.mtimeMs, fileCount: v2Primary.fileCount }
+      : primaryLegacy,
+    fallback: v2Fallback.exists
+      ? { path: chatStorageV2.getMetaPath(fallbackDir), exists: true, size: v2Fallback.size, mtimeMs: v2Fallback.mtimeMs, fileCount: v2Fallback.fileCount }
+      : fallbackLegacy,
+    lastSave: lastSaveDiag
+  }
 }
 
 function getDefaultSaveDir() {
@@ -115,12 +357,46 @@ function loadDesktopConfig() {
   if (!desktopConfig.autoSaveDir) {
     desktopConfig.autoSaveDir = getDefaultSaveDir()
   }
+  if (!desktopConfig.chatStoreDir) {
+    desktopConfig.chatStoreDir = process.env.NVV_DATA_DIR || getDefaultChatStoreDir()
+  }
 }
 
 async function saveDesktopConfig(nextConfig) {
+  const prevChatStoreDir = getChatStoreDir()
   desktopConfig = { ...desktopConfig, ...nextConfig }
   if (!desktopConfig.autoSaveDir) {
     desktopConfig.autoSaveDir = getDefaultSaveDir()
+  }
+  if (!desktopConfig.chatStoreDir) {
+    desktopConfig.chatStoreDir = process.env.NVV_DATA_DIR || getDefaultChatStoreDir()
+  }
+  const nextChatStoreDir = getChatStoreDir()
+  if (nextChatStoreDir !== prevChatStoreDir) {
+    try {
+      fs.mkdirSync(nextChatStoreDir, { recursive: true })
+      const oldFile = path.join(prevChatStoreDir, 'chat-store.json')
+      const newFile = path.join(nextChatStoreDir, 'chat-store.json')
+      if (latestChatStoreSnapshot) {
+        saveChatStoreSync(latestChatStoreSnapshot)
+      } else if (fs.existsSync(oldFile) && !fs.existsSync(newFile)) {
+        fs.copyFileSync(oldFile, newFile)
+      }
+      const oldMeta = chatStorageV2.getMetaPath(prevChatStoreDir)
+      const newMeta = chatStorageV2.getMetaPath(nextChatStoreDir)
+      if (fs.existsSync(oldMeta) && !fs.existsSync(newMeta)) {
+        fs.copyFileSync(oldMeta, newMeta)
+      }
+      for (const sub of ['sessions', 'media']) {
+        const srcSub = path.join(prevChatStoreDir, sub)
+        const dstSub = path.join(nextChatStoreDir, sub)
+        if (fs.existsSync(srcSub) && !fs.existsSync(dstSub)) {
+          fs.cpSync(srcSub, dstSub, { recursive: true })
+        }
+      }
+    } catch (err) {
+      console.warn('[ChatStore] Migration warning:', err.message)
+    }
   }
   try {
     fs.mkdirSync(app.getPath('userData'), { recursive: true })
@@ -188,6 +464,10 @@ function registerGlobalHotkeys() {
 }
 
 let cropWindow = null
+let cropPendingBounds = null
+let cropReadyTimer = null
+let cropHiddenMainWindow = false
+const pinWindows = new Set()
 let imagePreviewWindow = null
 let screenCrackWindow = null
 
@@ -232,7 +512,7 @@ function showScreenCrackOverlay(text = '') {
 function openStandaloneImageWindow(url) {
   if (!url || typeof url !== 'string') return
   const trimmed = url.trim()
-  if (!/^(data:image\/|https?:\/\/)/i.test(trimmed)) return
+  if (!/^(nvv-media:\/\/|data:image\/|https?:\/\/)/i.test(trimmed)) return
   if (imagePreviewWindow && !imagePreviewWindow.isDestroyed()) {
     imagePreviewWindow.show()
     imagePreviewWindow.focus()
@@ -264,10 +544,134 @@ function openStandaloneImageWindow(url) {
   })
 }
 
+let settingsWindow = null
+let latestSettingsInitState = null
+
+function openSettingsWindow({ tab = 'system', initState = null } = {}) {
+  latestSettingsInitState = { ...(initState || {}), activeTab: tab || initState?.activeTab || 'system' }
+  if (settingsWindow && !settingsWindow.isDestroyed()) {
+    if (settingsWindow.isMinimized()) settingsWindow.restore()
+    settingsWindow.show()
+    settingsWindow.focus()
+    settingsWindow.webContents.send('settings:switch-tab', latestSettingsInitState)
+    return { ok: true }
+  }
+  settingsWindow = new BrowserWindow({
+    width: 740,
+    height: 580,
+    minWidth: 640,
+    minHeight: 480,
+    frame: false,
+    titleBarStyle: 'hidden',
+    resizable: true,
+    maximizable: false,
+    title: '设置 - 内网Link',
+    backgroundColor: '#FFFFFF',
+    icon: resolveIconPath(process.platform === 'win32' ? 'icon.ico' : '256x256.png') || getTrayImage(),
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false
+    }
+  })
+  settingsWindow.setMenuBarVisibility(false)
+  const searchStr = `?window=settings&tab=${encodeURIComponent(tab || 'system')}`
+  if (isDev && process.env.VITE_DEV_SERVER_URL) {
+    settingsWindow.loadURL(`${process.env.VITE_DEV_SERVER_URL}${searchStr}`)
+  } else if (isDev) {
+    settingsWindow.loadURL(`http://localhost:5173${searchStr}`)
+  } else {
+    settingsWindow.loadFile(path.join(__dirname, '../dist/index.html'), { search: searchStr })
+  }
+  settingsWindow.once('ready-to-show', () => {
+    if (settingsWindow && !settingsWindow.isDestroyed()) {
+      settingsWindow.show()
+    }
+  })
+  setTimeout(() => {
+    if (settingsWindow && !settingsWindow.isDestroyed() && !settingsWindow.isVisible()) {
+      settingsWindow.show()
+    }
+  }, 800)
+  settingsWindow.on('closed', () => {
+    settingsWindow = null
+  })
+  return { ok: true }
+}
+
 function safeSendToRenderer(channel, payload) {
   if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents && !mainWindow.webContents.isDestroyed()) {
     mainWindow.webContents.send(channel, payload)
   }
+}
+
+function cleanupCropWindow() {
+  if (cropReadyTimer) {
+    clearTimeout(cropReadyTimer)
+    cropReadyTimer = null
+  }
+  cropPendingBounds = null
+  if (cropWindow && !cropWindow.isDestroyed()) {
+    cropWindow.close()
+  }
+  cropWindow = null
+}
+
+function restoreMainWindowIfHiddenByCrop() {
+  if (cropHiddenMainWindow) {
+    cropHiddenMainWindow = false
+    showMainWindow()
+  }
+}
+
+function createPinWindow(payload = {}) {
+  const { dataUrl = '', x = 100, y = 100, width = 200, height = 200 } = payload
+  if (!dataUrl) return null
+  const w = Math.max(24, Math.round(width))
+  const h = Math.max(24, Math.round(height))
+  const win = new BrowserWindow({
+    x: Math.round(x),
+    y: Math.round(y),
+    width: w,
+    height: h,
+    minWidth: 24,
+    minHeight: 24,
+    useContentSize: true,
+    frame: false,
+    transparent: false,
+    backgroundColor: '#14171c',
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    resizable: true,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    movable: true,
+    hasShadow: true,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'screenshotPinPreload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false
+    }
+  })
+  pinWindows.add(win)
+  win.setAlwaysOnTop(true, 'screen-saver')
+  win.loadFile(path.join(__dirname, 'screenshotPin.html'))
+  win.webContents.once('did-finish-load', () => {
+    if (win.isDestroyed()) return
+    win.setBounds({ x: Math.round(x), y: Math.round(y), width: w, height: h })
+    win.webContents.send('pin:init', { dataUrl, x: Math.round(x), y: Math.round(y), width: w, height: h })
+    win.show()
+    win.focus()
+  })
+  win.on('closed', () => {
+    pinWindows.delete(win)
+  })
+  return win
 }
 
 async function captureAndSendScreenshot({ hideWindow = false } = {}) {
@@ -276,36 +680,63 @@ async function captureAndSendScreenshot({ hideWindow = false } = {}) {
     return { ok: true }
   }
   const wasVisible = Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible())
+  cropHiddenMainWindow = false
   try {
     if (hideWindow && wasVisible) {
       mainWindow.hide()
-      await new Promise((resolve) => setTimeout(resolve, 260))
+      cropHiddenMainWindow = true
+      await new Promise((resolve) => setTimeout(resolve, 120))
     }
     const cursorPoint = screen.getCursorScreenPoint()
     const targetDisplay = screen.getDisplayNearestPoint(cursorPoint) || screen.getPrimaryDisplay()
     const { x, y, width, height } = targetDisplay.bounds
     const scale = Math.max(1, targetDisplay.scaleFactor || 1)
+    const targetPixelWidth = Math.round(width * scale)
+    const targetPixelHeight = Math.round(height * scale)
     const sources = await desktopCapturer.getSources({
       types: ['screen'],
-      thumbnailSize: { width: Math.round(width * scale), height: Math.round(height * scale) }
+      thumbnailSize: { width: targetPixelWidth, height: targetPixelHeight }
     })
     if (sources.length > 0) {
       const matchedSource =
         sources.find((s) => String(s.display_id) === String(targetDisplay.id)) || sources[0]
-      const fullDataUrl = matchedSource.thumbnail.toDataURL()
+      const thumb = matchedSource.thumbnail
+      const thumbSize = thumb.getSize()
+      const rawBitmap = thumb.toBitmap()
+      const expectedBytes = thumbSize.width * thumbSize.height * 4
+      const initPayload = {
+        width: thumbSize.width,
+        height: thumbSize.height,
+        displayX: x,
+        displayY: y,
+        displayWidth: width,
+        displayHeight: height,
+        scaleFactor: scale
+      }
+      if (rawBitmap && expectedBytes > 0 && rawBitmap.length === expectedBytes) {
+        initPayload.bitmap = rawBitmap
+      } else {
+        initPayload.dataUrl = thumb.toDataURL()
+      }
+
+      cropPendingBounds = { x, y, width, height }
       cropWindow = new BrowserWindow({
         x,
         y,
         width,
         height,
         frame: false,
+        transparent: false,
         alwaysOnTop: true,
         skipTaskbar: true,
         resizable: false,
         movable: false,
-        fullscreenable: true,
+        fullscreen: false,
+        fullscreenable: false,
         enableLargerThanScreen: true,
-        backgroundColor: '#000000',
+        hasShadow: false,
+        show: false,
+        backgroundColor: '#111111',
         webPreferences: {
           preload: path.join(__dirname, 'screenshotCropPreload.cjs'),
           contextIsolation: true,
@@ -313,12 +744,33 @@ async function captureAndSendScreenshot({ hideWindow = false } = {}) {
           sandbox: false
         }
       })
-      cropWindow.setAlwaysOnTop(true, 'screen-saver')
+      const showCropWindowNow = () => {
+        if (cropReadyTimer) {
+          clearTimeout(cropReadyTimer)
+          cropReadyTimer = null
+        }
+        if (!cropWindow || cropWindow.isDestroyed()) return
+        if (cropPendingBounds) {
+          cropWindow.setBounds(cropPendingBounds)
+        }
+        cropWindow.setAlwaysOnTop(true, 'screen-saver')
+        if (!cropWindow.isVisible()) {
+          cropWindow.show()
+        }
+        cropWindow.focus()
+      }
       cropWindow.loadFile(path.join(__dirname, 'screenshotCrop.html'))
       cropWindow.webContents.once('did-finish-load', () => {
-        cropWindow?.webContents.send('crop:init-image', fullDataUrl)
+        if (!cropWindow || cropWindow.isDestroyed()) return
+        cropWindow.webContents.send('crop:init-image', initPayload)
+        cropReadyTimer = setTimeout(showCropWindowNow, 450)
       })
       cropWindow.on('closed', () => {
+        if (cropReadyTimer) {
+          clearTimeout(cropReadyTimer)
+          cropReadyTimer = null
+        }
+        cropPendingBounds = null
         cropWindow = null
       })
       return { ok: true }
@@ -326,27 +778,147 @@ async function captureAndSendScreenshot({ hideWindow = false } = {}) {
   } catch (err) {
     console.warn('[Screenshot] Capture failed:', err.message)
   }
-  if (hideWindow && wasVisible) {
-    showMainWindow()
-  }
+  restoreMainWindowIfHiddenByCrop()
   return { ok: false }
 }
 
-ipcMain.on('screenshot:crop-confirm', (_event, croppedDataUrl) => {
-  if (cropWindow && !cropWindow.isDestroyed()) {
-    cropWindow.close()
+ipcMain.on('screenshot:crop-ready', () => {
+  if (cropReadyTimer) {
+    clearTimeout(cropReadyTimer)
+    cropReadyTimer = null
   }
+  if (!cropWindow || cropWindow.isDestroyed()) return
+  if (cropPendingBounds) {
+    cropWindow.setBounds(cropPendingBounds)
+  }
+  cropWindow.setAlwaysOnTop(true, 'screen-saver')
+  if (!cropWindow.isVisible()) {
+    cropWindow.show()
+  }
+  cropWindow.focus()
+})
+
+ipcMain.on('screenshot:crop-confirm', (_event, croppedDataUrl) => {
+  cleanupCropWindow()
+  cropHiddenMainWindow = false
   showMainWindow()
   if (croppedDataUrl) {
-    mainWindow?.webContents.send('screenshot:captured', croppedDataUrl)
+    const storedUrl = chatStorageV2.externalizeDataUrl(croppedDataUrl, getChatStoreScanDirs())
+    mainWindow?.webContents.send('screenshot:captured', storedUrl)
+  }
+})
+
+ipcMain.on('screenshot:crop-copy', (_event, croppedDataUrl) => {
+  cleanupCropWindow()
+  if (croppedDataUrl) {
+    const img = nativeImage.createFromDataURL(croppedDataUrl)
+    if (!img.isEmpty()) {
+      clipboard.writeImage(img)
+    }
+  }
+  restoreMainWindowIfHiddenByCrop()
+})
+
+ipcMain.handle('screenshot:crop-save', async (_event, croppedDataUrl) => {
+  if (!croppedDataUrl) return { ok: false, canceled: true }
+  cleanupCropWindow()
+  try {
+    const now = new Date()
+    const pad = (n) => String(n).padStart(2, '0')
+    const defaultName = `NVVLink截图_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.png`
+    const result = await dialog.showSaveDialog({
+      title: '保存截图',
+      defaultPath: path.join(app.getPath('pictures') || app.getPath('desktop'), defaultName),
+      filters: [{ name: 'PNG 图片', extensions: ['png'] }]
+    })
+    restoreMainWindowIfHiddenByCrop()
+    if (result.canceled || !result.filePath) {
+      return { ok: false, canceled: true }
+    }
+    const img = nativeImage.createFromDataURL(croppedDataUrl)
+    fs.writeFileSync(result.filePath, img.toPNG())
+    return { ok: true, filePath: result.filePath }
+  } catch (err) {
+    restoreMainWindowIfHiddenByCrop()
+    return { ok: false, error: err.message }
+  }
+})
+
+ipcMain.on('screenshot:crop-pin', (_event, payload) => {
+  cleanupCropWindow()
+  restoreMainWindowIfHiddenByCrop()
+  createPinWindow(payload)
+})
+
+ipcMain.on('screenshot:copy-text', (_event, text) => {
+  if (typeof text === 'string' && text.length > 0) {
+    clipboard.writeText(text)
   }
 })
 
 ipcMain.on('screenshot:crop-cancel', () => {
-  if (cropWindow && !cropWindow.isDestroyed()) {
-    cropWindow.close()
+  cleanupCropWindow()
+  restoreMainWindowIfHiddenByCrop()
+})
+
+ipcMain.on('pin:set-bounds', (event, bounds) => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  if (!win || win.isDestroyed() || !bounds) return
+  win.setBounds({
+    x: Math.round(bounds.x),
+    y: Math.round(bounds.y),
+    width: Math.max(24, Math.round(bounds.width)),
+    height: Math.max(24, Math.round(bounds.height))
+  })
+})
+
+ipcMain.on('pin:copy-image', (_event, dataUrl) => {
+  if (!dataUrl) return
+  const img = nativeImage.createFromDataURL(dataUrl)
+  if (!img.isEmpty()) {
+    clipboard.writeImage(img)
   }
-  showMainWindow()
+})
+
+ipcMain.on('pin:set-opacity', (event, opacity) => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  if (!win || win.isDestroyed()) return
+  const safe = Math.max(0.25, Math.min(1, Number(opacity) || 1))
+  win.setOpacity(safe)
+})
+
+ipcMain.handle('pin:context-menu', (event, state = {}) => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  if (!win || win.isDestroyed()) return null
+  return new Promise((resolve) => {
+    let resolved = false
+    const finish = (val) => {
+      if (resolved) return
+      resolved = true
+      resolve(val)
+    }
+    const menu = Menu.buildFromTemplate([
+      { label: '复制图片 (Ctrl+C)', click: () => finish('copy') },
+      { label: '还原 1:1 大小 (0)', click: () => finish('reset') },
+      {
+        label: state.translucent ? '恢复不透明' : '半透明显示 (55%)',
+        click: () => finish('alpha')
+      },
+      { type: 'separator' },
+      { label: '关闭贴图 (Esc)', click: () => finish('close') }
+    ])
+    menu.popup({
+      window: win,
+      callback: () => setTimeout(() => finish(null), 30)
+    })
+  })
+})
+
+ipcMain.on('pin:close', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  if (win && !win.isDestroyed()) {
+    win.close()
+  }
 })
 
 // Guaranteed non-empty 16x16 blue fallback PNG in case disk icon paths fail
@@ -403,12 +975,34 @@ function createWindow() {
     }
   })
 
-  if (isDev && process.env.VITE_DEV_SERVER_URL) {
-    mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL)
-  } else if (isDev) {
-    mainWindow.loadURL('http://localhost:5173')
-  } else {
-    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'))
+  const loadMainApp = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    if (isDev && process.env.VITE_DEV_SERVER_URL) {
+      mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL)
+    } else if (isDev) {
+      mainWindow.loadURL('http://localhost:5173')
+    } else {
+      mainWindow.loadFile(path.join(__dirname, '../dist/index.html'))
+    }
+  }
+  loadMainApp()
+
+  let autoRecoverTimestamps = []
+  const triggerAutoRecover = (reasonLabel) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    const now = Date.now()
+    autoRecoverTimestamps = autoRecoverTimestamps.filter((t) => now - t < 30000)
+    if (autoRecoverTimestamps.length >= 3) {
+      logStartup(`[Main] Skip auto-recover (${reasonLabel}): too many retries in 30s`)
+      return
+    }
+    autoRecoverTimestamps.push(now)
+    setTimeout(() => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        logStartup(`[Main] Auto-recovering main window (${reasonLabel})`)
+        loadMainApp()
+      }
+    }, 600)
   }
 
   mainWindow.once('ready-to-show', () => {
@@ -430,11 +1024,17 @@ function createWindow() {
     }
     return { action: 'deny' }
   })
-  mainWindow.webContents.on('did-fail-load', (_event, code, desc, url) => {
+  mainWindow.webContents.on('did-fail-load', (_event, code, desc, url, isMainFrame) => {
     logStartup(`[Main] did-fail-load: ${code} ${desc} (${url})`)
+    if (isMainFrame && code !== -3) {
+      triggerAutoRecover(`did-fail-load:${code}`)
+    }
   })
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
     logStartup(`[Main] render-process-gone: ${JSON.stringify(details)}`)
+    if (details?.reason !== 'clean-exit') {
+      triggerAutoRecover(`render-process-gone:${details?.reason || 'unknown'}`)
+    }
   })
   mainWindow.webContents.on('console-message', (_event, level, message, line, sourceId) => {
     if (level >= 2) {
@@ -575,11 +1175,26 @@ function shakeMainWindow() {
   })
 }
 
+let cachedTrayIcon = null
+let cachedBlankTrayIcon = null
+
+function getCachedTrayIcon() {
+  if (!cachedTrayIcon) cachedTrayIcon = getTrayImage()
+  return cachedTrayIcon
+}
+
+function getCachedBlankTrayIcon() {
+  if (!cachedBlankTrayIcon) {
+    cachedBlankTrayIcon = nativeImage.createFromDataURL(TRANSPARENT_TRAY_DATA_URL).resize({ width: 22, height: 22 })
+  }
+  return cachedBlankTrayIcon
+}
+
 function startTrayFlash() {
   createTray()
   if (!tray || tray.isDestroyed() || flashTimer || !desktopConfig.enableTrayFlash) return
-  const normalIcon = getTrayImage()
-  const blankIcon = nativeImage.createFromDataURL(TRANSPARENT_TRAY_DATA_URL).resize({ width: 22, height: 22 })
+  const normalIcon = getCachedTrayIcon()
+  const blankIcon = getCachedBlankTrayIcon()
   let toggle = false
   flashTimer = setInterval(() => {
     toggle = !toggle
@@ -594,7 +1209,7 @@ function stopTrayFlash() {
     clearInterval(flashTimer)
     flashTimer = null
     if (tray && !tray.isDestroyed()) {
-      tray.setImage(getTrayImage())
+      tray.setImage(getCachedTrayIcon())
     }
   }
 }
@@ -663,6 +1278,13 @@ if (!gotLock) {
 
   app.whenReady().then(async () => {
     logStartup('[Main] app.whenReady fired')
+    protocol.handle('nvv-media', (request) => {
+      const filePath = chatStorageV2.resolveMediaFilePath(request.url, getChatStoreScanDirs())
+      if (!filePath) {
+        return new Response('Media not found', { status: 404 })
+      }
+      return net.fetch(pathToFileURL(filePath).toString())
+    })
     if (process.platform === 'win32') {
       app.setAppUserModelId('com.nvv.link')
     }
@@ -695,6 +1317,9 @@ if (!gotLock) {
         },
         onPeersChange: () => emitMergedPeers(),
         onIncomingEvent: (eventPayload) => {
+          if (eventPayload?.type === 'message:new' && eventPayload.data && typeof eventPayload.data === 'object') {
+            chatStorageV2.externalizeMessageMediaInPlace(eventPayload.data, getChatStoreScanDirs())
+          }
           safeSendToRenderer('lan:incoming-event', eventPayload)
         }
       })
@@ -714,6 +1339,12 @@ if (!gotLock) {
         onPeersChange: () => emitMergedPeers(),
         onIncomingMessage: (msg) => {
           safeSendToRenderer('lan:incoming-event', { type: 'message:new', data: msg })
+        },
+        onNvvPeerHint: (peerIp, pkt) => {
+          if (pkt?.isNvv) {
+            lanP2p.probePeerIp(peerIp).catch(() => {})
+          }
+          lanP2p.sweepSubnetForIp(peerIp)
         }
       })
       .then(async (res) => {
@@ -754,12 +1385,42 @@ if (!gotLock) {
   })
 }
 
+process.on('SIGTERM', () => {
+  if (settingsWindow && !settingsWindow.isDestroyed()) {
+    settingsWindow.close()
+  }
+  if (cropWindow && !cropWindow.isDestroyed()) {
+    cropWindow.close()
+  }
+  for (const pw of [...pinWindows]) {
+    if (!pw.isDestroyed()) pw.close()
+  }
+  pinWindows.clear()
+  if (latestChatStoreSnapshot) {
+    saveChatStoreSync(latestChatStoreSnapshot)
+  }
+  app.quit()
+})
+
 let cleanupDone = false
 app.on('before-quit', async (event) => {
   isQuitting = true
   if (cleanupDone) return
   event.preventDefault()
   cleanupDone = true
+  if (settingsWindow && !settingsWindow.isDestroyed()) {
+    settingsWindow.close()
+  }
+  if (cropWindow && !cropWindow.isDestroyed()) {
+    cropWindow.close()
+  }
+  for (const pw of [...pinWindows]) {
+    if (!pw.isDestroyed()) pw.close()
+  }
+  pinWindows.clear()
+  if (latestChatStoreSnapshot) {
+    saveChatStoreSync(latestChatStoreSnapshot)
+  }
   stopTrayFlash()
   globalShortcut.unregisterAll()
   try {
@@ -851,6 +1512,156 @@ ipcMain.on('notify:show', (_event, payload) => {
 // Desktop Config & System IPC
 ipcMain.handle('desktop:get-config', () => ({ ...desktopConfig }))
 ipcMain.handle('desktop:save-config', (_event, next) => saveDesktopConfig(next))
+ipcMain.handle('desktop:load-chat-store', () => {
+  const v2 = chatStorageV2.exportFullChatStoreV2({
+    primaryDir: getChatStoreDir(),
+    fallbackDir: app.getPath('userData'),
+    hydrateMedia: false
+  })
+  return v2 || loadChatStoreSync()
+})
+ipcMain.handle('desktop:load-chat-store-v2', () =>
+  chatStorageV2.loadChatStoreV2({
+    primaryDir: getChatStoreDir(),
+    fallbackDir: app.getPath('userData'),
+    scanDirs: getChatStoreScanDirs(),
+    loadLegacyFn: loadChatStoreSync,
+    tailLimit: 60
+  })
+)
+ipcMain.handle('desktop:persist-chat-delta', (_event, delta) => {
+  const diag = chatStorageV2.applyPersistDelta({
+    primaryDir: getChatStoreDir(),
+    fallbackDir: app.getPath('userData'),
+    delta: delta || {}
+  })
+  lastSaveDiag = diag
+  return diag
+})
+ipcMain.handle('desktop:load-session-messages', (_event, { sessionId = '', loadedCount = 0, limit = 80 } = {}) =>
+  chatStorageV2.loadSessionOlderMessages({
+    primaryDir: getChatStoreDir(),
+    fallbackDir: app.getPath('userData'),
+    sessionId,
+    loadedCount,
+    limit
+  })
+)
+ipcMain.handle('desktop:externalize-media', (_event, dataUrl) =>
+  chatStorageV2.externalizeDataUrl(dataUrl, getChatStoreScanDirs())
+)
+ipcMain.handle('desktop:export-chat-store', () =>
+  chatStorageV2.exportFullChatStoreV2({
+    primaryDir: getChatStoreDir(),
+    fallbackDir: app.getPath('userData'),
+    hydrateMedia: true
+  })
+)
+ipcMain.handle('desktop:save-chat-store', (_event, snapshot) => saveChatStoreSync(snapshot))
+ipcMain.handle('desktop:get-chat-store-status', () => getChatStoreDiag())
+ipcMain.handle('clipboard:read-file-paths', () => {
+  const foundPaths = new Set()
+  const addFileUriList = (raw) => {
+    if (!raw) return
+    for (const line of String(raw).split(/\r?\n/)) {
+      const trimmed = line.trim()
+      if (!trimmed || trimmed.startsWith('#') || trimmed === 'copy' || trimmed === 'cut') continue
+      if (trimmed.startsWith('file://')) {
+        try {
+          const u = new URL(trimmed)
+          let p = decodeURIComponent(u.pathname)
+          if (process.platform === 'win32' && /^\/[a-zA-Z]:/.test(p)) {
+            p = p.slice(1)
+          }
+          if (p) foundPaths.add(path.normalize(p))
+        } catch {
+          // ignore malformed URI
+        }
+      }
+    }
+  }
+
+  try {
+    if (process.platform === 'win32') {
+      const buf = clipboard.readBuffer('FileNameW')
+      if (buf && buf.length >= 2) {
+        const str = buf.toString('ucs2').replace(/\0.*$/, '').trim()
+        if (str) foundPaths.add(path.normalize(str))
+      }
+    } else {
+      addFileUriList(clipboard.read('x-special/gnome-copied-files'))
+    }
+    addFileUriList(clipboard.read('text/uri-list'))
+  } catch {
+    // ignore clipboard read errors
+  }
+
+  const results = []
+  for (const p of foundPaths) {
+    try {
+      if (fs.existsSync(p)) {
+        const stat = fs.statSync(p)
+        if (stat.isFile()) {
+          results.push({ path: p, name: path.basename(p), size: stat.size })
+        }
+      }
+    } catch {
+      // ignore inaccessible file
+    }
+  }
+  return results
+})
+
+ipcMain.handle('clipboard:write-file-path', (_event, filePath) => {
+  if (!filePath || typeof filePath !== 'string' || filePath.includes('\0')) return { ok: false }
+  const resolved = path.resolve(filePath)
+  try {
+    if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+      return { ok: false }
+    }
+    const fileUrl =
+      process.platform === 'win32'
+        ? `file:///${resolved.replace(/\\/g, '/')}`
+        : `file://${resolved}`
+    const encodedUrl = encodeURI(fileUrl)
+    if (process.platform === 'win32') {
+      clipboard.writeBuffer('FileNameW', Buffer.from(`${resolved}\0`, 'ucs2'))
+    } else {
+      clipboard.writeBuffer('x-special/gnome-copied-files', Buffer.from(`copy\n${encodedUrl}`, 'utf8'))
+      clipboard.writeBuffer('text/uri-list', Buffer.from(`${encodedUrl}\r\n`, 'utf8'))
+    }
+    return { ok: true }
+  } catch {
+    return { ok: false }
+  }
+})
+
+ipcMain.handle('clipboard:write-image', (_event, { dataUrl = '', filePath = '' } = {}) => {
+  try {
+    let img = null
+    if (dataUrl && typeof dataUrl === 'string') {
+      if (chatStorageV2.isMediaUrl(dataUrl)) {
+        const mediaPath = chatStorageV2.resolveMediaFilePath(dataUrl, getChatStoreScanDirs())
+        if (mediaPath) img = nativeImage.createFromPath(mediaPath)
+      } else if (dataUrl.startsWith('data:image/')) {
+        img = nativeImage.createFromDataURL(dataUrl)
+      }
+    }
+    if ((!img || img.isEmpty()) && filePath && typeof filePath === 'string' && !filePath.includes('\0')) {
+      const resolved = path.resolve(filePath)
+      if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
+        img = nativeImage.createFromPath(resolved)
+      }
+    }
+    if (!img || img.isEmpty()) {
+      return { ok: false }
+    }
+    clipboard.writeImage(img)
+    return { ok: true }
+  } catch {
+    return { ok: false }
+  }
+})
 ipcMain.handle('desktop:get-info', () => ({
   platform: process.platform,
   arch: process.arch,
@@ -871,6 +1682,50 @@ ipcMain.handle('desktop:select-save-dir', async () => {
     return { canceled: true }
   }
   return { canceled: false, path: res.filePaths[0] }
+})
+ipcMain.handle('desktop:select-chat-store-dir', async () => {
+  const res = await dialog.showOpenDialog(mainWindow || undefined, {
+    title: '选择聊天记录持久化目录',
+    defaultPath: getChatStoreDir(),
+    properties: ['openDirectory', 'createDirectory']
+  })
+  if (res.canceled || !res.filePaths?.length) {
+    return { canceled: true }
+  }
+  return { canceled: false, path: res.filePaths[0] }
+})
+ipcMain.handle('desktop:save-file-as', async (_event, { sourcePath = '', fileName = 'file.bin', dataUrl = '' } = {}) => {
+  const cleanName = path.basename(String(fileName || 'file.bin')).replace(/[\\/:*?"<>|]/g, '_') || 'file.bin'
+  const res = await dialog.showSaveDialog(mainWindow || undefined, {
+    title: '文件另存为',
+    defaultPath: path.join(desktopConfig.autoSaveDir || getDefaultSaveDir(), cleanName)
+  })
+  if (res.canceled || !res.filePath) {
+    return { canceled: true }
+  }
+  try {
+    if (sourcePath && typeof sourcePath === 'string' && !sourcePath.includes('\0') && fs.existsSync(sourcePath)) {
+      fs.copyFileSync(sourcePath, res.filePath)
+      return { ok: true, savedPath: res.filePath }
+    }
+    if (dataUrl && typeof dataUrl === 'string') {
+      if (chatStorageV2.isMediaUrl(dataUrl)) {
+        const mediaPath = chatStorageV2.resolveMediaFilePath(dataUrl, getChatStoreScanDirs())
+        if (mediaPath && fs.existsSync(mediaPath)) {
+          fs.copyFileSync(mediaPath, res.filePath)
+          return { ok: true, savedPath: res.filePath }
+        }
+      }
+      const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/)
+      if (match) {
+        fs.writeFileSync(res.filePath, Buffer.from(match[2], 'base64'))
+        return { ok: true, savedPath: res.filePath }
+      }
+    }
+    return { ok: false, error: '源文件不存在或暂不可用' }
+  } catch (err) {
+    return { ok: false, error: err.message }
+  }
 })
 ipcMain.handle('shell:open-path', async (_event, targetPath) => {
   if (!targetPath || typeof targetPath !== 'string' || targetPath.includes('\0')) {
@@ -904,7 +1759,23 @@ ipcMain.handle('window:open-image', (_event, url) => {
   openStandaloneImageWindow(url)
   return { ok: true }
 })
+ipcMain.handle('window:open-settings', (_event, payload) => openSettingsWindow(payload || {}))
+ipcMain.handle('window:close-settings', () => {
+  if (settingsWindow && !settingsWindow.isDestroyed()) {
+    settingsWindow.close()
+  }
+  return { ok: true }
+})
+ipcMain.handle('settings:get-init-state', () => latestSettingsInitState)
+ipcMain.handle('settings:dispatch-action', (_event, actionPayload) => {
+  safeSendToRenderer('settings:sync-action', actionPayload)
+  return { ok: true }
+})
 ipcMain.handle('lan:get-peers', () => getMergedPeersList())
+ipcMain.handle('lan:seed-peer-ips', (_event, ips) => {
+  lanP2p.seedKnownPeerIps(Array.isArray(ips) ? ips : [])
+  return { ok: true }
+})
 ipcMain.handle('lan:refresh-peers', () => {
   lanP2p._broadcastPresence()
   lanP2p.sweepLocalSubnets()
@@ -937,17 +1808,21 @@ ipcMain.handle('lan:send-event', async (_event, { targetUserIds = [], eventPaylo
       lanTargets.push(uid)
     }
   }
+  const outboundPayload =
+    eventPayload?.type === 'message:new' && eventPayload.data
+      ? chatStorageV2.hydrateObjectMediaClone(eventPayload, getChatStoreScanDirs())
+      : eventPayload
   let deliveredCount = 0
   if (lanTargets.length > 0) {
     const res =
-      eventPayload?.type === 'message:new' && eventPayload.data?.filePath
-        ? await lanP2p.sendFileToPeers(lanTargets, eventPayload.data.filePath, eventPayload.data)
-        : await lanP2p.sendEventToPeers(lanTargets, eventPayload)
+      outboundPayload?.type === 'message:new' && outboundPayload.data?.filePath
+        ? await lanP2p.sendFileToPeers(lanTargets, outboundPayload.data.filePath, outboundPayload.data)
+        : await lanP2p.sendEventToPeers(lanTargets, outboundPayload)
     if (res?.deliveredCount) deliveredCount += res.deliveredCount
   }
-  if (ipmsgTargets.length > 0 && eventPayload?.type === 'message:new') {
+  if (ipmsgTargets.length > 0 && outboundPayload?.type === 'message:new') {
     for (const ip of ipmsgTargets) {
-      if (ipmsgCompat.sendMessageToPeer(ip, eventPayload.data)) {
+      if (ipmsgCompat.sendMessageToPeer(ip, outboundPayload.data)) {
         deliveredCount += 1
       }
     }
@@ -1043,7 +1918,256 @@ ipcMain.handle('compat:force-recover', async (_event, port) => {
   }
 })
 
+function probeLocalHttpPing(port, timeoutMs = 800) {
+  return new Promise((resolve) => {
+    const req = http.get(
+      { hostname: '127.0.0.1', port: Number(port) || 3001, path: '/p2p/ping', timeout: timeoutMs },
+      (res) => {
+        res.resume()
+        resolve(res.statusCode === 200)
+      }
+    )
+    req.on('error', () => resolve(false))
+    req.on('timeout', () => {
+      req.destroy()
+      resolve(false)
+    })
+  })
+}
+
+async function inspectFirewallStatus(p2pPort, discoveryPort, compatPort) {
+  if (process.platform === 'win32') {
+    const stateRes = await runShellCmd('netsh advfirewall show allprofiles state')
+    const stateText = stateRes.stdout || ''
+    const hasOn = /\b(ON|启用|开启)\b/i.test(stateText)
+    const hasOff = /\b(OFF|禁用|关闭)\b/i.test(stateText)
+    const firewallActive = hasOn ? true : hasOff ? false : null
+
+    const rulesRes = await runShellCmd('netsh advfirewall firewall show rule name=all dir=in')
+    const blocks = (rulesRes.stdout || '').split(/\r?\n\s*\r?\n/)
+    const relevantRules = []
+    const portRegex = new RegExp(`\\b(${p2pPort}|${discoveryPort}|${compatPort})\\b`)
+    for (const blk of blocks) {
+      if (/(nvv-link|nvv_link|electron)/i.test(blk) || portRegex.test(blk)) {
+        const nameMatch = blk.match(/(?:Rule Name|规则名称)\s*:\s*(.+)/i)
+        const actionMatch = blk.match(/(?:Action|操作)\s*:\s*(.+)/i)
+        const enabledMatch = blk.match(/(?:Enabled|已启用)\s*:\s*(.+)/i)
+        if (nameMatch) {
+          relevantRules.push({
+            name: nameMatch[1].trim(),
+            action: actionMatch ? actionMatch[1].trim() : '',
+            enabled: enabledMatch ? enabledMatch[1].trim() : ''
+          })
+        }
+      }
+    }
+    const allowRuleCount = relevantRules.filter((r) => /(Allow|允许)/i.test(r.action) && /(Yes|是)/i.test(r.enabled)).length
+    const blockRuleCount = relevantRules.filter((r) => /(Block|阻止)/i.test(r.action) && /(Yes|是)/i.test(r.enabled)).length
+
+    return {
+      platform: 'win32',
+      active: firewallActive,
+      summary:
+        firewallActive === true
+          ? `Windows 防火墙已开启（匹配到 ${allowRuleCount} 条放行规则${blockRuleCount ? `，${blockRuleCount} 条拦截规则` : ''}）`
+          : firewallActive === false
+            ? 'Windows 防火墙已关闭'
+            : '未能读取 Windows 防火墙状态',
+      rules: relevantRules.slice(0, 8),
+      commands: [
+        `netsh advfirewall firewall add rule name="NVV-Link P2P TCP ${p2pPort}" dir=in action=allow protocol=TCP localport=${p2pPort}`,
+        `netsh advfirewall firewall add rule name="NVV-Link P2P UDP ${discoveryPort}" dir=in action=allow protocol=UDP localport=${discoveryPort}`,
+        `netsh advfirewall firewall add rule name="NVV-Link Compat ${compatPort}" dir=in action=allow protocol=UDP localport=${compatPort}`
+      ]
+    }
+  }
+
+  const ufwRes = await runShellCmd('ufw status 2>/dev/null || true')
+  const fwRes = await runShellCmd('firewall-cmd --state 2>/dev/null || true')
+  const ufwOut = ufwRes.stdout.trim()
+  const fwOut = fwRes.stdout.trim()
+  let active = null
+  let summary = '未检测到活跃的系统防火墙（或需要管理员权限查看）'
+  if (/Status:\s*active/i.test(ufwOut)) {
+    active = true
+    summary = '检测到 ufw 防火墙已开启'
+  } else if (/running/i.test(fwOut)) {
+    active = true
+    summary = '检测到 firewalld 防火墙已开启'
+  } else if (/Status:\s*inactive/i.test(ufwOut)) {
+    active = false
+    summary = 'ufw 防火墙未开启'
+  }
+  return {
+    platform: process.platform,
+    active,
+    summary,
+    rules: [],
+    commands: [
+      `sudo ufw allow ${p2pPort}/tcp && sudo ufw allow ${discoveryPort}/udp && sudo ufw allow ${compatPort}/udp`,
+      `sudo firewall-cmd --add-port=${p2pPort}/tcp --add-port=${discoveryPort}/udp --add-port=${compatPort}/udp --permanent && sudo firewall-cmd --reload`
+    ]
+  }
+}
+
+ipcMain.handle('compat:check-firewall', async (_event, payload = {}) => {
+  const targetIp = String(payload?.targetIp || '').trim()
+  const p2pStatus = lanP2p.getStatus()
+  const compatStatus = ipmsgCompat.getStatus()
+  const loopbackOk = p2pStatus.running ? await probeLocalHttpPing(p2pStatus.port) : false
+  const firewall = await inspectFirewallStatus(p2pStatus.port, p2pStatus.discoveryPort, compatStatus.port)
+  const unreachableHints = lanP2p.getUnreachableHints()
+
+  let targetProbe = null
+  if (targetIp) {
+    const validIp = /^\d{1,3}(\.\d{1,3}){3}$/.test(targetIp)
+    if (!validIp) {
+      targetProbe = { ip: targetIp, invalid: true }
+    } else {
+      const inWhitelist = isIpInSubnets(targetIp, desktopConfig.whitelistSubnets)
+      const probeRes = await lanP2p.probePeerIp(targetIp, { force: true })
+      targetProbe = {
+        ip: targetIp,
+        invalid: false,
+        inWhitelist,
+        p2pReachable: Boolean(probeRes?.ok),
+        p2pPort: p2pStatus.port,
+        reason: probeRes?.reason || ''
+      }
+    }
+  }
+
+  return {
+    checkedAt: Date.now(),
+    localPorts: {
+      p2pHttp: { port: p2pStatus.port, running: p2pStatus.running },
+      p2pUdp: { port: p2pStatus.discoveryPort, running: Boolean(lanP2p.udpSocket) },
+      compat: {
+        port: compatStatus.port,
+        running: compatStatus.running,
+        enabled: desktopConfig.ipmsg2425Enabled !== false
+      }
+    },
+    loopbackOk,
+    firewall,
+    unreachableHints,
+    targetProbe
+  }
+})
+
 // Optional Embedded Central Server IPC
 ipcMain.handle('server:get-status', () => getEmbeddedServerStatus())
 ipcMain.handle('server:start', (_event, opts) => startEmbeddedServer(opts?.port))
 ipcMain.handle('server:stop', () => stopEmbeddedServer())
+
+function compareSemver(a = '', b = '') {
+  const pa = String(a).replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0)
+  const pb = String(b).replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0)
+  for (let i = 0; i < 3; i++) {
+    const diff = (pa[i] || 0) - (pb[i] || 0)
+    if (diff !== 0) return diff > 0 ? 1 : -1
+  }
+  return 0
+}
+
+function fetchJsonWithTimeout(url, timeoutMs = 4500, redirectsLeft = 2) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(
+      url,
+      {
+        headers: {
+          'User-Agent': `nvv-link/${app.getVersion()}`,
+          Accept: 'application/json'
+        },
+        timeout: timeoutMs
+      },
+      (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirectsLeft > 0) {
+          res.resume()
+          fetchJsonWithTimeout(res.headers.location, timeoutMs, redirectsLeft - 1).then(resolve, reject)
+          return
+        }
+        if (res.statusCode !== 200) {
+          res.resume()
+          reject(new Error(`HTTP ${res.statusCode}`))
+          return
+        }
+        const chunks = []
+        res.on('data', (c) => chunks.push(c))
+        res.on('end', () => {
+          try {
+            resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+          } catch (err) {
+            reject(err)
+          }
+        })
+      }
+    )
+    req.on('error', reject)
+    req.on('timeout', () => {
+      req.destroy()
+      reject(new Error('timeout'))
+    })
+  })
+}
+
+async function checkLatestRelease({ force = false } = {}) {
+  const currentVersion = app.getVersion()
+  const now = Date.now()
+  if (!force) {
+    if (desktopConfig.autoCheckUpdate === false) {
+      return { ok: false, skipped: 'disabled', currentVersion }
+    }
+    if (now - (desktopConfig.lastVersionCheckAt || 0) < 24 * 60 * 60 * 1000) {
+      return { ok: false, skipped: 'cooldown', currentVersion }
+    }
+  }
+
+  desktopConfig.lastVersionCheckAt = now
+  try {
+    fs.mkdirSync(app.getPath('userData'), { recursive: true })
+    fs.writeFileSync(getConfigFilePath(), JSON.stringify(desktopConfig, null, 2), 'utf8')
+  } catch {
+    // ignore
+  }
+
+  const sources = [
+    {
+      name: 'gitee',
+      url: 'https://gitee.com/api/v5/repos/mzh5544/nvv-link/releases/latest',
+      fallbackPage: 'https://gitee.com/mzh5544/nvv-link/releases'
+    },
+    {
+      name: 'github',
+      url: 'https://api.github.com/repos/SuperMory/nvv-link/releases/latest',
+      fallbackPage: 'https://github.com/SuperMory/nvv-link/releases'
+    }
+  ]
+
+  for (const src of sources) {
+    try {
+      const data = await fetchJsonWithTimeout(src.url, 4500)
+      const tag = String(data?.tag_name || '').trim()
+      if (!tag) continue
+      const latestVersion = tag.replace(/^v/i, '')
+      const hasUpdate = compareSemver(latestVersion, currentVersion) > 0
+      return {
+        ok: true,
+        hasUpdate,
+        currentVersion,
+        latestVersion,
+        releaseName: String(data?.name || tag),
+        notes: String(data?.body || '').slice(0, 1200),
+        url: String(data?.html_url || src.fallbackPage),
+        source: src.name
+      }
+    } catch {
+      // Intranet or unreachable source: silently try next
+    }
+  }
+  return { ok: false, offline: true, currentVersion }
+}
+
+ipcMain.handle('app:check-update', (_event, payload = {}) => {
+  return checkLatestRelease({ force: Boolean(payload?.force) })
+})

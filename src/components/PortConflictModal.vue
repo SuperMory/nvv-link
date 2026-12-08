@@ -60,12 +60,11 @@
 import { AlertTriangle, X } from 'lucide-vue-next'
 import { useImStore } from '../stores/useImStore'
 
-const { state, showToast } = useImStore()
+const { state, showToast, openSettings } = useImStore()
 
 function goCompatSettings() {
   state.portConflictInfo = null
-  state.settingsTab = 'compat'
-  state.showSettingsModal = true
+  openSettings('compat')
 }
 
 async function recoverNow() {

@@ -35,15 +35,24 @@ function isIpInSubnets(ip, subnets = []) {
   return subnets.some((cidr) => isIpInCidr(ip, cidr))
 }
 
+function isVirtualInterfaceName(name = '') {
+  const lower = String(name).toLowerCase()
+  return /(docker|veth|virbr|vmnet|vmware|virtualbox|vbox|wsl|hyper-v|vethernet|tun|tap|br-|hamachi|zerotier|tailscale)/.test(
+    lower
+  )
+}
+
 function getNetworkInterfacesList() {
   const ifaces = os.networkInterfaces()
   const result = []
   for (const [name, addrs] of Object.entries(ifaces)) {
+    const isVirtual = isVirtualInterfaceName(name)
     for (const addr of addrs || []) {
       if (addr.family === 'IPv4' && !addr.internal) {
         const ipInt = ipToInt(addr.address)
         const maskInt = ipToInt(addr.netmask)
         let broadcast = '255.255.255.255'
+        let prefix = 24
         if (ipInt !== null && maskInt !== null) {
           const bcastInt = (ipInt | (~maskInt >>> 0)) >>> 0
           broadcast = [
@@ -52,16 +61,28 @@ function getNetworkInterfacesList() {
             (bcastInt >>> 8) & 255,
             bcastInt & 255
           ].join('.')
+          // Count leading 1 bits in netmask
+          let m = maskInt >>> 0
+          let bits = 0
+          while (m & 0x80000000) {
+            bits++
+            m = (m << 1) >>> 0
+          }
+          if (bits > 0 && bits <= 32) prefix = bits
         }
         result.push({
           name,
           address: addr.address,
           netmask: addr.netmask,
-          broadcast
+          prefix,
+          broadcast,
+          isVirtual
         })
       }
     }
   }
+  // Prefer physical NICs over virtual/docker/VPN adapters
+  result.sort((a, b) => Number(a.isVirtual) - Number(b.isVirtual))
   return result
 }
 
@@ -127,6 +148,11 @@ class LanP2pEngine {
     }
     this.onPeersChange = () => {}
     this.onIncomingEvent = () => {}
+    this._lastHintProbeAt = new Map()
+    this.unreachableHints = new Map()
+    this._lastSubnetSweepAt = new Map()
+    this._httpSweepGen = 0
+    this._sweepTick = 0
   }
 
   getActiveLocalIp() {
@@ -134,8 +160,9 @@ class LanP2pEngine {
       return this.config.bindInterface
     }
     const nics = getNetworkInterfacesList()
-    const matched = nics.find((n) => isIpInSubnets(n.address, this.config.whitelistSubnets))
-    return matched?.address || nics[0]?.address || '127.0.0.1'
+    const physicalMatched = nics.find((n) => !n.isVirtual && isIpInSubnets(n.address, this.config.whitelistSubnets))
+    const anyMatched = nics.find((n) => isIpInSubnets(n.address, this.config.whitelistSubnets))
+    return physicalMatched?.address || anyMatched?.address || nics[0]?.address || '127.0.0.1'
   }
 
   async start({ config, selfUser, onPeersChange, onIncomingEvent }) {
@@ -173,7 +200,7 @@ class LanP2pEngine {
     }
     this._prunePeers()
     this._broadcastPresence()
-    this.sweepLocalSubnets()
+    this.sweepLocalSubnets({ forceHttp: true })
     return Promise.resolve(this.getStatus())
   }
 
@@ -186,11 +213,45 @@ class LanP2pEngine {
         const server = http.createServer((req, res) => {
           res.setHeader('Access-Control-Allow-Origin', '*')
           if (req.method === 'GET' && req.url === '/p2p/ping') {
+            const remoteIp = (req.socket.remoteAddress || '').replace(/^::ffff:/, '')
+            if (remoteIp && isIpInSubnets(remoteIp, this.config.whitelistSubnets)) {
+              const rawCaller = req.headers['x-nvv-self']
+              if (rawCaller && typeof rawCaller === 'string' && rawCaller.length < 16384) {
+                try {
+                  const caller = JSON.parse(Buffer.from(rawCaller, 'base64').toString('utf8'))
+                  if (caller && caller.id && caller.id !== this.selfUser.id) {
+                    const peer = {
+                      ...caller,
+                      ip: remoteIp,
+                      port: Number(caller.port) || 3001,
+                      online: true,
+                      lastSeen: Date.now()
+                    }
+                    const prev = this.peers.get(peer.id)
+                    this.peers.set(peer.id, peer)
+                    this.unreachableHints.delete(remoteIp)
+                    if (!prev || prev.name !== peer.name || prev.status !== peer.status || prev.ip !== peer.ip || prev.appVersion !== peer.appVersion || prev.bio !== peer.bio || prev.avatar !== peer.avatar) {
+                      this.onPeersChange(this.getPeersList())
+                    }
+                    if (!prev) {
+                      this.sweepSubnetForIp(remoteIp)
+                    }
+                  }
+                } catch {
+                  // ignore malformed caller header
+                }
+              }
+            }
+            const peerHints = Array.from(this.peers.values())
+              .filter((p) => p.online && p.ip && p.ip !== remoteIp)
+              .slice(0, 100)
+              .map((p) => ({ ip: p.ip, port: p.port || 3001 }))
             res.writeHead(200, { 'Content-Type': 'application/json' })
             res.end(
               JSON.stringify({
                 ok: true,
-                user: { ...this.selfUser, ip: this.getActiveLocalIp(), port: this.config.port }
+                user: { ...this.selfUser, ip: this.getActiveLocalIp(), port: this.config.port },
+                peerHints
               })
             )
             return
@@ -419,8 +480,12 @@ class LanP2pEngine {
           }
           const prev = this.peers.get(peer.id)
           this.peers.set(peer.id, peer)
+          this.unreachableHints.delete(peerIp)
           if (!prev || prev.name !== peer.name || prev.status !== peer.status || prev.ip !== peer.ip || prev.appVersion !== peer.appVersion || prev.bio !== peer.bio || prev.avatar !== peer.avatar) {
             this.onPeersChange(this.getPeersList())
+          }
+          if (!prev) {
+            this.sweepSubnetForIp(peerIp)
           }
           // Unicast reply for cross-subnet discovery where broadcast cannot reach sender
           const now = Date.now()
@@ -447,25 +512,192 @@ class LanP2pEngine {
           }
           this._broadcastPresence()
           this.sweepLocalSubnets()
-          this.broadcastTimer = setInterval(() => this._broadcastPresence(), 2500)
+          this._lastNicSignature = getNetworkInterfacesList().map((n) => n.address).sort().join(',')
+          this.broadcastTimer = setInterval(() => this._broadcastPresence(), 4000)
           this.pruneTimer = setInterval(() => this._prunePeers(), 5000)
+          this.sweepTimer = setInterval(() => {
+            this._sweepTick += 1
+            this.sweepLocalSubnets({ udpOnly: this._sweepTick % 6 !== 0 })
+          }, 30000)
+          this.nicWatchTimer = setInterval(() => {
+            const sig = getNetworkInterfacesList().map((n) => n.address).sort().join(',')
+            if (sig && sig !== this._lastNicSignature) {
+              this._lastNicSignature = sig
+              this._broadcastPresence()
+              this.sweepLocalSubnets()
+            }
+          }, 10000)
           resolve()
         }
       })
     })
   }
 
+  _buildSafeUserSnapshot(maxAvatarLen = 12000) {
+    const u = {
+      ...this.selfUser,
+      ip: this.getActiveLocalIp(),
+      port: Number(this.config.port || 3001)
+    }
+    if (typeof u.avatar === 'string' && u.avatar.length > maxAvatarLen) {
+      delete u.avatar
+    }
+    return u
+  }
+
   _buildPresenceBuffer() {
-    return Buffer.from(
-      JSON.stringify({
-        type: 'nvv:presence',
-        user: {
-          ...this.selfUser,
-          ip: this.getActiveLocalIp(),
-          port: Number(this.config.port || 3001)
+    const now = Date.now()
+    const u = this._buildSafeUserSnapshot(12000)
+    const sig = `${u.id}|${u.name}|${u.status}|${u.ip}|${u.port}|${u.bio || ''}|${u.avatar || ''}`
+    if (this._cachedPresenceBuf && this._cachedPresenceSig === sig && now - this._cachedPresenceAt < 10000) {
+      return this._cachedPresenceBuf
+    }
+    this._cachedPresenceSig = sig
+    this._cachedPresenceAt = now
+    this._cachedPresenceBuf = Buffer.from(JSON.stringify({ type: 'nvv:presence', user: u }))
+    return this._cachedPresenceBuf
+  }
+
+  _getSelfHeaderBase64() {
+    const now = Date.now()
+    const u = this._buildSafeUserSnapshot(4096)
+    const sig = `${u.id}|${u.name}|${u.status}|${u.ip}|${u.port}|${u.bio || ''}|${u.avatar || ''}`
+    if (this._cachedSelfHeader && this._cachedSelfHeaderSig === sig && now - this._cachedSelfHeaderAt < 10000) {
+      return this._cachedSelfHeader
+    }
+    this._cachedSelfHeaderSig = sig
+    this._cachedSelfHeaderAt = now
+    this._cachedSelfHeader = Buffer.from(JSON.stringify(u), 'utf8').toString('base64')
+    return this._cachedSelfHeader
+  }
+
+  async probePeerIp(ip, { force = false } = {}) {
+    const targetPort = Number(this.config.port || 3001)
+    if (!ip || ipToInt(ip) === null || ip === '127.0.0.1') {
+      return { ok: false, ip, port: targetPort, reason: 'invalid-ip' }
+    }
+    const nics = getNetworkInterfacesList()
+    if (nics.some((n) => n.address === ip)) {
+      return { ok: false, ip, port: targetPort, reason: 'self-ip' }
+    }
+    if (!isIpInSubnets(ip, this.config.whitelistSubnets)) {
+      return { ok: false, ip, port: targetPort, reason: 'not-in-whitelist' }
+    }
+    const now = Date.now()
+    const lastAt = this._lastHintProbeAt.get(ip) || 0
+    if (!force && now - lastAt < 4000) {
+      return { ok: false, ip, port: targetPort, reason: 'throttled' }
+    }
+    this._lastHintProbeAt.set(ip, now)
+    this._sendPresenceToIp(ip)
+    const ok = await this._probePing(ip, targetPort, 1000)
+    if (ok) {
+      this.unreachableHints.delete(ip)
+    } else {
+      if (this.unreachableHints.size >= 20) {
+        const oldestKey = this.unreachableHints.keys().next().value
+        if (oldestKey) this.unreachableHints.delete(oldestKey)
+      }
+      this.unreachableHints.set(ip, { ip, port: targetPort, time: Date.now() })
+    }
+    return { ok, ip, port: targetPort }
+  }
+
+  getUnreachableHints() {
+    const cutoff = Date.now() - 10 * 60 * 1000
+    const list = []
+    for (const [ip, item] of this.unreachableHints.entries()) {
+      if (item.time < cutoff) {
+        this.unreachableHints.delete(ip)
+      } else {
+        list.push(item)
+      }
+    }
+    return list
+  }
+
+  sweepSubnetForIp(ip, { force = false } = {}) {
+    if (!ip || ipToInt(ip) === null || ip === '127.0.0.1') return
+    if (!isIpInSubnets(ip, this.config.whitelistSubnets)) return
+    const parts = String(ip).split('.')
+    if (parts.length !== 4) return
+    const prefix = `${parts[0]}.${parts[1]}.${parts[2]}`
+    const nics = getNetworkInterfacesList()
+    const localPrefixes = new Set(nics.map((n) => n.address.split('.').slice(0, 3).join('.')))
+    if (localPrefixes.has(prefix)) return
+
+    const now = Date.now()
+    const lastAt = this._lastSubnetSweepAt.get(prefix) || 0
+    if (!force && now - lastAt < 60000) return
+    this._lastSubnetSweepAt.set(prefix, now)
+
+    const localIps = new Set(nics.map((n) => n.address))
+    const payload = this._buildPresenceBuffer()
+    const targets = []
+    for (let i = 1; i <= 254; i++) {
+      const candidate = `${prefix}.${i}`
+      if (localIps.has(candidate)) continue
+      targets.push(candidate)
+      if (this.udpSocket) {
+        try {
+          this.udpSocket.send(payload, 0, payload.length, DISCOVERY_PORT, candidate)
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    const probePort = Number(this.config.port || 3001)
+    const queue = targets.slice()
+    const concurrency = 24
+    Promise.all(
+      Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
+        while (queue.length > 0) {
+          const targetIp = queue.shift()
+          if (targetIp) await this._probePing(targetIp, probePort, 400)
         }
       })
-    )
+    ).catch(() => {})
+  }
+
+  _ingestPeerHints(peerHints = []) {
+    if (!Array.isArray(peerHints) || peerHints.length === 0) return
+    const nics = getNetworkInterfacesList()
+    const localIps = new Set(nics.map((n) => n.address))
+    const onlineIps = new Set(Array.from(this.peers.values()).filter((p) => p.online && p.ip).map((p) => p.ip))
+    const queue = []
+    for (const h of peerHints) {
+      const hip = typeof h === 'string' ? h : h?.ip
+      if (!hip || ipToInt(hip) === null || hip === '127.0.0.1') continue
+      if (localIps.has(hip) || onlineIps.has(hip)) continue
+      if (!isIpInSubnets(hip, this.config.whitelistSubnets)) continue
+      queue.push({ ip: hip, port: Number(h?.port) || Number(this.config.port || 3001) })
+    }
+    if (queue.length === 0) return
+    const concurrency = 8
+    Promise.all(
+      Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
+        while (queue.length > 0) {
+          const item = queue.shift()
+          if (!item) continue
+          const now = Date.now()
+          const lastAt = this._lastHintProbeAt.get(item.ip) || 0
+          if (now - lastAt < 15000) continue
+          this._lastHintProbeAt.set(item.ip, now)
+          this._sendPresenceToIp(item.ip)
+          await this._probePing(item.ip, item.port, 800)
+        }
+      })
+    ).catch(() => {})
+  }
+
+  seedKnownPeerIps(ips = []) {
+    if (!Array.isArray(ips) || ips.length === 0) return
+    const unique = Array.from(new Set(ips.filter((ip) => ip && ipToInt(ip) !== null && ip !== '127.0.0.1'))).slice(0, 50)
+    this._ingestPeerHints(unique)
+    for (const ip of unique) {
+      this.sweepSubnetForIp(ip)
+    }
   }
 
   _sendPresenceToIp(ip) {
@@ -512,11 +744,16 @@ class LanP2pEngine {
 
   _probePing(ip, port = 3001, timeoutMs = 600) {
     return new Promise((resolve) => {
+      const selfHeader = this._getSelfHeaderBase64()
       const req = http.get(
         {
           hostname: ip,
           port: Number(port) || 3001,
           path: '/p2p/ping',
+          agent: false,
+          headers: {
+            'x-nvv-self': selfHeader
+          },
           timeout: timeoutMs
         },
         (res) => {
@@ -541,8 +778,15 @@ class LanP2pEngine {
                 }
                 const prev = this.peers.get(peer.id)
                 this.peers.set(peer.id, peer)
-                if (!prev || prev.name !== peer.name || prev.status !== peer.status || prev.ip !== peer.ip || prev.appVersion !== peer.appVersion || prev.bio !== peer.bio) {
+                this.unreachableHints.delete(ip)
+                if (!prev || prev.name !== peer.name || prev.status !== peer.status || prev.ip !== peer.ip || prev.appVersion !== peer.appVersion || prev.bio !== peer.bio || prev.avatar !== peer.avatar) {
                   this.onPeersChange(this.getPeersList())
+                }
+                if (!prev) {
+                  this.sweepSubnetForIp(ip)
+                }
+                if (Array.isArray(parsed?.peerHints)) {
+                  this._ingestPeerHints(parsed.peerHints)
                 }
                 resolve(true)
                 return
@@ -591,43 +835,67 @@ class LanP2pEngine {
     }
   }
 
-  // Unicast /24 sweep + HTTP /p2p/ping fallback for corporate switches/VLANs & Windows multi-NIC cross-subnet discovery
-  sweepLocalSubnets() {
+  // Unicast subnet sweep + HTTP /p2p/ping fallback for corporate switches/VLANs & Windows/UOS multi-NIC cross-subnet discovery
+  sweepLocalSubnets({ udpOnly = false, forceHttp = false } = {}) {
     if (!this.udpSocket) return
     const payload = this._buildPresenceBuffer()
     const nics = getNetworkInterfacesList()
     const localIps = new Set(nics.map((n) => n.address))
     const sweepIps = new Set()
 
-    const addPrefix24 = (prefix) => {
-      for (let i = 1; i <= 254; i++) {
-        const ip = `${prefix}.${i}`
-        if (!localIps.has(ip)) sweepIps.add(ip)
+    const addCidrRange = (baseIp, prefix) => {
+      const netInt = ipToInt(baseIp)
+      if (netInt === null || Number.isNaN(prefix)) return
+      const effectivePrefix = prefix >= 21 && prefix <= 32 ? prefix : 24
+      const mask = (~0 << (32 - effectivePrefix)) >>> 0
+      const start = (netInt & mask) >>> 0
+      const end = (netInt | (~mask >>> 0)) >>> 0
+      const total = end - start + 1
+      if (total <= 2048) {
+        for (let cur = start; cur <= end; cur++) {
+          const lastOctet = cur & 255
+          if (effectivePrefix < 32 && (lastOctet === 0 || lastOctet === 255)) continue
+          const ip = [(cur >>> 24) & 255, (cur >>> 16) & 255, (cur >>> 8) & 255, cur & 255].join('.')
+          if (!localIps.has(ip)) sweepIps.add(ip)
+        }
       }
     }
 
     for (const nic of nics) {
-      if (!isIpInSubnets(nic.address, this.config.whitelistSubnets)) continue
-      const parts = nic.address.split('.')
-      if (parts.length === 4) addPrefix24(`${parts[0]}.${parts[1]}.${parts[2]}`)
+      if (nic.isVirtual || !isIpInSubnets(nic.address, this.config.whitelistSubnets)) continue
+      addCidrRange(nic.address, nic.prefix || 24)
     }
-    for (const cidr of this.config.whitelistSubnets || []) {
-      const [netStr, prefixStr] = String(cidr).trim().split('/')
-      const netInt = ipToInt(netStr)
-      if (netInt === null) continue
+
+    const defaultBroadCidrs = new Set(['192.168.0.0/16', '10.0.0.0/8', '172.16.0.0/12'])
+    const localThirdOctets = Array.from(
+      new Set(
+        nics
+          .filter((n) => !n.isVirtual)
+          .map((n) => Number(String(n.address).split('.')[2]))
+          .filter((v) => Number.isInteger(v) && v >= 0 && v <= 255)
+      )
+    )
+
+    for (const rawCidr of this.config.whitelistSubnets || []) {
+      const cidr = String(rawCidr).trim()
+      const [netStr, prefixStr] = cidr.split('/')
       const prefix = prefixStr !== undefined ? Number(prefixStr) : 24
-      if (Number.isNaN(prefix)) continue
       if (prefix >= 21 && prefix <= 32) {
-        const mask = (~0 << (32 - prefix)) >>> 0
-        const start = (netInt & mask) >>> 0
-        const end = (netInt | (~mask >>> 0)) >>> 0
-        const total = end - start + 1
-        if (total <= 2048) {
-          for (let cur = start; cur <= end; cur++) {
-            const lastOctet = cur & 255
-            if (prefix < 32 && (lastOctet === 0 || lastOctet === 255)) continue
-            const ip = [(cur >>> 24) & 255, (cur >>> 16) & 255, (cur >>> 8) & 255, cur & 255].join('.')
-            if (!localIps.has(ip)) sweepIps.add(ip)
+        addCidrRange(netStr, prefix)
+      } else if (!defaultBroadCidrs.has(cidr) && prefix >= 16 && prefix <= 20) {
+        // Custom /16~/20 whitelist subnet: sweep likely /24s (0, 1, 2, and local 3rd octets)
+        const netInt = ipToInt(netStr)
+        if (netInt !== null) {
+          const mask = (~0 << (32 - prefix)) >>> 0
+          const baseInt = (netInt & mask) >>> 0
+          const endInt = (netInt | (~mask >>> 0)) >>> 0
+          const candidateOctets = new Set([0, 1, 2, ...localThirdOctets])
+          for (const oct of candidateOctets) {
+            const subInt = ((baseInt & 0xffff0000) | ((oct & 255) << 8)) >>> 0
+            if (subInt >= baseInt && subInt <= endInt) {
+              const subIp = [(subInt >>> 24) & 255, (subInt >>> 16) & 255, (subInt >>> 8) & 255, 0].join('.')
+              addCidrRange(subIp, 24)
+            }
           }
         }
       }
@@ -644,18 +912,21 @@ class LanP2pEngine {
 
     // Background HTTP /p2p/ping probe in case UDP discovery is blocked across subnets/firewalls
     const probePort = Number(this.config.port || 3001)
-    if (targets.length > 0 && !this._isHttpSweeping) {
+    if (!udpOnly && targets.length > 0 && (forceHttp || !this._isHttpSweeping)) {
+      const gen = ++this._httpSweepGen
       this._isHttpSweeping = true
       const queue = targets.slice()
       const concurrency = 32
       const workers = Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
-        while (queue.length > 0) {
+        while (queue.length > 0 && this._httpSweepGen === gen) {
           const ip = queue.shift()
           if (ip) await this._probePing(ip, probePort, 450)
         }
       })
       Promise.allSettled(workers).finally(() => {
-        this._isHttpSweeping = false
+        if (this._httpSweepGen === gen) {
+          this._isHttpSweeping = false
+        }
       })
     }
   }
@@ -664,10 +935,16 @@ class LanP2pEngine {
     const now = Date.now()
     let changed = false
     for (const [id, peer] of this.peers.entries()) {
-      if (!isIpInSubnets(peer.ip, this.config.whitelistSubnets) || now - peer.lastSeen > 12000) {
+      if (!isIpInSubnets(peer.ip, this.config.whitelistSubnets) || now - peer.lastSeen > 16000) {
         this.peers.delete(id)
         changed = true
       }
+    }
+    for (const [ip, ts] of this._lastHintProbeAt.entries()) {
+      if (now - ts > 10 * 60 * 1000) this._lastHintProbeAt.delete(ip)
+    }
+    for (const [prefix, ts] of this._lastSubnetSweepAt.entries()) {
+      if (now - ts > 30 * 60 * 1000) this._lastSubnetSweepAt.delete(prefix)
     }
     if (changed) {
       this.onPeersChange(this.getPeersList())
@@ -926,6 +1203,14 @@ class LanP2pEngine {
     if (this.pruneTimer) {
       clearInterval(this.pruneTimer)
       this.pruneTimer = null
+    }
+    if (this.sweepTimer) {
+      clearInterval(this.sweepTimer)
+      this.sweepTimer = null
+    }
+    if (this.nicWatchTimer) {
+      clearInterval(this.nicWatchTimer)
+      this.nicWatchTimer = null
     }
     if (this.udpSocket) {
       try {

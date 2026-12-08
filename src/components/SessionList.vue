@@ -149,7 +149,49 @@
     <!-- Messages Session List -->
     <div v-else-if="state.activeNav === 'messages'" class="flex-1 overflow-y-auto">
       <div
-        v-if="sortedSessions.length === 0"
+        v-if="!state.initialized"
+        class="flex flex-col items-center justify-center gap-3 px-4 py-12 text-center text-[12px] text-[#8F959E]"
+      >
+        <span
+          v-if="!state.initTimedOut"
+          class="h-5 w-5 animate-spin rounded-full border-2 border-[#2F7CF6] border-t-transparent"
+        />
+        <div class="w-full max-w-[190px] space-y-1.5">
+          <div class="flex items-center justify-between text-[11.5px] text-[#5C6B7F]">
+            <span class="truncate">{{ state.initStage || '正在初始化...' }}</span>
+            <span class="font-mono shrink-0 ml-1">{{ state.initProgress || 0 }}%</span>
+          </div>
+          <div class="h-1.5 w-full overflow-hidden rounded-full bg-[#E5E6EB]">
+            <div
+              class="h-full rounded-full transition-all duration-300"
+              :class="state.initTimedOut ? 'bg-amber-500' : 'bg-[#2F7CF6]'"
+              :style="{ width: `${Math.max(5, Math.min(100, state.initProgress || 0))}%` }"
+            />
+          </div>
+        </div>
+        <div v-if="state.initTimedOut || state.initError" class="space-y-2 pt-1">
+          <div class="text-[11.5px] text-amber-700">{{ state.initError || '恢复超时' }}</div>
+          <div class="flex items-center justify-center gap-2">
+            <button
+              type="button"
+              class="rounded bg-[#2F7CF6] px-2.5 py-1 text-[11.5px] text-white hover:bg-[#246BE0]"
+              @click="retryInitStore"
+            >
+              重试恢复
+            </button>
+            <button
+              type="button"
+              class="rounded border border-[#E5E6EB] bg-white px-2.5 py-1 text-[11.5px] text-[#5C6B7F] hover:bg-[#F5F6F7]"
+              @click="skipInitAndEnter"
+            >
+              跳过直接进入
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div
+        v-else-if="sortedSessions.length === 0"
         class="px-4 py-10 text-center text-[12px] text-[#8F959E]"
       >
         {{ state.searchQuery ? '未找到匹配的会话或消息' : '暂无会话，点击右上角 + 发起聊天' }}
@@ -233,12 +275,24 @@
             >
               <span
                 v-if="session.hasMention && session.unreadCount > 0 && state.activeSessionId !== session.id"
-                class="text-[#FA5151] font-medium mr-0.5"
+                class="text-[#FA5151] font-semibold mr-0.5"
               >
                 {{ session.mentionLabel || '[@所有人]' }}
               </span>
-              {{ getLastPreview(session) || '暂无消息' }}
+              <template v-if="state.activeSessionId !== session.id && state.draftsBySession[session.id]?.text?.trim()">
+                <span class="text-[#FA5151] font-medium mr-0.5">[草稿]</span>{{ state.draftsBySession[session.id].text }}
+              </template>
+              <template v-else>
+                {{ getLastPreview(session) || '暂无消息' }}
+              </template>
             </p>
+            <span
+              v-if="session.hasMention && session.unreadCount > 0 && state.activeSessionId !== session.id"
+              class="inline-flex h-4 items-center rounded bg-[#FA5151] px-1 text-[10px] font-bold text-white shrink-0"
+              title="群里有人 @你 / @所有人"
+            >
+              @
+            </span>
             <BellOff
               v-if="session.muted"
               class="h-3 w-3 shrink-0"
@@ -471,7 +525,9 @@ const {
   hideSession,
   clearSessionMessages,
   deleteSession,
-  sendNudge
+  sendNudge,
+  retryInitStore,
+  skipInitAndEnter
 } = useImStore()
 
 const sessionMenu = ref({

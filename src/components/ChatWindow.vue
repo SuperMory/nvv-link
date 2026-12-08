@@ -63,7 +63,17 @@
             <span class="inline-flex items-center gap-1 rounded bg-[#EAEBEE] px-1.5 py-0.5 text-[11px] text-[#646A73] shrink-0">
               <Building2 class="h-3 w-3 text-[#8F959E]" />
               {{ peerContact?.dept || '内网同事' }}
-              <template v-if="peerContact?.ip"> · {{ peerContact.ip }}</template>
+              <template v-if="peerContact?.ip">
+                <span> · {{ peerContact.ip }}</span>
+                <button
+                  type="button"
+                  class="ml-0.5 inline-flex items-center rounded p-0.5 text-[#8F959E] hover:bg-[#DFE1E5] hover:text-[#1F2329] transition"
+                  title="复制对方 IP"
+                  @click.stop="copyIpAddress(peerContact.ip)"
+                >
+                  <Copy class="h-3 w-3" />
+                </button>
+              </template>
             </span>
             <span
               v-if="peerVersionTip"
@@ -71,6 +81,12 @@
               :title="peerVersionTip.detail"
             >
               {{ peerVersionTip.label }}
+            </span>
+            <span
+              v-if="activeTypingText"
+              class="text-[12px] text-[#2F7CF6] animate-pulse shrink-0"
+            >
+              {{ activeTypingText }}
             </span>
 
             <!-- Non-blocking DM User Profile Card -->
@@ -147,22 +163,49 @@
         <div class="relative flex flex-1 min-w-0 flex-col">
           <!-- Middle Area: Message Stream -->
           <div class="relative flex flex-1 min-h-0">
-        <!-- Floating @Mention Banner in Group Chat -->
+        <!-- Group Pinned Message Bar -->
         <div
-          v-if="activeSession.type === 'group' && activeSession.mentionMessageId"
-          class="absolute left-6 right-6 top-2 z-20 flex items-center justify-between rounded-md border border-[#2F7CF6]/30 bg-[#EEF5FF] px-3 py-1.5 text-[12px] text-[#2F7CF6] shadow-sm"
+          v-if="activeSession.type === 'group' && activeSession.pinnedMessage"
+          class="absolute left-6 top-2.5 z-10 flex max-w-[65%] items-center gap-2 rounded-md border border-[#E5E6EB] bg-white/95 px-2.5 py-1 text-[11.5px] text-[#4E5969] shadow-sm backdrop-blur-sm"
         >
+          <Pin class="h-3 w-3 shrink-0 text-[#2F7CF6]" />
           <button
             type="button"
-            class="flex items-center gap-1.5 font-medium hover:underline text-left flex-1"
-            @click="jumpToMentionMessage"
+            class="truncate text-left hover:text-[#2F7CF6] transition"
+            title="点击跳转到置顶消息"
+            @click="jumpToMessage(activeSession.pinnedMessage.id)"
           >
-            <AtSign class="h-3.5 w-3.5 shrink-0" />
-            <span>{{ activeSession.mentionLabel === '[@所有人]' ? '有人 @所有人' : '群里有人 @你' }} · 点击直达 @ 位置</span>
+            <span class="font-medium text-[#1F2329]">{{ activeSession.pinnedMessage.senderName }}：</span>
+            <span v-if="activeSession.pinnedMessage.msgType === 'image'">[图片]</span>
+            <span v-else-if="activeSession.pinnedMessage.msgType === 'file'">[文件] {{ activeSession.pinnedMessage.fileName }}</span>
+            <span v-else>{{ activeSession.pinnedMessage.content }}</span>
           </button>
           <button
             type="button"
-            class="ml-2 text-[#5C6B7F] hover:text-[#1F2329]"
+            class="shrink-0 text-[#8F959E] hover:text-[#1F2329]"
+            title="取消置顶"
+            @click="togglePinGroupMessage(activeSession.id, null)"
+          >
+            ×
+          </button>
+        </div>
+
+        <!-- Compact Floating @Mention Pill in Group Chat (WeChat-style, does not occupy a full row) -->
+        <div
+          v-if="activeSession.type === 'group' && activeSession.mentionMessageId"
+          class="absolute right-4 top-2.5 z-20 inline-flex items-center gap-1.5 rounded-full border border-[#FA5151]/30 bg-white/95 px-3 py-1 text-[11.5px] text-[#FA5151] shadow-md backdrop-blur-sm"
+        >
+          <button
+            type="button"
+            class="flex items-center gap-1 font-medium hover:underline"
+            @click="jumpToMentionMessage"
+          >
+            <AtSign class="h-3 w-3 shrink-0" />
+            <span>{{ activeSession.mentionLabel === '[@所有人]' ? '@所有人' : '有人@你' }}</span>
+          </button>
+          <button
+            type="button"
+            class="ml-0.5 text-[#8F959E] hover:text-[#1F2329]"
             title="忽略"
             @click="clearSessionMention(activeSession.id)"
           >
@@ -176,7 +219,16 @@
           class="flex-1 overflow-y-auto px-6 py-4 space-y-3 min-w-0"
           @click="closeOverlays"
         >
-        <template v-for="(msg, idx) in activeMessages" :key="msg.id">
+        <div v-if="hasOlderMessages" class="flex justify-center pb-1">
+          <button
+            type="button"
+            class="rounded-full border border-[#E5E6EB] bg-white px-3 py-1 text-[11.5px] text-[#2F7CF6] hover:bg-[#EEF5FF] transition shadow-sm"
+            @click="loadOlderMessages"
+          >
+            {{ olderMessagesRemainingCount > 0 ? `加载更早消息（还有 ${olderMessagesRemainingCount} 条）` : '加载更早消息' }}
+          </button>
+        </div>
+        <template v-for="(msg, idx) in visibleMessages" :key="msg.id">
           <!-- Timestamp Divider (>5 min gap) -->
           <div
             v-if="shouldShowTime(idx)"
@@ -218,13 +270,29 @@
             v-else-if="msg.senderId !== state.currentUser.id"
             :id="'msg-' + msg.id"
             class="flex w-full items-start justify-start gap-2.5 rounded-lg p-1 -m-1 transition"
-            :class="highlightedMsgId === msg.id ? 'ring-2 ring-[#2F7CF6] bg-[#EEF5FF]/70' : ''"
+            :class="[
+              highlightedMsgId === msg.id ? 'ring-2 ring-[#2F7CF6] bg-[#EEF5FF]/70' : '',
+              multiSelectMode ? 'cursor-pointer hover:bg-[#EAEBEE]/60' : ''
+            ]"
+            @click="multiSelectMode && toggleMsgSelection(msg.id)"
           >
+            <div v-if="multiSelectMode" class="flex items-center self-center pr-1 shrink-0">
+              <span
+                class="flex h-4 w-4 items-center justify-center rounded-full border transition"
+                :class="
+                  selectedMsgIds.includes(msg.id)
+                    ? 'border-[#2F7CF6] bg-[#2F7CF6] text-white'
+                    : 'border-[#C9CDD4] bg-white'
+                "
+              >
+                <Check v-if="selectedMsgIds.includes(msg.id)" class="h-3 w-3" :stroke-width="2.5" />
+              </span>
+            </div>
             <div
               title="双击头像拍一拍 · 右键查看更多"
               :class="nudgedUserId === msg.senderId ? 'nudge-shake' : ''"
-              @dblclick="nudgeByMsg(msg)"
-              @contextmenu.prevent.stop="openAvatarMenu($event, msg)"
+              @dblclick="!multiSelectMode && nudgeByMsg(msg)"
+              @contextmenu.prevent.stop="!multiSelectMode && openAvatarMenu($event, msg)"
             >
               <Avatar
                 :name="getSenderDisplayName(msg)"
@@ -243,8 +311,13 @@
               </span>
 
               <div
-                class="min-w-0 max-w-full rounded-[6px] bg-[#EBECEE] px-3 py-2 text-[13.5px] leading-[1.55] text-[#1F2329] shadow-[0_1px_1px_rgba(0,0,0,0.03)] selectable-text"
-                @contextmenu.prevent.stop="openContextMenu($event, msg)"
+                class="min-w-0 max-w-full rounded-[6px] bg-[#EBECEE] px-3 py-2 text-[13.5px] leading-[1.55] text-[#1F2329] shadow-[0_1px_1px_rgba(0,0,0,0.03)] selectable-text transition"
+                :class="[
+                  selectedMsg?.id === msg.id && !multiSelectMode ? 'ring-2 ring-[#2F7CF6]/50' : '',
+                  multiSelectMode ? 'pointer-events-none' : ''
+                ]"
+                @click.stop="multiSelectMode ? toggleMsgSelection(msg.id) : (selectedMsg = msg)"
+                @contextmenu.prevent.stop="!multiSelectMode && openContextMenu($event, msg)"
               >
                 <MessageBody
                   :msg="msg"
@@ -260,8 +333,24 @@
             v-else
             :id="'msg-' + msg.id"
             class="flex w-full items-start justify-end gap-2.5 rounded-lg p-1 -m-1 transition"
-            :class="highlightedMsgId === msg.id ? 'ring-2 ring-[#2F7CF6] bg-[#EEF5FF]/70' : ''"
+            :class="[
+              highlightedMsgId === msg.id ? 'ring-2 ring-[#2F7CF6] bg-[#EEF5FF]/70' : '',
+              multiSelectMode ? 'cursor-pointer hover:bg-[#EAEBEE]/60' : ''
+            ]"
+            @click="multiSelectMode && toggleMsgSelection(msg.id)"
           >
+            <div v-if="multiSelectMode" class="flex items-center self-center mr-auto pr-1 shrink-0">
+              <span
+                class="flex h-4 w-4 items-center justify-center rounded-full border transition"
+                :class="
+                  selectedMsgIds.includes(msg.id)
+                    ? 'border-[#2F7CF6] bg-[#2F7CF6] text-white'
+                    : 'border-[#C9CDD4] bg-white'
+                "
+              >
+                <Check v-if="selectedMsgIds.includes(msg.id)" class="h-3 w-3" :stroke-width="2.5" />
+              </span>
+            </div>
             <div class="flex min-w-0 max-w-[65%] items-end gap-1.5">
               <!-- Sent/Read/Unread/Failed Status (DingTalk Style) -->
               <span
@@ -274,12 +363,18 @@
               <button
                 v-else-if="activeSession.type === 'group'"
                 type="button"
-                class="mb-1 shrink-0 text-[11px] leading-none transition cursor-pointer"
-                :class="getGroupUnreadCount(msg) === 0 ? 'text-[#8F959E]' : 'text-[#2F7CF6] hover:underline font-medium'"
-                title="点击查看已读/未读成员列表"
-                @click.stop="openReadStatusPanel(msg)"
+                class="mb-1 shrink-0 text-[11px] leading-none transition cursor-pointer flex items-center"
+                :class="isGroupAllRead(msg) ? 'text-[#8F959E]' : 'text-[#2F7CF6] hover:underline font-medium'"
+                :title="getGroupReadCount(msg) === 0 ? '暂无成员已读，点击查看详情' : '点击查看已读/未读成员列表'"
+                @click.stop="!multiSelectMode && openReadStatusPanel(msg)"
               >
-                {{ getGroupUnreadCount(msg) === 0 ? '全部已读' : `${getGroupUnreadCount(msg)}人未读` }}
+                <span
+                  v-if="getGroupReadCount(msg) === 0"
+                  class="inline-block h-2.5 w-2.5 rounded-full border-[1.5px] border-[#2F7CF6]"
+                />
+                <template v-else>
+                  {{ isGroupAllRead(msg) ? '全部已读' : `${getGroupReadCount(msg)}人已读` }}
+                </template>
               </button>
               <span
                 v-else
@@ -290,8 +385,13 @@
               </span>
 
               <div
-                class="min-w-0 max-w-full rounded-[6px] bg-[#C5E1FF] px-3 py-2 text-[13.5px] leading-[1.55] text-[#1F2329] shadow-[0_1px_1px_rgba(0,0,0,0.03)] selectable-text"
-                @contextmenu.prevent.stop="openContextMenu($event, msg)"
+                class="min-w-0 max-w-full rounded-[6px] bg-[#C5E1FF] px-3 py-2 text-[13.5px] leading-[1.55] text-[#1F2329] shadow-[0_1px_1px_rgba(0,0,0,0.03)] selectable-text transition"
+                :class="[
+                  selectedMsg?.id === msg.id && !multiSelectMode ? 'ring-2 ring-[#2F7CF6]/70' : '',
+                  multiSelectMode ? 'pointer-events-none' : ''
+                ]"
+                @click.stop="multiSelectMode ? toggleMsgSelection(msg.id) : (selectedMsg = msg)"
+                @contextmenu.prevent.stop="!multiSelectMode && openContextMenu($event, msg)"
               >
                 <MessageBody
                   :msg="msg"
@@ -312,8 +412,71 @@
         </div>
           </div>
 
+          <!-- 3. Bottom Multi-Select Action Bar (WeChat Style) -->
+          <footer
+            v-if="multiSelectMode"
+            class="flex h-[84px] shrink-0 items-center justify-between border-t border-[#E5E6EB] bg-[#F7F8FA] px-6 select-none"
+          >
+            <div class="flex items-center gap-3 text-[12.5px] text-[#5C6B7F]">
+              <span>已选择 <strong class="text-[#1F2329]">{{ selectedMsgIds.length }}</strong> 条消息</span>
+              <button
+                type="button"
+                class="text-[#2F7CF6] hover:underline"
+                @click="selectAllVisibleMessages"
+              >
+                全选当前
+              </button>
+              <button
+                v-if="selectedMsgIds.length > 0"
+                type="button"
+                class="text-[#8F959E] hover:text-[#1F2329]"
+                @click="selectedMsgIds = []"
+              >
+                清空
+              </button>
+            </div>
+
+            <div class="flex items-center gap-3">
+              <button
+                type="button"
+                :disabled="selectedMsgIds.length === 0"
+                class="flex flex-col items-center gap-1 rounded-md border border-[#E5E6EB] bg-white px-4 py-1.5 text-[12px] text-[#1F2329] hover:border-[#2F7CF6] hover:text-[#2F7CF6] disabled:opacity-45 transition"
+                @click="startMultiForward('individual')"
+              >
+                <Forward class="h-4 w-4" />
+                <span>逐条转发</span>
+              </button>
+              <button
+                type="button"
+                :disabled="selectedMsgIds.length === 0"
+                class="flex flex-col items-center gap-1 rounded-md bg-[#2F7CF6] px-4 py-1.5 text-[12px] text-white hover:bg-[#246BE0] disabled:opacity-45 transition shadow-sm"
+                @click="startMultiForward('merged')"
+              >
+                <CheckSquare class="h-4 w-4" />
+                <span>合并转发</span>
+              </button>
+              <button
+                type="button"
+                :disabled="selectedMsgIds.length === 0"
+                class="flex flex-col items-center gap-1 rounded-md border border-[#FA5151]/30 bg-white px-3.5 py-1.5 text-[12px] text-[#FA5151] hover:bg-[#FFF5F5] disabled:opacity-45 transition"
+                @click="deleteSelectedMessages"
+              >
+                <Trash2 class="h-4 w-4" />
+                <span>删除</span>
+              </button>
+              <button
+                type="button"
+                class="rounded-md px-3 py-2 text-[12.5px] text-[#5C6B7F] hover:bg-[#EAEBEE] transition"
+                @click="exitMultiSelect"
+              >
+                取消
+              </button>
+            </div>
+          </footer>
+
           <!-- 3. Bottom Input Area (inside left column so width matches DM) -->
           <footer
+            v-else
             class="relative flex shrink-0 flex-col border-t border-[#E5E6EB] bg-white"
             :style="{ height: `${inputHeight}px` }"
           >
@@ -589,31 +752,44 @@
           </button>
         </div>
 
-        <!-- Pending Screenshot in Input Draft Area -->
+        <!-- Pending Images / Screenshots in Input Draft Area -->
         <div
-          v-if="state.pendingScreenshot"
-          class="mx-4 mb-1.5 flex items-center justify-between gap-2 rounded-[4px] border border-[#E5E6EB] bg-[#F7F8FA] px-2.5 py-1.5"
+          v-if="state.pendingImages.length > 0"
+          class="mx-4 mb-1.5 rounded-[4px] border border-[#E5E6EB] bg-[#F7F8FA] px-2.5 py-1.5 space-y-1.5"
         >
-          <div class="flex min-w-0 items-center gap-2.5">
-            <img
-              :src="state.pendingScreenshot"
-              class="h-12 w-20 shrink-0 cursor-pointer rounded border border-[#E5E6EB] object-cover"
-              title="点击查看大图"
-              @click="state.previewImageUrl = state.pendingScreenshot"
-            />
-            <div class="min-w-0 text-[12px]">
-              <div class="font-medium text-[#1F2329]">待发送图片 / 截图</div>
-              <div class="truncate text-[11px] text-[#8F959E]">可切换任意会话，按 Enter 或点击发送</div>
+          <div class="flex items-center justify-between text-[11px] text-[#8F959E]">
+            <span>待发送图片 ({{ state.pendingImages.length }} 张，按 Enter 或点击发送)</span>
+            <button
+              v-if="state.pendingImages.length > 1"
+              type="button"
+              class="text-[#8F959E] hover:text-[#FA5151]"
+              @click="clearPendingImages()"
+            >
+              清空
+            </button>
+          </div>
+          <div class="flex flex-wrap gap-2 max-h-24 overflow-y-auto pt-0.5">
+            <div
+              v-for="img in state.pendingImages"
+              :key="img.id"
+              class="relative group shrink-0"
+            >
+              <img
+                :src="img.dataUrl"
+                class="h-14 w-16 cursor-pointer rounded border border-[#E5E6EB] object-cover bg-white"
+                title="点击查看大图"
+                @click="state.previewImageUrl = img.dataUrl"
+              />
+              <button
+                type="button"
+                class="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#1F2329]/75 text-[11px] leading-none text-white hover:bg-[#FA5151]"
+                title="移除图片"
+                @click="removePendingImage(img.id)"
+              >
+                ×
+              </button>
             </div>
           </div>
-          <button
-            type="button"
-            class="shrink-0 rounded px-1.5 py-0.5 text-[14px] text-[#8F959E] hover:bg-[#EAEBEE] hover:text-[#1F2329]"
-            title="移除截图"
-            @click="state.pendingScreenshot = ''"
-          >
-            ×
-          </button>
         </div>
 
         <!-- Textarea -->
@@ -621,7 +797,7 @@
           ref="textareaRef"
           v-model="draftText"
           class="flex-1 w-full resize-none border-0 bg-white px-4 py-1 text-[14px] leading-[1.55] text-[#1F2329] placeholder-[#BBBFC4] focus:outline-none selectable-text"
-          :placeholder="activeSession.type === 'group' ? '输入消息，输入 @ 可提醒群成员，Enter 发送，Shift+Enter 换行' : '输入消息，Enter 发送，Shift+Enter 换行，Ctrl+V 可直接粘贴截图'"
+          :placeholder="activeSession.type === 'group' ? '输入消息，输入 @ 可提醒群成员，Enter 发送，Shift+Enter 换行' : '输入消息，Enter 发送，Shift+Enter 换行，Ctrl+V 可直接粘贴图片/截图'"
           @input="onTextareaInput"
           @keydown="onTextareaKeydown"
           @paste="onPaste"
@@ -631,10 +807,10 @@
         <div class="flex h-[38px] shrink-0 items-center justify-end px-4 pb-2">
           <button
             type="button"
-            :disabled="!draftText.trim() && !state.pendingScreenshot"
+            :disabled="!draftText.trim() && state.pendingImages.length === 0"
             class="rounded-[4px] px-4 py-1 text-[13px] transition"
             :class="
-              draftText.trim() || state.pendingScreenshot
+              draftText.trim() || state.pendingImages.length > 0
                 ? 'bg-[#2F7CF6] text-white hover:bg-[#246BE0] shadow-sm cursor-pointer'
                 : 'bg-[#F5F6F7] text-[#BBBFC4] cursor-not-allowed'
             "
@@ -968,12 +1144,13 @@
       :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
     >
       <button
+        v-if="['text', 'file', 'image'].includes(contextMenu.msg?.msgType)"
         type="button"
         class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
-        @click="quoteContextMessage"
+        @click="copyContextMessage"
       >
-        <Quote class="h-3.5 w-3.5 text-[#5C6B7F]" />
-        引用
+        <Copy class="h-3.5 w-3.5 text-[#5C6B7F]" />
+        复制
       </button>
       <button
         v-if="contextMenu.msg?.msgType !== 'shake'"
@@ -985,13 +1162,55 @@
         转发
       </button>
       <button
-        v-if="contextMenu.msg?.msgType === 'text'"
         type="button"
         class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
-        @click="copyContextMessage"
+        @click="enterMultiSelectFromContext"
       >
-        <Copy class="h-3.5 w-3.5 text-[#5C6B7F]" />
-        复制
+        <CheckSquare class="h-3.5 w-3.5 text-[#5C6B7F]" />
+        多选
+      </button>
+      <button
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
+        @click="quoteContextMessage"
+      >
+        <Quote class="h-3.5 w-3.5 text-[#5C6B7F]" />
+        引用
+      </button>
+      <button
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#FA5151] hover:bg-[#FFF5F5]"
+        @click="deleteContextMessage"
+      >
+        <Trash2 class="h-3.5 w-3.5" />
+        删除
+      </button>
+      <button
+        v-if="contextMenu.msg?.msgType === 'file' && (contextMenu.msg?.savedLocalPath || contextMenu.msg?.filePath)"
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
+        @click="openContextFileFolder"
+      >
+        <FolderOpen class="h-3.5 w-3.5 text-[#5C6B7F]" />
+        打开文件路径
+      </button>
+      <button
+        v-if="contextMenu.msg?.msgType === 'file'"
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
+        @click="saveContextFileAs"
+      >
+        <Download class="h-3.5 w-3.5 text-[#5C6B7F]" />
+        另存为...
+      </button>
+      <button
+        v-if="activeSession?.type === 'group'"
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
+        @click="pinContextMessage"
+      >
+        <Pin class="h-3.5 w-3.5 text-[#2F7CF6]" />
+        {{ activeSession.pinnedMessage?.id === contextMenu.msg?.id ? '取消置顶' : '置顶' }}
       </button>
       <button
         v-if="contextMenu.msg?.msgType === 'image'"
@@ -1108,7 +1327,11 @@ import {
   Quote,
   Forward,
   Heart,
-  Pencil
+  Pencil,
+  Trash2,
+  Pin,
+  Download,
+  CheckSquare
 } from 'lucide-vue-next'
 import Avatar from './Avatar.vue'
 import WindowControls from './WindowControls.vue'
@@ -1127,9 +1350,13 @@ const {
   getSessionTitle,
   getSenderDisplayName,
   getSessionMessages,
+  loadMoreSessionMessages,
   getContactById,
   sendMessage,
+  sendTypingStatus,
   recallMessage,
+  deleteMessage,
+  togglePinGroupMessage,
   openOrCreateDm,
   clearSessionMention,
   sendNudge,
@@ -1142,9 +1369,14 @@ const {
   downloadGroupFile,
   deleteGroupFile,
   requestGroupSync,
+  setSessionDraft,
+  getSessionDraft,
   showToast,
   addFavoriteSticker,
-  removeFavoriteSticker
+  removeFavoriteSticker,
+  addPendingImage,
+  removePendingImage,
+  clearPendingImages
 } = useImStore()
 
 const {
@@ -1217,6 +1449,10 @@ const mentionQuery = ref('')
 const mentionActiveIndex = ref(0)
 const replyingTo = ref(null)
 const highlightedMsgId = ref('')
+const selectedMsg = ref(null)
+const multiSelectMode = ref(false)
+const selectedMsgIds = ref([])
+const copiedChatMsg = ref(null)
 const nudgedUserId = ref('')
 let highlightTimer = null
 let lastShakeSentAt = 0
@@ -1243,6 +1479,15 @@ const contextMenu = ref({
 
 const sessionTitle = computed(() => getSessionTitle(activeSession.value))
 const peerContact = computed(() => getPeerForDm(activeSession.value))
+const activeTypingText = computed(() => {
+  if (!state.enableTypingIndicator || !activeSession.value || activeSession.value.type !== 'dm') return ''
+  const map = state.typingBySession[activeSession.value.id]
+  if (!map) return ''
+  const now = Date.now()
+  const active = Object.values(map).filter((v) => v && v.expiresAt > now)
+  if (active.length === 0) return ''
+  return '对方正在输入...'
+})
 const groupFilesList = computed(() => activeSession.value?.groupFiles || [])
 const peerVersionTip = computed(() => {
   const p = peerContact.value
@@ -1278,6 +1523,43 @@ const activeMessages = computed(() =>
   activeSession.value ? getSessionMessages(activeSession.value.id) : []
 )
 
+const visibleMsgCount = ref(80)
+const visibleMessages = computed(() => {
+  const list = activeMessages.value
+  if (list.length <= visibleMsgCount.value) return list
+  return list.slice(list.length - visibleMsgCount.value)
+})
+const hasOlderMessages = computed(() => {
+  if (activeMessages.value.length > visibleMessages.value.length) return true
+  const sid = activeSession.value?.id
+  return Boolean(sid && state.sessionHistoryMeta[sid]?.hasMore)
+})
+
+const olderMessagesRemainingCount = computed(() => {
+  const sid = activeSession.value?.id
+  const total = Math.max(
+    activeMessages.value.length,
+    (sid && state.sessionHistoryMeta[sid]?.totalCount) || 0
+  )
+  return Math.max(0, total - visibleMessages.value.length)
+})
+
+async function loadOlderMessages() {
+  const container = messageContainerRef.value
+  const prevHeight = container ? container.scrollHeight : 0
+  const sid = activeSession.value?.id
+  if (sid && activeMessages.value.length <= visibleMsgCount.value && state.sessionHistoryMeta[sid]?.hasMore) {
+    await loadMoreSessionMessages(sid, 80)
+  }
+  visibleMsgCount.value += 80
+  nextTick(() => {
+    if (container) {
+      const diff = container.scrollHeight - prevHeight
+      if (diff > 0) container.scrollTop += diff
+    }
+  })
+}
+
 const groupOwnerId = computed(() => {
   if (!activeSession.value || activeSession.value.type !== 'group') return ''
   return activeSession.value.ownerId || activeSession.value.memberIds?.[0] || ''
@@ -1306,6 +1588,19 @@ const readStatusLists = computed(() => {
     unread: others.filter((m) => !readSet.has(m.id))
   }
 })
+
+function getGroupReadCount(msg) {
+  const others = groupMembers.value.filter((m) => m.id !== state.currentUser.id)
+  const readSet = new Set(msg?.readBy || [])
+  return others.filter((m) => readSet.has(m.id)).length
+}
+
+function isGroupAllRead(msg) {
+  const others = groupMembers.value.filter((m) => m.id !== state.currentUser.id)
+  if (others.length === 0) return false
+  const readSet = new Set(msg?.readBy || [])
+  return others.every((m) => readSet.has(m.id))
+}
 
 function getGroupUnreadCount(msg) {
   const others = groupMembers.value.filter((m) => m.id !== state.currentUser.id)
@@ -1347,17 +1642,29 @@ function jumpToMentionMessage() {
 
 function jumpToMessage(msgId) {
   if (!msgId) return
-  const el = document.getElementById(`msg-${msgId}`)
-  if (!el) {
+  const all = activeMessages.value
+  const idx = all.findIndex((m) => m.id === msgId)
+  if (idx === -1) {
     showToast('未找到原消息（可能已被清理）')
     return
   }
-  el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  highlightedMsgId.value = msgId
-  if (highlightTimer) clearTimeout(highlightTimer)
-  highlightTimer = setTimeout(() => {
-    highlightedMsgId.value = ''
-  }, 1800)
+  const needed = all.length - idx
+  if (needed > visibleMsgCount.value) {
+    visibleMsgCount.value = needed + 10
+  }
+  nextTick(() => {
+    const el = document.getElementById(`msg-${msgId}`)
+    if (!el) {
+      showToast('未找到原消息（可能已被清理）')
+      return
+    }
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    highlightedMsgId.value = msgId
+    if (highlightTimer) clearTimeout(highlightTimer)
+    highlightTimer = setTimeout(() => {
+      highlightedMsgId.value = ''
+    }, 1800)
+  })
 }
 
 watch(
@@ -1369,16 +1676,32 @@ watch(
 
 watch(
   () => state.activeSessionId,
-  () => {
+  (newId, oldId) => {
+    if (oldId) {
+      setSessionDraft(oldId, draftText.value, replyingTo.value)
+    }
+    const nextDraft = getSessionDraft(newId)
+    visibleMsgCount.value = 80
+    draftText.value = nextDraft.text || ''
+    replyingTo.value = nextDraft.quote || null
+    showMentionPicker.value = false
     readStatusMsg.value = null
     editingAnnouncement.value = false
     editingGroupName.value = false
+    multiSelectMode.value = false
+    selectedMsgIds.value = []
     showDmProfileCard.value = false
     hoveredMember.value.visible = false
     confirmDissolve.value = false
     showGroupMoreMenu.value = false
   }
 )
+
+watch([draftText, replyingTo], ([txt, quote]) => {
+  if (state.activeSessionId) {
+    setSessionDraft(state.activeSessionId, txt, quote)
+  }
+})
 
 const isGroupSession = computed(() => activeSession.value?.type === 'group')
 
@@ -1405,7 +1728,7 @@ watch(
 )
 
 function shouldShowTime(idx) {
-  const list = activeMessages.value
+  const list = visibleMessages.value
   if (idx === 0) return true
   return shouldShowTimestamp(list[idx - 1].timestamp, list[idx].timestamp)
 }
@@ -1425,20 +1748,11 @@ function openAddMembers() {
 
 async function handleSendText() {
   const content = draftText.value.trim()
-  const hasScreenshot = Boolean(state.pendingScreenshot)
-  if (!content && !hasScreenshot) return
-
-  if (hasScreenshot) {
-    await sendPendingScreenshot()
-  }
-  if (!content) {
-    showEmojiPicker.value = false
-    showMentionPicker.value = false
-    return
-  }
+  const queue = state.pendingImages.slice()
+  if (!content && queue.length === 0) return
 
   const mentions = []
-  if (activeSession.value?.type === 'group') {
+  if (content && activeSession.value?.type === 'group') {
     if (content.includes('@所有人')) mentions.push('all')
     for (const m of groupMembers.value) {
       if (m.id !== state.currentUser.id && content.includes(`@${m.name}`)) {
@@ -1446,24 +1760,52 @@ async function handleSendText() {
       }
     }
   }
-  sendMessage({
-    msgType: 'text',
-    content,
-    mentions,
-    quote: replyingTo.value
-      ? {
-          id: replyingTo.value.id,
-          senderName: getSenderDisplayName(replyingTo.value),
-          msgType: replyingTo.value.msgType,
-          content: replyingTo.value.content,
-          fileName: replyingTo.value.fileName
-        }
-      : null
-  })
+  const quoteObj = replyingTo.value
+    ? {
+        id: replyingTo.value.id,
+        senderName: getSenderDisplayName(replyingTo.value),
+        msgType: replyingTo.value.msgType,
+        content: replyingTo.value.content,
+        images: replyingTo.value.images,
+        fileName: replyingTo.value.fileName
+      }
+    : null
+
   draftText.value = ''
   replyingTo.value = null
+  clearPendingImages()
   showEmojiPicker.value = false
   showMentionPicker.value = false
+
+  if (queue.length === 1 && !content) {
+    const img = queue[0]
+    await sendMessage({
+      msgType: 'image',
+      content: img.dataUrl,
+      fileName: img.fileName || `image-${Date.now()}.png`,
+      mimeType: img.mimeType || 'image/png',
+      quote: quoteObj
+    })
+  } else if (queue.length === 0) {
+    await sendMessage({
+      msgType: 'text',
+      content,
+      mentions,
+      quote: quoteObj
+    })
+  } else {
+    await sendMessage({
+      msgType: 'mixed',
+      content,
+      images: queue.map((img) => ({
+        content: img.dataUrl,
+        fileName: img.fileName || `image-${Date.now()}.png`,
+        mimeType: img.mimeType || 'image/png'
+      })),
+      mentions,
+      quote: quoteObj
+    })
+  }
   scrollToBottom()
 }
 
@@ -1502,20 +1844,25 @@ async function takeScreenshot(hideWindow = false) {
   }
 }
 
-async function sendPendingScreenshot() {
-  if (!state.pendingScreenshot) return
-  const dataUrl = state.pendingScreenshot
-  state.pendingScreenshot = ''
-  await sendMessage({
-    msgType: 'image',
-    content: dataUrl,
-    fileName: `screenshot-${Date.now()}.png`,
-    mimeType: 'image/png'
-  })
+async function sendPendingImages() {
+  if (state.pendingImages.length === 0) return
+  const queue = state.pendingImages.slice()
+  clearPendingImages()
+  for (const img of queue) {
+    await sendMessage({
+      msgType: 'image',
+      content: img.dataUrl,
+      fileName: img.fileName || `image-${Date.now()}.png`,
+      mimeType: img.mimeType || 'image/png'
+    })
+  }
   scrollToBottom()
 }
 
 function onTextareaInput() {
+  if (activeSession.value && draftText.value.trim().length > 0) {
+    sendTypingStatus(activeSession.value.id)
+  }
   if (activeSession.value?.type !== 'group') {
     showMentionPicker.value = false
     return
@@ -1854,15 +2201,86 @@ async function onPickFile(e) {
 }
 
 async function onPaste(e) {
-  const items = e.clipboardData?.items || []
-  for (const item of items) {
-    if (item.type.startsWith('image/')) {
-      e.preventDefault()
-      const file = item.getAsFile()
-      if (file) {
+  const files = Array.from(e.clipboardData?.files || [])
+  if (files.length > 0) {
+    e.preventDefault()
+    for (const file of files) {
+      if (file.type && file.type.startsWith('image/')) {
+        const dataUrl = await readFileAsDataUrl(file)
+        if (dataUrl) {
+          addPendingImage({
+            dataUrl,
+            fileName: file.name || `image-${Date.now()}.png`,
+            mimeType: file.type || 'image/png'
+          })
+        }
+      } else {
         await sendLocalFile(file)
       }
-      return
+    }
+    return
+  }
+
+  const items = Array.from(e.clipboardData?.items || [])
+  const imageItems = items.filter((item) => item.type && item.type.startsWith('image/'))
+  if (imageItems.length > 0) {
+    e.preventDefault()
+    for (const item of imageItems) {
+      const file = item.getAsFile()
+      if (file) {
+        const dataUrl = await readFileAsDataUrl(file)
+        if (dataUrl) {
+          addPendingImage({
+            dataUrl,
+            fileName: file.name || `image-${Date.now()}.png`,
+            mimeType: file.type || 'image/png'
+          })
+        }
+      }
+    }
+    return
+  }
+
+  // When no plain text is in clipboard, check OS file clipboard (Explorer / UOS File Manager) or internal copied file/image
+  const plainText = e.clipboardData?.getData('text/plain') || ''
+  if (!plainText) {
+    if (window.electronAPI?.readClipboardFiles) {
+      const clipFiles = await window.electronAPI.readClipboardFiles()
+      if (Array.isArray(clipFiles) && clipFiles.length > 0) {
+        e.preventDefault()
+        for (const f of clipFiles) {
+          await sendMessage({
+            msgType: 'file',
+            content: '',
+            filePath: f.path,
+            fileName: f.name,
+            fileSize: f.size || 0
+          })
+        }
+        scrollToBottom()
+        return
+      }
+    }
+    if (copiedChatMsg.value && activeSession.value) {
+      e.preventDefault()
+      const m = copiedChatMsg.value
+      if (m.msgType === 'image' && m.content) {
+        addPendingImage({
+          dataUrl: m.content,
+          fileName: m.fileName || `image-${Date.now()}.png`,
+          mimeType: m.mimeType || 'image/png'
+        })
+      } else {
+        await sendMessage({
+          msgType: m.msgType,
+          content: m.content || '',
+          filePath: m.savedLocalPath || m.filePath || '',
+          fileName: m.fileName || '',
+          fileSize: m.fileSize || 0,
+          mimeType: m.mimeType || ''
+        })
+        scrollToBottom()
+      }
     }
   }
 }
@@ -1888,7 +2306,11 @@ async function onDropFile(e) {
     if (file.type && file.type.startsWith('image/')) {
       const dataUrl = await readFileAsDataUrl(file)
       if (dataUrl) {
-        state.pendingScreenshot = dataUrl
+        addPendingImage({
+          dataUrl,
+          fileName: file.name || `image-${Date.now()}.png`,
+          mimeType: file.type || 'image/png'
+        })
       }
     } else {
       await sendLocalFile(file)
@@ -1930,9 +2352,61 @@ function quoteContextMessage() {
 
 function forwardContextMessage() {
   if (contextMenu.value.msg) {
+    state.forwardMode = 'individual'
+    state.forwardTargetMsgs = []
     state.forwardTargetMsg = contextMenu.value.msg
   }
   contextMenu.value.visible = false
+}
+
+function enterMultiSelectFromContext() {
+  const msg = contextMenu.value.msg
+  contextMenu.value.visible = false
+  if (!msg) return
+  multiSelectMode.value = true
+  selectedMsgIds.value = [msg.id]
+  selectedMsg.value = null
+}
+
+function toggleMsgSelection(msgId) {
+  if (!msgId) return
+  const idx = selectedMsgIds.value.indexOf(msgId)
+  if (idx === -1) {
+    selectedMsgIds.value.push(msgId)
+  } else {
+    selectedMsgIds.value.splice(idx, 1)
+  }
+}
+
+function selectAllVisibleMessages() {
+  selectedMsgIds.value = visibleMessages.value
+    .filter((m) => m && !m.recalled && m.msgType !== 'system' && m.msgType !== 'shake')
+    .map((m) => m.id)
+}
+
+function exitMultiSelect() {
+  multiSelectMode.value = false
+  selectedMsgIds.value = []
+}
+
+function startMultiForward(mode = 'individual') {
+  if (selectedMsgIds.value.length === 0) return
+  const idSet = new Set(selectedMsgIds.value)
+  const picked = activeMessages.value.filter((m) => idSet.has(m.id))
+  if (picked.length === 0) return
+  state.forwardMode = mode
+  state.forwardTargetMsg = null
+  state.forwardTargetMsgs = picked
+  exitMultiSelect()
+}
+
+function deleteSelectedMessages() {
+  if (!activeSession.value || selectedMsgIds.value.length === 0) return
+  for (const id of selectedMsgIds.value) {
+    deleteMessage(activeSession.value.id, id)
+  }
+  showToast(`已删除 ${selectedMsgIds.value.length} 条消息`)
+  exitMultiSelect()
 }
 
 function addContextImageToStickers() {
@@ -1952,11 +2426,73 @@ function closeOverlays() {
   hoveredMember.value.visible = false
   contextMenu.value.visible = false
   memberMenu.value.visible = false
+  selectedMsg.value = null
 }
 
-function handleGlobalKeydown(e) {
+async function copyMessageAction(msg) {
+  if (!msg) return false
+  if (msg.msgType === 'text') {
+    const text = msg.content || ''
+    if (text && navigator.clipboard) {
+      await navigator.clipboard.writeText(text).catch(() => {})
+      showToast('已复制到剪贴板')
+      return true
+    }
+    return false
+  }
+  if (msg.msgType === 'image') {
+    copiedChatMsg.value = { ...msg }
+    const localPath = msg.savedLocalPath || msg.filePath || ''
+    if (window.electronAPI?.writeClipboardImage) {
+      await window.electronAPI.writeClipboardImage({
+        dataUrl: msg.content || '',
+        filePath: localPath
+      })
+    } else if (localPath && window.electronAPI?.writeClipboardFile) {
+      await window.electronAPI.writeClipboardFile(localPath)
+    }
+    showToast('已复制图片，可 Ctrl+V 粘贴到输入框')
+    return true
+  }
+  if (msg.msgType === 'file') {
+    copiedChatMsg.value = { ...msg }
+    const localPath = msg.savedLocalPath || msg.filePath
+    if (localPath && window.electronAPI?.writeClipboardFile) {
+      await window.electronAPI.writeClipboardFile(localPath)
+    }
+    showToast(`已复制文件「${msg.fileName || '文件'}」`)
+    return true
+  }
+  return false
+}
+
+async function handleGlobalKeydown(e) {
   if (e.key === 'Escape') {
+    if (multiSelectMode.value) {
+      exitMultiSelect()
+      return
+    }
     closeOverlays()
+    return
+  }
+  const activeTag = document.activeElement?.tagName?.toLowerCase()
+  const isEditing = activeTag === 'input' || activeTag === 'textarea' || document.activeElement?.isContentEditable
+  const hasTextSelection = Boolean(window.getSelection?.()?.toString())
+
+  if ((e.ctrlKey || e.metaKey) && !isEditing && !hasTextSelection && selectedMsg.value) {
+    const key = e.key.toLowerCase()
+    if (key === 'c') {
+      e.preventDefault()
+      await copyMessageAction(selectedMsg.value)
+    } else if (key === 'x') {
+      e.preventDefault()
+      const target = selectedMsg.value
+      await copyMessageAction(target)
+      if (canRecall(target) && activeSession.value) {
+        recallMessage(activeSession.value.id, target.id)
+        selectedMsg.value = null
+      }
+    }
   }
 }
 
@@ -1975,12 +2511,72 @@ onUnmounted(() => {
 })
 
 async function copyContextMessage() {
-  const text = contextMenu.value.msg?.content || ''
-  if (text && navigator.clipboard) {
-    await navigator.clipboard.writeText(text).catch(() => {})
-    showToast('已复制到剪贴板')
-  }
+  await copyMessageAction(contextMenu.value.msg)
   contextMenu.value.visible = false
+}
+
+function deleteContextMessage() {
+  const msg = contextMenu.value.msg
+  contextMenu.value.visible = false
+  if (msg && activeSession.value) {
+    deleteMessage(activeSession.value.id, msg.id)
+  }
+}
+
+function pinContextMessage() {
+  const msg = contextMenu.value.msg
+  contextMenu.value.visible = false
+  if (msg && activeSession.value?.type === 'group') {
+    togglePinGroupMessage(activeSession.value.id, msg)
+  }
+}
+
+async function copyIpAddress(ip) {
+  if (!ip || !navigator.clipboard) return
+  await navigator.clipboard.writeText(ip).catch(() => {})
+  showToast(`已复制 IP：${ip}`)
+}
+
+async function openContextFileFolder() {
+  const msg = contextMenu.value.msg
+  contextMenu.value.visible = false
+  const localPath = msg?.savedLocalPath || msg?.filePath
+  if (!localPath) return
+  if (window.electronAPI?.openPathInFolder) {
+    const res = await window.electronAPI.openPathInFolder(localPath)
+    if (res && !res.ok) {
+      showToast(res.error || '文件或目录不存在')
+    }
+  } else {
+    showToast('仅桌面端支持打开本地文件路径')
+  }
+}
+
+async function saveContextFileAs() {
+  const msg = contextMenu.value.msg
+  contextMenu.value.visible = false
+  if (!msg || msg.msgType !== 'file') return
+  const sourcePath = msg.savedLocalPath || msg.filePath || ''
+  if (window.electronAPI?.saveFileAs) {
+    const res = await window.electronAPI.saveFileAs({
+      sourcePath,
+      fileName: msg.fileName || 'file.bin',
+      dataUrl: msg.content || ''
+    })
+    if (res?.ok && res.savedPath) {
+      showToast(`已另存为：${res.savedPath}`)
+    } else if (res && !res.canceled && res.error) {
+      showToast(res.error)
+    }
+    return
+  }
+  const url = msg.fileUrl || msg.content
+  if (url) {
+    const a = document.createElement('a')
+    a.href = url
+    a.download = msg.fileName || 'download'
+    a.click()
+  }
 }
 
 function recallContextMessage() {
