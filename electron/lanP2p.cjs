@@ -17,10 +17,30 @@ function ipToInt(ip) {
   return ((parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]) >>> 0
 }
 
+function normalizeSubnetCidr(raw) {
+  let s = String(raw || '').trim()
+  if (!s) return ''
+  // Handle simple prefixes like "172.16", "172.16.", "172.16.*", "192.168.1", "10"
+  if (!s.includes('/')) {
+    s = s.replace(/\.\*+$/, '').replace(/\.+$/, '')
+    const segs = s.split('.').filter((p) => p.length > 0)
+    if (segs.length === 0 || segs.length > 4) return ''
+    if (segs.some((p) => !/^\d{1,3}$/.test(p) || Number(p) > 255)) return ''
+    if (segs.length === 1) return `${segs[0]}.0.0.0/8`
+    if (segs.length === 2) return `${segs[0]}.${segs[1]}.0.0/16`
+    if (segs.length === 3) return `${segs[0]}.${segs[1]}.${segs[2]}.0/24`
+    const last = Number(segs[3])
+    return last === 0 ? `${segs[0]}.${segs[1]}.${segs[2]}.0/24` : `${segs.join('.')}/32`
+  }
+  return s
+}
+
 function isIpInCidr(ip, cidr) {
   const ipInt = ipToInt(ip)
   if (ipInt === null) return false
-  const [netStr, prefixStr] = String(cidr).trim().split('/')
+  const normalized = normalizeSubnetCidr(cidr)
+  if (!normalized) return false
+  const [netStr, prefixStr] = normalized.split('/')
   const netInt = ipToInt(netStr)
   if (netInt === null) return false
   const prefix = prefixStr !== undefined ? Number(prefixStr) : 24
@@ -91,8 +111,10 @@ function computeBroadcastTargets(subnets, nics) {
   for (const nic of nics) {
     if (nic.broadcast) targets.add(nic.broadcast)
   }
-  for (const cidr of subnets || []) {
-    const [netStr, prefixStr] = String(cidr).trim().split('/')
+  for (const rawCidr of subnets || []) {
+    const normalized = normalizeSubnetCidr(rawCidr)
+    if (!normalized) continue
+    const [netStr, prefixStr] = normalized.split('/')
     const netInt = ipToInt(netStr)
     const prefix = prefixStr !== undefined ? Number(prefixStr) : 24
     if (netInt !== null && !Number.isNaN(prefix) && prefix >= 16 && prefix <= 32) {
@@ -299,10 +321,11 @@ class LanP2pEngine {
                 ) {
                   const match = payload.data.content.match(/^data:([^;]+);base64,(.+)$/)
                   if (match) {
+                    const baseSaveDir = this.config.autoSaveDir || path.join(os.tmpdir(), 'NVV-Link')
                     const senderTag = sanitizeFilename(payload.data.senderName || '同事', '同事')
                     const peerFolder = `${senderTag}_${sanitizeFilename(remoteIp || 'unknown', 'unknown')}`
                     const safeName = sanitizeFilename(payload.data.fileName, `file-${Date.now()}.bin`)
-                    const targetPath = resolveSafeChildPath(this.config.autoSaveDir, peerFolder, safeName)
+                    const targetPath = resolveSafeChildPath(baseSaveDir, peerFolder, safeName)
                     fs.mkdirSync(path.dirname(targetPath), { recursive: true })
                     fs.writeFileSync(targetPath, Buffer.from(match[2], 'base64'))
                     payload.data.savedLocalPath = targetPath

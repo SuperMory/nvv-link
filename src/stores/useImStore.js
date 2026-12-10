@@ -4,6 +4,8 @@ import { createMockState } from '../services/mockData'
 import { imClient } from '../services/imClient'
 import { isNativeElinkUser, sortContactsByElinkAndAlpha } from '../utils/contacts'
 import { isVersionOlderThan } from '../utils/version'
+import { formatEmojiPreviewText } from '../utils/colorEmojis'
+import { formatBackupStamp } from '../utils/time'
 
 const STORAGE_KEYS = {
   PROFILE: 'nvv_profile_v2',
@@ -76,6 +78,8 @@ const state = reactive({
   showSettingsModal: false,
   settingsTab: 'system',
   showSponsorModal: false,
+  showChatFilesModal: false,
+  navPanelItems: ['status', 'refresh', 'lock'],
   profileModalUser: null,
   forwardTargetMsg: null,
   forwardTargetMsgs: [],
@@ -89,6 +93,7 @@ const state = reactive({
   favoriteStickers: [],
   previewImageUrl: '',
   pendingImages: [],
+  pendingFiles: [],
   isLocked: false,
   lockPassword: '',
   toastMessage: '',
@@ -251,15 +256,20 @@ function getMessagePreview(msg, session) {
     session?.type === 'group' && msg.senderId !== state.currentUser.id
       ? `${getSenderDisplayName(msg)}: `
       : ''
+  if (msg.isSticker) return `${prefix}[自定义表情]`
   if (msg.msgType === 'image') return `${prefix}[图片]`
   if (msg.msgType === 'mixed') {
     const count = Array.isArray(msg.images) ? msg.images.length : 0
     const imgTag = count > 1 ? `[${count}张图片]` : '[图片]'
-    return msg.content ? `${prefix}${imgTag} ${msg.content}` : `${prefix}${imgTag}`
+    const textPreview = msg.content ? formatEmojiPreviewText(msg.content) : ''
+    return textPreview ? `${prefix}${imgTag} ${textPreview}` : `${prefix}${imgTag}`
   }
-  if (msg.msgType === 'file') return `${prefix}[文件] ${msg.fileName || ''}`
+  if (msg.msgType === 'file') {
+    const textPreview = msg.content ? ` ${formatEmojiPreviewText(msg.content)}` : ''
+    return `${prefix}[文件] ${msg.fileName || ''}${textPreview}`
+  }
   if (msg.msgType === 'forward') return `${prefix}[聊天记录] ${msg.forwardTitle || msg.content || ''}`
-  return `${prefix}${msg.content}`
+  return `${prefix}${formatEmojiPreviewText(msg.content)}`
 }
 
 async function externalizeUrlIfElectron(dataUrl) {
@@ -304,6 +314,27 @@ function removePendingImage(id) {
 
 function clearPendingImages() {
   state.pendingImages = []
+}
+
+function addPendingFile({ filePath = '', dataUrl = '', fileName = '', fileSize = 0, mimeType = '' } = {}) {
+  if (!filePath && !dataUrl) return
+  const id = `file-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+  state.pendingFiles.push({
+    id,
+    filePath: filePath || '',
+    dataUrl: dataUrl || '',
+    fileName: fileName || (filePath ? String(filePath).split(/[\\/]/).pop() : `file-${Date.now()}`),
+    fileSize: Number(fileSize) || 0,
+    mimeType: mimeType || ''
+  })
+}
+
+function removePendingFile(id) {
+  state.pendingFiles = state.pendingFiles.filter((item) => item.id !== id)
+}
+
+function clearPendingFiles() {
+  state.pendingFiles = []
 }
 
 let persistInFlight = null
@@ -893,7 +924,13 @@ function handleReadAck({ sessionId, readerId, messageIds }) {
   if (!Array.isArray(list)) return
   let changed = false
   for (const m of list) {
-    if (m.senderId === state.currentUser.id && !m.recalled && m.msgType !== 'system') {
+    if (
+      m.senderId === state.currentUser.id &&
+      !m.recalled &&
+      m.msgType !== 'system' &&
+      m.status !== 'failed' &&
+      !m.pendingOffline
+    ) {
       if (Array.isArray(messageIds) && messageIds.length > 0 && !messageIds.includes(m.id)) {
         continue
       }
@@ -982,7 +1019,6 @@ function mergeLanPeers(peers = []) {
     pendingDelta.metaDirty = true
     persistAll()
   }
-  resendOfflineMessages()
 
   // Sync group metadata/files for groups whose members are online (handles upgraded/reconnected clients)
   for (const s of state.sessions) {
@@ -996,46 +1032,57 @@ function mergeLanPeers(peers = []) {
   }
 }
 
-async function resendOfflineMessages() {
-  if (state.mode !== 'lan' || !window.electronAPI?.sendLanEvent) return
-  let resentAny = false
-  for (const s of state.sessions) {
-    if (s.type !== 'dm') continue
-    const peer = getPeerForDm(s)
-    if (!peer || !peer.online) continue
-    const list = state.messagesBySession[s.id] || []
-    for (const m of list) {
-      if (m.pendingOffline && m.senderId === state.currentUser.id) {
-        const memberIds = [state.currentUser.id, peer.id]
-        const sessionMeta = {
-          id: s.id,
+async function resendMessage(sessionId, messageId) {
+  const session = state.sessions.find((s) => s.id === sessionId)
+  const list = state.messagesBySession[sessionId] || []
+  const m = list.find((item) => item.id === messageId)
+  if (!session || !m) return false
+  if (state.mode !== 'lan' || !window.electronAPI?.sendLanEvent) return false
+
+  const resolvedPeer = session.type === 'dm' ? getPeerForDm(session) : null
+  const memberIds =
+    session.type === 'dm' && resolvedPeer
+      ? [state.currentUser.id, resolvedPeer.id]
+      : toPlainData(session.memberIds || [])
+  const lanTargets =
+    session.type === 'group'
+      ? memberIds.filter((id) => !String(id).startsWith('ipmsg-'))
+      : memberIds
+  const dmTargetIp = resolvedPeer?.ip || (!isSelfIp(session.peerIp) ? session.peerIp : '')
+  if (session.type === 'dm' && !dmTargetIp && (!resolvedPeer || !resolvedPeer.online)) {
+    showToast('对方当前不在线，请待对方上线后再点击重发')
+    return false
+  }
+  const sessionMeta =
+    session.type === 'group'
+      ? buildGroupSessionMeta(session)
+      : {
+          id: session.id,
           type: 'dm',
           name: state.currentUser.name,
-          peerIp: peer.ip || s.peerIp || '',
+          peerIp: dmTargetIp,
+          peerPort: resolvedPeer?.port || 3001,
           memberIds,
           updatedAt: m.timestamp
         }
-        try {
-          const res = await window.electronAPI.sendLanEvent(toPlainData(memberIds), {
-            type: 'message:new',
-            data: toPlainData({ ...m, sessionMeta })
-          })
-          if (res?.ok) {
-            m.pendingOffline = false
-            m.status = 'sent'
-            recordMsgPatch(s.id, m.id, { pendingOffline: false, status: 'sent' }, false)
-            resentAny = true
-          }
-        } catch {
-          // keep pending
-        }
-      }
+  try {
+    const res = await window.electronAPI.sendLanEvent(toPlainData(lanTargets), {
+      type: 'message:new',
+      data: toPlainData({ ...m, savedLocalPath: '', sessionMeta })
+    })
+    if (res?.ok) {
+      m.pendingOffline = false
+      m.status = 'sent'
+      recordMsgPatch(sessionId, m.id, { pendingOffline: false, status: 'sent' }, false)
+      persistAll({ metaDirty: false })
+      showToast('消息重发成功')
+      return true
     }
+  } catch {
+    // ignore
   }
-  if (resentAny) {
-    persistAll({ metaDirty: false })
-    showToast('对方已上线，离线消息已自动重发')
-  }
+  showToast('发送失败，对方可能仍不在线或网络未通')
+  return false
 }
 
 function bindClientEvents() {
@@ -1319,6 +1366,28 @@ function bindClientEvents() {
       }
     })
 
+    if (window.electronAPI.onImagePreviewAction) {
+      window.electronAPI.onImagePreviewAction((action) => {
+        if (!action || !action.type || !action.item) return
+        if (action.type === 'addSticker' && action.item.url) {
+          addFavoriteSticker(action.item.url)
+        } else if (action.type === 'forward' && action.item.url) {
+          state.forwardMode = 'individual'
+          state.forwardTargetMsgs = []
+          state.forwardTargetMsg = {
+            id: action.item.msgId || `img-${Date.now()}`,
+            senderId: state.currentUser.id,
+            senderName: state.currentUser.name,
+            msgType: 'image',
+            content: action.item.url,
+            fileName: action.item.fileName || `image-${Date.now()}.png`,
+            mimeType: action.item.mimeType || 'image/png',
+            isSticker: Boolean(action.item.isSticker)
+          }
+        }
+      })
+    }
+
     if (window.electronAPI.onCompatPortConflict) {
       window.electronAPI.onCompatPortConflict((info) => {
         state.portConflictInfo = info
@@ -1333,6 +1402,9 @@ function bindClientEvents() {
             state.lockPassword = action.desktopFlags.lockPassword || ''
             state.enableTypingIndicator = action.desktopFlags.enableTypingIndicator !== false
             state.autoCheckUpdate = action.desktopFlags.autoCheckUpdate !== false
+            if (Array.isArray(action.desktopFlags.navPanelItems)) {
+              state.navPanelItems = action.desktopFlags.navPanelItems.slice()
+            }
             if (!state.enableTypingIndicator) {
               state.typingBySession = {}
             }
@@ -1341,6 +1413,13 @@ function bindClientEvents() {
             await applyServerSettings(action.server)
           }
           showToast('设置已保存并生效')
+        } else if (action.type === 'updateNavPanel' && Array.isArray(action.items)) {
+          state.navPanelItems = action.items.slice()
+          try {
+            localStorage.setItem('nvv_nav_panel_items', JSON.stringify(state.navPanelItems))
+          } catch {}
+        } else if (action.type === 'openFilesTab') {
+          openSettings('files')
         } else if (action.type === 'lockNow') {
           if (action.password) {
             state.lockPassword = action.password
@@ -1376,9 +1455,7 @@ function bindClientEvents() {
             const json = JSON.stringify(backup, null, 2)
             const blob = new Blob([json], { type: 'application/json;charset=utf-8' })
             const url = URL.createObjectURL(blob)
-            const d = new Date()
-            const pad = (n) => String(n).padStart(2, '0')
-            const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`
+            const stamp = formatBackupStamp()
             const a = document.createElement('a')
             a.href = url
             a.download = `nvv-link-backup-${stamp}.json`
@@ -1474,6 +1551,9 @@ async function initStore() {
         state.lockPassword = cfg?.lockPassword || ''
         state.ignoredUpdateVersion = cfg?.ignoredUpdateVersion || ''
         state.autoCheckUpdate = cfg?.autoCheckUpdate !== false
+        if (Array.isArray(cfg?.navPanelItems)) {
+          state.navPanelItems = cfg.navPanelItems.slice()
+        }
         if (cfg?.lockEnabled && cfg?.lockPassword) {
           state.isLocked = true
         }
@@ -2221,6 +2301,7 @@ async function sendMessage({
   fileName = '',
   fileSize = 0,
   mimeType = '',
+  isSticker = false,
   quote = null,
   mentions = [],
   nudgeTargetId = ''
@@ -2265,6 +2346,7 @@ async function sendMessage({
     groupId: session.type === 'group' ? session.id : '',
     msgType,
     content: finalContent,
+    ...(isSticker ? { isSticker: true } : {}),
     ...(finalImages.length > 0 ? { images: finalImages } : {}),
     ...(forwardTitle ? { forwardTitle } : {}),
     ...(finalForwardItems.length > 0 ? { forwardItems: finalForwardItems } : {}),
@@ -2323,7 +2405,7 @@ async function sendMessage({
       msg.pendingOffline = true
       recordMsgPatch(session.id, msg.id, { status: 'failed', pendingOffline: true }, false)
       persistAll({ metaDirty: false })
-      showToast('对方当前不在线，消息已暂存，上线后自动重发')
+      showToast('对方当前不在线，消息未发出，对方上线后可点击重发')
       return
     }
 
@@ -2336,7 +2418,7 @@ async function sendMessage({
       msg.pendingOffline = true
       recordMsgPatch(session.id, msg.id, { status: 'failed', pendingOffline: true }, false)
       persistAll({ metaDirty: false })
-      showToast('对方未收到（可能已离线），消息已暂存待重发')
+      showToast('发送失败（对方可能离线），可点击消息旁红色图标手动重发')
     }
   } else if (state.mode === 'mock') {
     const peer =
@@ -2741,7 +2823,7 @@ const totalUnread = computed(() =>
 )
 
 const totalUnreadBadge = computed(() =>
-  state.sessions.reduce((sum, s) => sum + (s.unreadCount || 0), 0)
+  state.sessions.reduce((sum, s) => sum + (s.muted ? 0 : s.unreadCount || 0), 0)
 )
 
 const activeSession = computed(
@@ -2781,7 +2863,11 @@ async function checkForUpdates({ force = false, silent = true } = {}) {
       state.updateInfo = res
       if (res.hasUpdate) {
         if (force || state.ignoredUpdateVersion !== res.latestVersion) {
-          state.showUpdateModal = true
+          if (window.electronAPI?.openUpdateWindow) {
+            window.electronAPI.openUpdateWindow(res)
+          } else {
+            state.showUpdateModal = true
+          }
         }
       } else if (!silent) {
         showToast(`当前已是最新版本 v${res.currentVersion}`)
@@ -2844,11 +2930,65 @@ const unreadTrayPayload = computed(() => {
   }
 })
 
+function openSupportModal() {
+  if (typeof window !== 'undefined' && window.electronAPI?.openSupportWindow) {
+    window.electronAPI.openSupportWindow()
+    return
+  }
+  state.showSponsorModal = true
+}
+
+function openChatFilesModal() {
+  if (typeof window !== 'undefined' && window.electronAPI?.openChatFilesWindow) {
+    window.electronAPI.openChatFilesWindow()
+    return
+  }
+  state.showChatFilesModal = true
+}
+
+function collectActiveSessionPreviewImages() {
+  const list = state.activeSessionId ? state.messagesBySession[state.activeSessionId] || [] : []
+  const items = []
+  for (const m of list) {
+    if (!m || m.recalled) continue
+    if (m.msgType === 'image' && m.content && !m.isSticker) {
+      items.push({
+        url: m.content,
+        fileName: m.fileName || '',
+        localPath: m.savedLocalPath || m.filePath || '',
+        mimeType: m.mimeType || 'image/png',
+        isSticker: Boolean(m.isSticker),
+        msgId: m.id
+      })
+    } else if (m.msgType === 'mixed' && Array.isArray(m.images)) {
+      for (const img of m.images) {
+        if (img?.content) {
+          items.push({
+            url: img.content,
+            fileName: img.fileName || '',
+            localPath: '',
+            mimeType: img.mimeType || 'image/png',
+            isSticker: false,
+            msgId: m.id
+          })
+        }
+      }
+    }
+  }
+  return items
+}
+
 watch(
   () => state.previewImageUrl,
   (url) => {
     if (url && typeof window !== 'undefined' && window.electronAPI?.openImageWindow) {
-      window.electronAPI.openImageWindow(url)
+      const items = collectActiveSessionPreviewImages()
+      let index = items.findIndex((item) => item.url === url)
+      if (index === -1) {
+        items.push({ url })
+        index = items.length - 1
+      }
+      window.electronAPI.openImageWindow({ url, items, index })
       state.previewImageUrl = ''
     }
   }
@@ -3318,6 +3458,9 @@ export function useImStore() {
     initStore,
     initSettingsWindowState,
     openSettings,
+    openSupportModal,
+    openChatFilesModal,
+    resendMessage,
     retryInitStore,
     skipInitAndEnter,
     completeOnboarding,
@@ -3374,6 +3517,9 @@ export function useImStore() {
     loadMoreSessionMessages,
     addPendingImage,
     removePendingImage,
-    clearPendingImages
+    clearPendingImages,
+    addPendingFile,
+    removePendingFile,
+    clearPendingFiles
   }
 }

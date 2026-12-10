@@ -22,11 +22,12 @@
       <div class="min-w-0 flex-1">
         <div class="font-medium text-[#1F2329]/80 truncate">{{ msg.quote.senderName }}</div>
         <div class="truncate">
-          <template v-if="msg.quote.msgType === 'image'">[图片]</template>
-          <template v-else-if="msg.quote.msgType === 'mixed'">[图片] {{ msg.quote.content || '' }}</template>
+          <template v-if="msg.quote.isSticker">[自定义表情]</template>
+          <template v-else-if="msg.quote.msgType === 'image'">[图片]</template>
+          <template v-else-if="msg.quote.msgType === 'mixed'">[图片] {{ formatEmojiPreviewText(msg.quote.content || '') }}</template>
           <template v-else-if="msg.quote.msgType === 'forward'">[聊天记录] {{ msg.quote.forwardTitle || msg.quote.content || '' }}</template>
           <template v-else-if="msg.quote.msgType === 'file'">[文件] {{ msg.quote.fileName }}</template>
-          <template v-else>{{ msg.quote.content }}</template>
+          <template v-else>{{ formatEmojiPreviewText(msg.quote.content) }}</template>
         </div>
       </div>
     </div>
@@ -49,8 +50,9 @@
           v-if="seg.type === 'emoji'"
           :src="seg.src"
           :alt="seg.value"
+          :title="seg.label || seg.value"
           draggable="false"
-          class="inline-block h-[18px] w-[18px] align-text-bottom mx-[1px] select-text"
+          :class="isPureEmojiMessage ? 'inline-block h-[34px] w-[34px] align-text-bottom mx-[2px] select-text' : 'inline-block h-[26px] w-[26px] align-text-bottom mx-[1.5px] select-text'"
         />
         <template v-else>{{ seg.value }}</template>
       </template>
@@ -63,6 +65,7 @@
       :alt="msg.fileName || '图片'"
       class="max-h-[220px] max-w-[260px] rounded-[4px] object-contain cursor-zoom-in bg-white/60"
       @click="$emit('preview-image', msg.content)"
+      @contextmenu.prevent.stop="$emit('image-contextmenu', { event: $event, msg, imageUrl: msg.content, fileName: msg.fileName || 'image.png' })"
     />
   </div>
 
@@ -80,6 +83,7 @@
             : 'h-[112px] w-[112px] rounded-[4px] object-cover cursor-zoom-in bg-white/60 border border-black/5'
         "
         @click="$emit('preview-image', img.content)"
+        @contextmenu.prevent.stop="$emit('image-contextmenu', { event: $event, msg, imageUrl: img.content, fileName: img.fileName || `image-${idx + 1}.png` })"
       />
     </div>
     <div v-if="msg.content" class="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
@@ -88,8 +92,9 @@
           v-if="seg.type === 'emoji'"
           :src="seg.src"
           :alt="seg.value"
+          :title="seg.label || seg.value"
           draggable="false"
-          class="inline-block h-[18px] w-[18px] align-text-bottom mx-[1px] select-text"
+          :class="isPureEmojiMessage ? 'inline-block h-[34px] w-[34px] align-text-bottom mx-[2px] select-text' : 'inline-block h-[26px] w-[26px] align-text-bottom mx-[1.5px] select-text'"
         />
         <template v-else>{{ seg.value }}</template>
       </template>
@@ -120,41 +125,56 @@
   </div>
 
   <!-- File Card Message -->
-  <div
-    v-else-if="msg.msgType === 'file'"
-    class="flex min-w-[220px] max-w-[280px] items-center gap-3 rounded-[4px] bg-white/85 p-2.5 border border-black/5"
-  >
-    <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-[#EEF5FF] text-[#2F7CF6]">
-      <FileText class="h-5 w-5" />
-    </div>
-    <div class="min-w-0 flex-1">
-      <div class="truncate text-[13px] font-medium text-[#1F2329]" :title="msg.fileName">
-        {{ msg.fileName || '内网文件' }}
+  <div v-else-if="msg.msgType === 'file'" class="space-y-1.5">
+    <div class="flex min-w-[220px] max-w-[280px] items-center gap-3 rounded-[4px] bg-white/85 p-2.5 border border-black/5">
+      <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-[#EEF5FF] text-[#2F7CF6]">
+        <FileText class="h-5 w-5" />
       </div>
-      <div class="mt-0.5 text-[11px] text-[#8F959E] flex items-center gap-1.5">
-        <span>{{ formatFileSize(msg.fileSize) }}</span>
-        <span v-if="msg.savedLocalPath" class="text-emerald-600">· 已自动保存</span>
+      <div class="min-w-0 flex-1">
+        <div class="truncate text-[13px] font-medium text-[#1F2329]" :title="msg.fileName">
+          {{ msg.fileName || '内网文件' }}
+        </div>
+        <div class="mt-0.5 text-[11px] text-[#8F959E] flex items-center gap-1.5">
+          <span>{{ formatFileSize(msg.fileSize) }}</span>
+          <span v-if="msg.savedLocalPath" class="text-emerald-600">· 已自动保存</span>
+        </div>
       </div>
+      <button
+        v-if="msg.savedLocalPath && isElectron"
+        type="button"
+        class="flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-[#EAEBEE] text-emerald-600 transition"
+        :title="`打开所在目录: ${msg.savedLocalPath}`"
+        @click="openSavedFolder"
+      >
+        <FolderCheck class="h-4 w-4" />
+      </button>
+      <a
+        v-else
+        :href="downloadHref"
+        :download="msg.fileName || 'download'"
+        target="_blank"
+        class="flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-[#EAEBEE] text-[#2B7CD3] transition"
+        title="下载到本地"
+      >
+        <Download class="h-4 w-4" />
+      </a>
     </div>
-    <button
-      v-if="msg.savedLocalPath && isElectron"
-      type="button"
-      class="flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-[#EAEBEE] text-emerald-600 transition"
-      :title="`打开所在目录: ${msg.savedLocalPath}`"
-      @click="openSavedFolder"
+    <div
+      v-if="msg.content && !msg.content.startsWith('data:') && !msg.content.startsWith('http')"
+      class="whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
     >
-      <FolderCheck class="h-4 w-4" />
-    </button>
-    <a
-      v-else
-      :href="downloadHref"
-      :download="msg.fileName || 'download'"
-      target="_blank"
-      class="flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-[#EAEBEE] text-[#2B7CD3] transition"
-      title="下载到本地"
-    >
-      <Download class="h-4 w-4" />
-    </a>
+      <template v-for="(seg, i) in textSegments" :key="i">
+        <img
+          v-if="seg.type === 'emoji'"
+          :src="seg.src"
+          :alt="seg.value"
+          :title="seg.label || seg.value"
+          draggable="false"
+          class="inline-block h-[26px] w-[26px] align-text-bottom mx-[1.5px] select-text"
+        />
+        <template v-else>{{ seg.value }}</template>
+      </template>
+    </div>
   </div>
   </div>
 </template>
@@ -163,7 +183,7 @@
 import { computed } from 'vue'
 import { FileText, Download, FolderCheck } from 'lucide-vue-next'
 import { formatFileSize } from '../utils/time'
-import { splitTextWithColorEmojis } from '../utils/colorEmojis'
+import { splitTextWithColorEmojis, formatEmojiPreviewText } from '../utils/colorEmojis'
 import { isVersionOlderThan } from '../utils/version'
 import { useImStore } from '../stores/useImStore'
 
@@ -171,7 +191,7 @@ const props = defineProps({
   msg: { type: Object, required: true }
 })
 
-defineEmits(['preview-image', 'jump-to-message'])
+defineEmits(['preview-image', 'jump-to-message', 'image-contextmenu'])
 
 const { state } = useImStore()
 const isElectron = typeof window !== 'undefined' && !!window.electronAPI?.isElectron
@@ -187,16 +207,23 @@ const isUnsupportedVersion = computed(() => {
 
 const textSegments = computed(() => splitTextWithColorEmojis(props.msg?.content || ''))
 
+const isPureEmojiMessage = computed(() => {
+  const segs = textSegments.value
+  if (segs.length === 0 || segs.length > 4) return false
+  return segs.every((s) => s.type === 'emoji' || (s.type === 'text' && !s.value.trim()))
+})
+
 function formatForwardItemPreview(item) {
   if (!item) return ''
+  if (item.isSticker) return '[自定义表情]'
   if (item.msgType === 'image') return '[图片]'
   if (item.msgType === 'mixed') {
     const cnt = Array.isArray(item.images) ? item.images.length : 0
-    return item.content ? `[${cnt}张图片] ${item.content}` : `[${cnt}张图片]`
+    return item.content ? `[${cnt}张图片] ${formatEmojiPreviewText(item.content)}` : `[${cnt}张图片]`
   }
   if (item.msgType === 'file') return `[文件] ${item.fileName || ''}`
   if (item.msgType === 'forward') return `[聊天记录] ${item.forwardTitle || item.content || ''}`
-  return item.content || ''
+  return formatEmojiPreviewText(item.content || '')
 }
 
 function openSavedFolder() {

@@ -67,7 +67,6 @@
         <div class="flex-1 overflow-y-auto px-8 pb-6 pt-0.5 text-[13px] space-y-4">
           <!-- Tab 1: System Settings -->
           <template v-if="activeTab === 'system'">
-            <div class="text-[18px] font-semibold text-[#1F2329]">系统设置</div>
 
             <!-- 1. 绑定网卡 & 2. 默认端口 -->
             <div class="grid grid-cols-3 gap-3">
@@ -164,7 +163,7 @@
                 <input
                   v-model="newSubnet"
                   type="text"
-                  placeholder="例如：192.168.10.0/24"
+                  placeholder="直接输入网段前缀即可，如：172.16 或 192.168.10"
                   class="flex-1 rounded-[4px] border border-[#E5E6EB] px-3 py-1.5 font-mono text-[12.5px] focus:border-[#2F7CF6] focus:outline-none"
                   @keyup.enter="addSubnet"
                 />
@@ -193,7 +192,7 @@
                 </span>
               </div>
               <div class="text-[11px] text-[#8F959E]">
-                提示：跨网段自动扫段需填写精确到 /21 ~ /24 的网段（如 172.26.1.0/24）；/12 或 /16 仅用于接收白名单校验。
+                支持简写前缀，无需记忆斜杠和 0：例如输入 <span class="font-mono text-[#5C6B7F]">172.16</span> 自动识别为 172.16.0.0/16，输入 <span class="font-mono text-[#5C6B7F]">192.168.10</span> 自动识别为 192.168.10.0/24。
               </div>
             </div>
 
@@ -208,7 +207,6 @@
 
           <!-- Tab: 兼容配置 -->
           <template v-else-if="activeTab === 'compat'">
-            <div class="text-[18px] font-semibold text-[#1F2329]">兼容配置</div>
 
             <div class="rounded-[6px] border border-[#E5E6EB] bg-[#F7F8FA] p-3.5 space-y-3">
               <label class="flex items-center justify-between cursor-pointer">
@@ -396,7 +394,6 @@
 
           <!-- Tab: 消息通知 -->
           <template v-else-if="activeTab === 'notify'">
-            <div class="text-[18px] font-semibold text-[#1F2329]">消息通知</div>
 
             <div class="rounded-[6px] border border-[#E5E6EB] bg-[#F7F8FA] p-4 space-y-3.5 text-[13px]">
               <label class="flex items-center justify-between cursor-pointer">
@@ -451,7 +448,6 @@
 
           <!-- Tab: 文档/文件管理 -->
           <template v-else-if="activeTab === 'files'">
-            <div class="text-[18px] font-semibold text-[#1F2329]">文档 / 文件管理</div>
 
             <div class="rounded-[6px] border border-[#E5E6EB] bg-[#F7F8FA] p-3.5 space-y-3">
               <label class="flex items-center justify-between cursor-pointer">
@@ -595,132 +591,171 @@
             </div>
           </template>
 
-          <!-- Tab: 关于 -->
-          <template v-else-if="activeTab === 'about'">
-            <div class="text-[18px] font-semibold text-[#1F2329]">关于 内网Link</div>
-            <div class="rounded-[6px] border border-[#E5E6EB] bg-[#F7F8FA] p-4 space-y-3">
+          <!-- Tab: 自定义面板 -->
+          <template v-else-if="activeTab === 'panel'">
+            <div class="rounded-[8px] border border-[#E5E6EB] bg-[#F7F9FC] p-4 space-y-3">
               <div class="flex items-center justify-between">
                 <div>
-                  <div class="text-[16px] font-semibold text-[#1F2329]">内网Link (nvv-link)</div>
-                  <div class="text-[12px] text-[#8F959E]">轻量级企业内网即时通讯桌面客户端</div>
+                  <div class="text-[13.5px] font-semibold text-[#1F2329]">左侧边栏快捷功能</div>
+                  <div class="mt-0.5 text-[12px] text-[#8F959E]">
+                    选择需要直接显示在左侧导航栏底部的快捷按钮；其余功能仍可在左下角「菜单」中找到。
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  class="shrink-0 rounded-[4px] border border-[#DCE1E8] bg-white px-2.5 py-1 text-[12px] text-[#5C6B7F] hover:bg-[#F5F6F7]"
+                  @click="resetNavPanelDefaults"
+                >
+                  恢复默认
+                </button>
+              </div>
+            </div>
+
+            <div class="mt-3 space-y-2">
+              <label
+                v-for="opt in navPanelOptions"
+                :key="opt.id"
+                class="flex items-center justify-between rounded-[6px] border border-[#E5E6EB] bg-white px-3.5 py-2.5 cursor-pointer hover:bg-[#F9FAFB] transition"
+              >
+                <div>
+                  <div class="text-[13px] font-medium text-[#1F2329]">{{ opt.label }}</div>
+                  <div class="text-[11.5px] text-[#8F959E]">{{ opt.desc }}</div>
+                </div>
+                <input
+                  type="checkbox"
+                  :checked="isNavPanelItemEnabled(opt.id)"
+                  class="h-4 w-4 rounded accent-[#2F7CF6]"
+                  @change="toggleNavPanelItem(opt.id)"
+                />
+              </label>
+            </div>
+          </template>
+
+          <!-- Tab: 关于 -->
+          <template v-else-if="activeTab === 'about'">
+            <!-- Centered Brand Hero Section -->
+            <div class="flex flex-col items-center text-center rounded-[8px] border border-[#E5E6EB] bg-gradient-to-b from-[#F7FAFF] to-[#FFFFFF] px-5 py-6 space-y-2.5">
+              <img
+                :src="appIconUrl"
+                alt="内网Link"
+                class="h-16 w-16 drop-shadow-md"
+              />
+              <div class="flex items-center gap-2 pt-1">
+                <span class="text-[17px] font-semibold text-[#1F2329]">内网Link (nvv-link)</span>
+                <span class="rounded bg-[#EEF5FF] px-2 py-0.5 font-mono text-[11.5px] font-medium text-[#2F7CF6]">
+                  v{{ desktopInfo.version || '1.0.0' }}
+                </span>
+              </div>
+              <div class="text-[12px] text-[#5C6B7F]">轻量级企业内网即时通讯桌面客户端</div>
+              <p class="max-w-[440px] text-[12px] leading-[1.65] text-[#8F959E]">
+                专为企业局域网与国产统信 UOS / Windows 桌面环境打造，开箱即用、无需部署中心服务器，支持点对点高效沟通、Snipaste 风格高清截图与飞鸽传书互通。
+              </p>
+              <div class="flex items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  :disabled="checkingUpdate"
+                  class="rounded-[5px] bg-[#2F7CF6] px-3.5 py-1.5 text-[12px] text-white hover:bg-[#246BE0] disabled:opacity-50 transition shadow-sm"
+                  @click="handleCheckUpdate"
+                >
+                  {{ checkingUpdate ? '检查中...' : '检查更新' }}
+                </button>
+                <button
+                  type="button"
+                  class="rounded-[5px] border border-[#E5E6EB] bg-white px-3.5 py-1.5 text-[12px] text-[#5C6B7F] hover:bg-[#F5F6F7] transition"
+                  @click="openGuide"
+                >
+                  查看功能引导
+                </button>
+              </div>
+              <label v-if="isElectron" class="flex items-center gap-2 pt-1 text-[11.5px] text-[#5C6B7F] cursor-pointer">
+                <input v-model="desktopCfg.autoCheckUpdate" type="checkbox" class="h-3.5 w-3.5 rounded text-[#2F7CF6]" />
+                <span>自动低频检查更新（每日最多一次，纯内网环境静默跳过）</span>
+              </label>
+            </div>
+
+            <!-- Update Banner if new version found -->
+            <div
+              v-if="state.updateInfo?.hasUpdate"
+              class="rounded-[6px] border border-amber-200 bg-amber-50 p-3.5 text-[12px] space-y-2"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-semibold text-amber-900">
+                  发现新版本 v{{ state.updateInfo.latestVersion }}（{{ state.updateInfo.source === 'gitee' ? 'Gitee' : 'GitHub' }}）
+                </span>
                 <div class="flex items-center gap-2">
                   <button
+                    v-if="hasUnreadUpdate"
                     type="button"
-                    :disabled="checkingUpdate"
-                    class="rounded border border-[#2F7CF6] bg-white px-2.5 py-1 text-[11.5px] text-[#2F7CF6] hover:bg-[#EEF5FF] disabled:opacity-50 transition"
-                    @click="handleCheckUpdate"
+                    class="text-[11px] text-amber-700 hover:underline"
+                    @click="handleIgnoreUpdate(state.updateInfo.latestVersion)"
                   >
-                    {{ checkingUpdate ? '检查中...' : '检查更新' }}
+                    忽略此版本
                   </button>
-                  <button
-                    type="button"
-                    class="rounded border border-[#E5E6EB] bg-white px-2.5 py-1 text-[11.5px] text-[#5C6B7F] hover:bg-[#F5F6F7] transition"
-                    @click="openGuide"
+                  <a
+                    :href="state.updateInfo.url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="rounded bg-[#2F7CF6] px-2.5 py-1 text-[11.5px] text-white hover:bg-[#246BE0] transition"
                   >
-                    查看功能引导
-                  </button>
-                  <span class="rounded bg-[#EEF5FF] px-2.5 py-1 font-mono text-[12px] font-medium text-[#2F7CF6]">
-                    v{{ desktopInfo.version || '1.0.0' }}
-                  </span>
+                    前往下载
+                  </a>
                 </div>
               </div>
-
-              <!-- Update Banner if new version found -->
-              <div
-                v-if="state.updateInfo?.hasUpdate"
-                class="rounded-[5px] border border-amber-200 bg-amber-50 p-3 text-[12px] space-y-2"
-              >
-                <div class="flex items-center justify-between gap-2">
-                  <span class="font-semibold text-amber-900">
-                    发现新版本 v{{ state.updateInfo.latestVersion }}（{{ state.updateInfo.source === 'gitee' ? 'Gitee' : 'GitHub' }}）
-                  </span>
-                  <div class="flex items-center gap-2">
-                    <button
-                      v-if="hasUnreadUpdate"
-                      type="button"
-                      class="text-[11px] text-amber-700 hover:underline"
-                      @click="handleIgnoreUpdate(state.updateInfo.latestVersion)"
-                    >
-                      忽略此版本
-                    </button>
-                    <a
-                      :href="state.updateInfo.url"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="rounded bg-[#2F7CF6] px-2.5 py-1 text-[11.5px] text-white hover:bg-[#246BE0] transition"
-                    >
-                      前往下载
-                    </a>
-                  </div>
-                </div>
-                <div v-if="state.updateInfo.notes" class="max-h-24 overflow-y-auto whitespace-pre-wrap text-[11.5px] text-amber-800/90">
-                  {{ state.updateInfo.notes }}
-                </div>
+              <div v-if="state.updateInfo.notes" class="max-h-24 overflow-y-auto whitespace-pre-wrap text-[11.5px] text-amber-800/90">
+                {{ state.updateInfo.notes }}
               </div>
+            </div>
 
-              <label v-if="isElectron" class="flex items-center justify-between border-t border-[#E5E6EB] pt-2.5 text-[12px] text-[#4E5969] cursor-pointer">
-                <span>自动低频检查更新（每日最多一次，纯内网环境静默跳过）</span>
-                <input v-model="desktopCfg.autoCheckUpdate" type="checkbox" class="h-4 w-4 rounded text-[#2F7CF6]" />
-              </label>
-              <p class="text-[12.5px] leading-[1.65] text-[#4E5969]">
-                专为企业局域网与国产统信 UOS / Windows 桌面环境打造的轻量级三栏式即时通讯工具，开箱即用、无需部署中心服务器。
-              </p>
+            <!-- Core Features -->
+            <div class="rounded-[6px] border border-[#E5E6EB] bg-[#F7F8FA] p-4 space-y-2">
+              <div class="text-[12.5px] font-semibold text-[#1F2329]">核心功能</div>
+              <ul class="list-disc pl-4 text-[12px] leading-[1.65] text-[#4E5969] space-y-1">
+                <li>免服务器局域网自动发现与直连通讯（UDP 广播 + 单播扫段 + 简化白名单网段）</li>
+                <li>微信式分片增量本地存储，独立媒体目录与按需加载，长时运行低内存占用</li>
+                <li>单聊与群聊（群公告、群主管理、逐条/合并转发、引用、撤回重编、@提醒、已读回执）</li>
+                <li>兼容飞鸽传书 / 飞秋 / 内网通（2425 端口）双向文字与文件互通</li>
+                <li>Snipaste 风格 1:1 高清截屏标注、放大镜取色与桌面置顶贴图</li>
+                <li>趣味互动（拍一拍碎屏特效、整窗抖动）、锁屏保护与多图独立预览窗口</li>
+              </ul>
+            </div>
 
-              <!-- Core Features -->
-              <div class="border-t border-[#E5E6EB] pt-2.5 space-y-1.5">
-                <div class="text-[12px] font-semibold text-[#1F2329]">核心功能</div>
-                <ul class="list-disc pl-4 text-[12px] leading-[1.6] text-[#4E5969] space-y-0.5">
-                  <li>免服务器局域网自动发现与直连通讯（UDP 广播 + 单播扫段 + 白名单网段）</li>
-                  <li>单聊与群聊（群公告、群主踢人/解散、消息转发、引用、撤回重编、@提醒、已读/未读回执）</li>
-                  <li>兼容飞鸽传书 / 飞秋 / 内网通（2425 端口）双向文字与文件互通</li>
-                  <li>区域截屏标注（跨会话待发送区）、拖拽/流式大文件传输与按对方 IP 归档</li>
-                  <li>趣味互动（拍一拍碎屏特效、自定义后缀、整窗抖动及 30 秒防骚扰冷却）</li>
-                  <li>全局聚合搜索、锁屏密码保护，适配统信 UOS 与 Windows 双平台</li>
-                </ul>
-              </div>
-
-              <!-- Open Source Repositories -->
-              <div class="border-t border-[#E5E6EB] pt-2.5 space-y-1.5 text-[12px]">
-                <div class="font-semibold text-[#1F2329]">开源地址</div>
-                <div class="flex flex-col gap-1">
-                  <div class="flex items-center gap-1.5">
-                    <span class="text-[#8F959E] w-12 shrink-0">GitHub:</span>
-                    <a
-                      href="https://github.com/SuperMory/nvv-link"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="text-[#2F7CF6] hover:underline break-all"
-                    >
-                      https://github.com/SuperMory/nvv-link
-                    </a>
-                  </div>
-                  <div class="flex items-center gap-1.5">
-                    <span class="text-[#8F959E] w-12 shrink-0">Gitee:</span>
-                    <a
-                      href="https://gitee.com/mzh5544/nvv-link"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="text-[#2F7CF6] hover:underline break-all"
-                    >
-                      https://gitee.com/mzh5544/nvv-link
-                    </a>
-                  </div>
+            <!-- Open Source Repositories -->
+            <div class="rounded-[6px] border border-[#E5E6EB] bg-[#F7F8FA] p-4 space-y-2 text-[12px]">
+              <div class="text-[12.5px] font-semibold text-[#1F2329]">开源地址</div>
+              <div class="flex flex-col gap-1.5">
+                <div class="flex items-center gap-2">
+                  <span class="text-[#8F959E] w-14 shrink-0">GitHub:</span>
+                  <a
+                    href="https://github.com/SuperMory/nvv-link"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="text-[#2F7CF6] hover:underline break-all"
+                  >
+                    https://github.com/SuperMory/nvv-link
+                  </a>
+                </div>
+                <div class="flex items-center gap-2">
+                  <span class="text-[#8F959E] w-14 shrink-0">Gitee:</span>
+                  <a
+                    href="https://gitee.com/mzh5544/nvv-link"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="text-[#2F7CF6] hover:underline break-all"
+                  >
+                    https://gitee.com/mzh5544/nvv-link
+                  </a>
                 </div>
               </div>
-
               <div class="border-t border-[#E5E6EB] pt-2.5 text-[11.5px] text-[#8F959E] space-y-1">
                 <div>作者：Mory &lt;mory88@126.com&gt;</div>
                 <div>开源协议：MIT License（允许商用，须保留原作者版权声明）</div>
-                <div>运行平台：{{ desktopInfo.platform }} ({{ desktopInfo.arch }})</div>
-                <div>技术栈：Vue 3 · TailwindCSS · Electron · 离线内网专用</div>
+                <div>运行平台：{{ desktopInfo.platform }} ({{ desktopInfo.arch }}) · Vue 3 · Electron</div>
               </div>
             </div>
           </template>
 
           <!-- Tab 2: Personal Profile -->
           <template v-else-if="activeTab === 'profile'">
-            <div class="text-[18px] font-semibold text-[#1F2329]">个人名片与状态</div>
             <div class="rounded-[6px] border border-[#E5E6EB] bg-[#F7F8FA] p-3 space-y-2.5">
               <div class="flex items-center justify-between">
                 <div class="flex items-center gap-3">
@@ -728,7 +763,7 @@
                     type="button"
                     class="group relative rounded-[4px] overflow-hidden cursor-pointer ring-1 ring-black/10 hover:ring-[#2F7CF6] transition"
                     title="点击更换头像"
-                    @click="showAvatarPicker = !showAvatarPicker"
+                    @click="showAvatarPicker = true"
                   >
                     <Avatar
                       :name="form.name || state.currentUser.name"
@@ -739,16 +774,16 @@
                   </button>
                   <div>
                     <div class="text-[12.5px] font-medium text-[#1F2329]">头像设置</div>
-                    <div class="text-[11px] text-[#8F959E]">点击左侧头像或右侧按钮从 30 款头像中选择</div>
+                    <div class="text-[11px] text-[#8F959E]">点击左侧头像或右侧按钮从 88 款头像中选择</div>
                   </div>
                 </div>
                 <div class="flex items-center gap-1.5">
                   <button
                     type="button"
                     class="rounded border border-[#2F7CF6] bg-white px-2.5 py-1 text-[11px] text-[#2F7CF6] hover:bg-[#EEF5FF] transition"
-                    @click="showAvatarPicker = !showAvatarPicker"
+                    @click="showAvatarPicker = true"
                   >
-                    {{ showAvatarPicker ? '收起列表' : '更换头像' }}
+                    更换头像
                   </button>
                   <button
                     v-if="form.avatar"
@@ -760,22 +795,13 @@
                   </button>
                 </div>
               </div>
-              <div
-                v-if="showAvatarPicker"
-                class="grid grid-cols-10 gap-1.5 max-h-[140px] overflow-y-auto p-1.5 bg-white rounded border border-[#E5E6EB]"
-              >
-                <button
-                  v-for="preset in AVATAR_PRESETS"
-                  :key="preset.id"
-                  type="button"
-                  class="relative flex h-9 w-9 items-center justify-center rounded overflow-hidden border-2 transition hover:scale-105"
-                  :class="form.avatar === preset.id ? 'border-[#2F7CF6] ring-2 ring-[#2F7CF6]/30' : 'border-transparent'"
-                  :title="preset.name"
-                  @click="form.avatar = preset.id; showAvatarPicker = false"
-                >
-                  <img :src="preset.url" :alt="preset.name" class="h-full w-full object-cover" draggable="false" />
-                </button>
-              </div>
+              <AvatarPickerModal
+                v-model="showAvatarPicker"
+                :selected="form.avatar"
+                :fallback-name="form.name || state.currentUser.name"
+                :fallback-color="state.currentUser.avatarColor"
+                @select="form.avatar = $event"
+              />
             </div>
             <div class="grid grid-cols-2 gap-3">
               <div>
@@ -853,7 +879,6 @@
 
           <!-- Tab 3: Communication Mode & Cache -->
           <template v-else-if="activeTab === 'mode'">
-            <div class="text-[18px] font-semibold text-[#1F2329]">运行模式与数据管理</div>
 
             <div class="grid grid-cols-1 gap-2.5">
               <button
@@ -903,17 +928,14 @@
         <!-- Footer -->
         <div class="flex shrink-0 justify-between items-center border-t border-[#F0F1F5] bg-[#FAFAFB] px-6 py-2.5">
           <div class="flex items-center gap-1.5 text-[11.5px] text-[#8F959E]">
-            <span>本机 IP：{{ state.currentUser.ip }}</span>
-            <button
-              v-if="state.currentUser.ip"
-              type="button"
-              class="inline-flex items-center gap-0.5 rounded border border-[#E5E6EB] bg-white px-1.5 py-0.5 text-[10.5px] text-[#5C6B7F] hover:border-[#2F7CF6] hover:text-[#2F7CF6] transition"
-              title="复制本机 IP"
-              @click="copySelfIp"
-            >
-              <Copy class="h-3 w-3" />
-              复制
-            </button>
+            <span>
+              本机 IP：<button
+                type="button"
+                class="font-mono hover:text-[#2F7CF6] hover:underline cursor-pointer"
+                title="点击复制本机 IP"
+                @click="copySelfIp"
+              >{{ state.currentUser.ip || '-' }}</button>
+            </span>
             <span>· 平台：{{ desktopInfo.platform }} ({{ desktopInfo.arch }})</span>
           </div>
           <div class="flex gap-2.5">
@@ -940,10 +962,12 @@
 
 <script setup>
 import { ref, reactive, watch, onMounted, onUnmounted } from 'vue'
-import { X, Settings2, User, Radio, FolderOpen, Info, Share2, Bell, Copy } from 'lucide-vue-next'
+import { X, Settings2, User, Radio, FolderOpen, Info, Share2, Bell, Copy, LayoutGrid } from 'lucide-vue-next'
 import Avatar from './Avatar.vue'
-import { AVATAR_PRESETS } from '../utils/avatarPresets'
+import AvatarPickerModal from './AvatarPickerModal.vue'
 import { useImStore } from '../stores/useImStore'
+import { formatHMS as formatTimeShort, formatBackupStamp } from '../utils/time'
+import appIconUrl from '../assets/app-icon.png'
 
 const props = defineProps({
   standalone: { type: Boolean, default: false }
@@ -1068,7 +1092,16 @@ const tabs = [
   { id: 'notify', label: '消息通知', icon: Bell },
   { id: 'files', label: '文档/文件管理', icon: FolderOpen },
   { id: 'mode', label: '运行模式', icon: Radio },
+  { id: 'panel', label: '自定义面板', icon: LayoutGrid },
   { id: 'about', label: '关于', icon: Info }
+]
+
+const navPanelOptions = [
+  { id: 'status', label: '局域网状态', desc: '显示局域网连通状态指示与快捷切换入口' },
+  { id: 'refresh', label: '刷新', desc: '一键刷新局域网在线成员与网络状态' },
+  { id: 'lock', label: '锁定界面', desc: '快速锁定客户端界面，保护桌面隐私' },
+  { id: 'chatFiles', label: '聊天文件', desc: '在左侧栏直接固定「聊天文件」管理入口' },
+  { id: 'support', label: '支持作者', desc: '在左侧栏固定支持作者入口' }
 ]
 
 const statusChoices = [
@@ -1109,8 +1142,28 @@ const desktopCfg = reactive({
   showHotkey: 'Alt+W',
   screenshotHotkey: 'Alt+A',
   autoCheckUpdate: true,
-  whitelistSubnets: ['192.168.0.0/16', '10.0.0.0/8', '172.16.0.0/12']
+  whitelistSubnets: ['192.168.0.0/16', '10.0.0.0/8', '172.16.0.0/12'],
+  navPanelItems: ['status', 'refresh', 'lock']
 })
+
+function isNavPanelItemEnabled(id) {
+  return Array.isArray(desktopCfg.navPanelItems) && desktopCfg.navPanelItems.includes(id)
+}
+
+function toggleNavPanelItem(id) {
+  const list = Array.isArray(desktopCfg.navPanelItems) ? desktopCfg.navPanelItems.slice() : ['status', 'refresh', 'lock']
+  const idx = list.indexOf(id)
+  if (idx >= 0) {
+    list.splice(idx, 1)
+  } else {
+    list.push(id)
+  }
+  desktopCfg.navPanelItems = list
+}
+
+function resetNavPanelDefaults() {
+  desktopCfg.navPanelItems = ['status', 'refresh', 'lock']
+}
 
 const desktopInfo = reactive({
   platform: 'web',
@@ -1135,13 +1188,6 @@ function formatBytesShort(bytes = 0) {
   return `${(n / (1024 * 1024)).toFixed(2)} MB`
 }
 
-function formatTimeShort(ms = 0) {
-  if (!ms) return ''
-  const d = new Date(ms)
-  const pad = (v) => String(v).padStart(2, '0')
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
-}
-
 async function refreshDesktopSettings() {
   if (!isElectron) return
   try {
@@ -1153,6 +1199,9 @@ async function refreshDesktopSettings() {
     Object.assign(desktopCfg, cfg)
     if (!Array.isArray(desktopCfg.whitelistSubnets)) {
       desktopCfg.whitelistSubnets = ['192.168.0.0/16']
+    }
+    if (!Array.isArray(desktopCfg.navPanelItems)) {
+      desktopCfg.navPanelItems = ['status', 'refresh', 'lock']
     }
     desktopInfo.platform = info.platform
     desktopInfo.arch = info.arch
@@ -1329,21 +1378,37 @@ function recordHotkey(e, field) {
   }
 }
 
+function normalizeSubnetInput(raw) {
+  let s = String(raw || '').trim()
+  if (!s) return ''
+  if (!s.includes('/')) {
+    s = s.replace(/\.\*+$/, '').replace(/\.+$/, '')
+    const segs = s.split('.').filter((p) => p.length > 0)
+    if (segs.length === 0 || segs.length > 4) return ''
+    if (segs.some((p) => !/^\d{1,3}$/.test(p) || Number(p) > 255)) return ''
+    if (segs.length === 1) return `${segs[0]}.0.0.0/8`
+    if (segs.length === 2) return `${segs[0]}.${segs[1]}.0.0/16`
+    if (segs.length === 3) return `${segs[0]}.${segs[1]}.${segs[2]}.0/24`
+    const last = Number(segs[3])
+    return last === 0 ? `${segs[0]}.${segs[1]}.${segs[2]}.0/24` : `${segs.join('.')}/32`
+  }
+  const cidrPattern = /^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}$/
+  if (!cidrPattern.test(s)) return ''
+  const [ipPart, prefixStr] = s.split('/')
+  const prefix = Number(prefixStr)
+  if (Number.isNaN(prefix) || prefix < 0 || prefix > 32) return ''
+  if (ipPart.split('.').some((p) => Number(p) > 255)) return ''
+  return s
+}
+
 function addSubnet() {
-  const val = newSubnet.value.trim()
-  if (!val) return
-  const cidrPattern = /^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?$/
-  if (!cidrPattern.test(val)) {
-    showToast('网段格式不正确，示例：192.168.10.0/24')
+  const normalized = normalizeSubnetInput(newSubnet.value)
+  if (!normalized) {
+    showToast('网段格式不正确，可直接输入如：172.16、192.168.10 或 172.26.1.0/24')
     return
   }
-  const normalized = val.includes('/') ? val : `${val}/24`
-  const prefixNum = Number(normalized.split('/')[1])
   if (!desktopCfg.whitelistSubnets.includes(normalized)) {
     desktopCfg.whitelistSubnets.push(normalized)
-  }
-  if (prefixNum < 21) {
-    showToast(`已添加 ${normalized}；跨网段全量扫段建议精确到 /21 ~ /24（如 172.26.1.0/24）`)
   }
   newSubnet.value = ''
 }
@@ -1378,9 +1443,7 @@ async function handleExportBackup() {
     const json = JSON.stringify(backup, null, 2)
     const blob = new Blob([json], { type: 'application/json;charset=utf-8' })
     const url = URL.createObjectURL(blob)
-    const d = new Date()
-    const pad = (n) => String(n).padStart(2, '0')
-    const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`
+    const stamp = formatBackupStamp()
     const a = document.createElement('a')
     a.href = url
     a.download = `nvv-link-backup-${stamp}.json`
@@ -1439,7 +1502,8 @@ async function saveAll() {
         desktopFlags: {
           lockPassword: desktopCfg.lockPassword || '',
           enableTypingIndicator: desktopCfg.enableTypingIndicator !== false,
-          autoCheckUpdate: desktopCfg.autoCheckUpdate !== false
+          autoCheckUpdate: desktopCfg.autoCheckUpdate !== false,
+          navPanelItems: Array.isArray(desktopCfg.navPanelItems) ? desktopCfg.navPanelItems.slice() : ['status', 'refresh', 'lock']
         },
         server: {
           mode: form.mode,
@@ -1452,6 +1516,9 @@ async function saveAll() {
     updateProfile(profilePayload)
     state.lockPassword = desktopCfg.lockPassword || ''
     state.enableTypingIndicator = desktopCfg.enableTypingIndicator !== false
+    if (Array.isArray(desktopCfg.navPanelItems)) {
+      state.navPanelItems = desktopCfg.navPanelItems.slice()
+    }
     if (!state.enableTypingIndicator) {
       state.typingBySession = {}
     }

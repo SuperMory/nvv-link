@@ -14,6 +14,32 @@
     </Transition>
   </div>
   <div
+    v-else-if="isSupportWindow"
+    class="relative h-screen w-screen overflow-hidden bg-white text-[#1F2329]"
+  >
+    <SponsorModal :standalone="true" />
+  </div>
+  <div
+    v-else-if="isChatFilesWindow"
+    class="relative h-screen w-screen overflow-hidden bg-white text-[#1F2329]"
+  >
+    <ChatFilesModal :standalone="true" />
+    <Transition name="fade">
+      <div
+        v-if="state.toastMessage"
+        class="pointer-events-none fixed left-1/2 top-5 z-[60] -translate-x-1/2 rounded-md bg-[#1F2329]/85 px-4 py-2 text-[12.5px] text-white shadow-lg"
+      >
+        {{ state.toastMessage }}
+      </div>
+    </Transition>
+  </div>
+  <div
+    v-else-if="isUpdateWindow"
+    class="relative h-screen w-screen overflow-hidden bg-white text-[#1F2329]"
+  >
+    <UpdateModal :standalone="true" />
+  </div>
+  <div
     v-else
     class="relative flex h-screen w-screen overflow-hidden bg-[#F5F6F7] text-[#1F2329]"
     :class="isAppShaking ? 'app-shake' : ''"
@@ -42,6 +68,7 @@
     <ForwardDetailModal />
     <OnboardingModal />
     <UpdateModal />
+    <ChatFilesModal />
 
     <!-- Toast Notification -->
     <Transition name="fade">
@@ -72,12 +99,16 @@ import ForwardMessageModal from './components/ForwardMessageModal.vue'
 import ForwardDetailModal from './components/ForwardDetailModal.vue'
 import OnboardingModal from './components/OnboardingModal.vue'
 import UpdateModal from './components/UpdateModal.vue'
+import ChatFilesModal from './components/ChatFilesModal.vue'
 import { useImStore } from './stores/useImStore'
 
 const { state, initStore, initSettingsWindowState } = useImStore()
-const isSettingsWindow =
-  typeof window !== 'undefined' &&
-  new URLSearchParams(window.location.search).get('window') === 'settings'
+const windowType =
+  typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('window') || '' : ''
+const isSettingsWindow = windowType === 'settings'
+const isSupportWindow = windowType === 'support'
+const isChatFilesWindow = windowType === 'chat-files'
+const isUpdateWindow = windowType === 'update'
 const isAppShaking = ref(false)
 let shakeTimer = null
 
@@ -99,7 +130,7 @@ watch(
 onMounted(() => {
   if (isSettingsWindow) {
     initSettingsWindowState()
-  } else {
+  } else if (!isSupportWindow && !isChatFilesWindow && !isUpdateWindow) {
     initStore()
   }
 })

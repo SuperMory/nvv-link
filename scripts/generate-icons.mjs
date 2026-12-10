@@ -4,8 +4,15 @@ import zlib from 'zlib'
 import { fileURLToPath } from 'url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const iconDir = path.resolve(__dirname, '../build/icons')
+const rootDir = path.resolve(__dirname, '..')
+const iconDir = path.join(rootDir, 'build/icons')
+const pubDir = path.join(rootDir, 'public')
+const assetsDir = path.join(rootDir, 'src/assets')
+const sourcePngPath = path.join(rootDir, 'build/icon-source.png')
+
 fs.mkdirSync(iconDir, { recursive: true })
+fs.mkdirSync(pubDir, { recursive: true })
+fs.mkdirSync(assetsDir, { recursive: true })
 
 // CRC32 helper for PNG chunks
 const crcTable = new Uint32Array(256)
@@ -40,8 +47,8 @@ function encodePng(width, height, rgba) {
   const ihdr = Buffer.alloc(13)
   ihdr.writeUInt32BE(width, 0)
   ihdr.writeUInt32BE(height, 4)
-  ihdr[8] = 8 // bit depth
-  ihdr[9] = 6 // RGBA
+  ihdr[8] = 8
+  ihdr[9] = 6
   ihdr[10] = 0
   ihdr[11] = 0
   ihdr[12] = 0
@@ -49,7 +56,7 @@ function encodePng(width, height, rgba) {
   const stride = width * 4 + 1
   const raw = Buffer.alloc(stride * height)
   for (let y = 0; y < height; y++) {
-    raw[y * stride] = 0 // filter none
+    raw[y * stride] = 0
     rgba.copy(raw, y * stride + 1, y * width * 4, (y + 1) * width * 4)
   }
   const compressed = zlib.deflateSync(raw, { level: 9 })
@@ -62,87 +69,118 @@ function encodePng(width, height, rgba) {
   ])
 }
 
-function drawIcon(size) {
-  const buf = Buffer.alloc(size * size * 4)
-  const pad = size * 0.06
-  const r = size * 0.22
-  const min = pad
-  const max = size - pad
-
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const idx = (y * size + x) * 4
-      // Signed distance to rounded rect
-      const cx = Math.max(min + r, Math.min(max - r, x + 0.5))
-      const cy = Math.max(min + r, Math.min(max - r, y + 0.5))
-      const dx = x + 0.5 - cx
-      const dy = y + 0.5 - cy
-      const inRect =
-        x + 0.5 >= min &&
-        x + 0.5 <= max &&
-        y + 0.5 >= min &&
-        y + 0.5 <= max &&
-        (x + 0.5 >= min + r && x + 0.5 <= max - r
-          ? true
-          : y + 0.5 >= min + r && y + 0.5 <= max - r
-            ? true
-            : dx * dx + dy * dy <= r * r)
-
-      if (!inRect) {
-        buf[idx] = 0
-        buf[idx + 1] = 0
-        buf[idx + 2] = 0
-        buf[idx + 3] = 0
-        continue
-      }
-
-      // Corporate gradient blue (#2F7CF6 -> #1F62D6)
-      const t = (x + y) / (2 * size)
-      let cr = Math.round(47 - t * 16)
-      let cg = Math.round(124 - t * 26)
-      let cb = Math.round(246 - t * 32)
-      let ca = 255
-
-      // White speech bubble in center
-      const nx = (x + 0.5) / size
-      const ny = (y + 0.5) / size
-      const ex = (nx - 0.5) / 0.28
-      const ey = (ny - 0.47) / 0.22
-      const inBubble = ex * ex + ey * ey <= 1.0
-      // Speech tail triangle bottom-left
-      const inTail =
-        nx >= 0.30 &&
-        nx <= 0.45 &&
-        ny >= 0.62 &&
-        ny <= 0.75 &&
-        ny - 0.62 <= (0.45 - nx) * 0.9
-
-      if (inBubble || inTail) {
-        cr = 255
-        cg = 255
-        cb = 255
-      }
-
-      // 3 blue dots inside bubble
-      const dotR = 0.036
-      const dots = [0.39, 0.5, 0.61]
-      for (const d of dots) {
-        const ddx = nx - d
-        const ddy = ny - 0.47
-        if (ddx * ddx + ddy * ddy <= dotR * dotR) {
-          cr = 47
-          cg = 124
-          cb = 246
-        }
-      }
-
-      buf[idx] = cr
-      buf[idx + 1] = cg
-      buf[idx + 2] = cb
-      buf[idx + 3] = ca
+function decodePngRgba(pngBuf) {
+  let offset = 8
+  let width = 0
+  let height = 0
+  let colorType = 6
+  const idatChunks = []
+  while (offset + 8 <= pngBuf.length) {
+    const length = pngBuf.readUInt32BE(offset)
+    const type = pngBuf.toString('ascii', offset + 4, offset + 8)
+    const data = pngBuf.subarray(offset + 8, offset + 8 + length)
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0)
+      height = data.readUInt32BE(4)
+      colorType = data[9]
+    } else if (type === 'IDAT') {
+      idatChunks.push(data)
+    } else if (type === 'IEND') {
+      break
+    }
+    offset += 12 + length
+  }
+  const raw = zlib.inflateSync(Buffer.concat(idatChunks))
+  const bpp = colorType === 6 ? 4 : 3
+  const stride = width * bpp + 1
+  const out = Buffer.alloc(width * height * 4)
+  const paeth = (a, b, c) => {
+    const p = a + b - c
+    const pa = Math.abs(p - a)
+    const pb = Math.abs(p - b)
+    const pc = Math.abs(p - c)
+    if (pa <= pb && pa <= pc) return a
+    if (pb <= pc) return b
+    return c
+  }
+  const recon = Buffer.alloc(width * height * bpp)
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * stride]
+    const rowOff = y * width * bpp
+    const prevOff = (y - 1) * width * bpp
+    for (let x = 0; x < width * bpp; x++) {
+      const val = raw[y * stride + 1 + x]
+      const left = x >= bpp ? recon[rowOff + x - bpp] : 0
+      const up = y > 0 ? recon[prevOff + x] : 0
+      const upLeft = y > 0 && x >= bpp ? recon[prevOff + x - bpp] : 0
+      let cur = val
+      if (filter === 1) cur = (val + left) & 0xff
+      else if (filter === 2) cur = (val + up) & 0xff
+      else if (filter === 3) cur = (val + ((left + up) >> 1)) & 0xff
+      else if (filter === 4) cur = (val + paeth(left, up, upLeft)) & 0xff
+      recon[rowOff + x] = cur
+    }
+    for (let px = 0; px < width; px++) {
+      const sIdx = rowOff + px * bpp
+      const dIdx = (y * width + px) * 4
+      out[dIdx] = recon[sIdx]
+      out[dIdx + 1] = recon[sIdx + 1]
+      out[dIdx + 2] = recon[sIdx + 2]
+      out[dIdx + 3] = bpp === 4 ? recon[sIdx + 3] : 255
     }
   }
-  return encodePng(size, size, buf)
+  return { width, height, rgba: out }
+}
+
+function resizeRgbaBilinear(src, targetSize) {
+  const { width: sw, height: sh, rgba } = src
+  const dst = Buffer.alloc(targetSize * targetSize * 4)
+  const scaleX = sw / targetSize
+  const scaleY = sh / targetSize
+  for (let dy = 0; dy < targetSize; dy++) {
+    for (let dx = 0; dx < targetSize; dx++) {
+      // Box/super-sampled average for crisp downscaling and bilinear fallback for upscaling
+      const xStart = dx * scaleX
+      const xEnd = (dx + 1) * scaleX
+      const yStart = dy * scaleY
+      const yEnd = (dy + 1) * scaleY
+      const ix0 = Math.max(0, Math.floor(xStart))
+      const ix1 = Math.min(sw - 1, Math.floor(xEnd))
+      const iy0 = Math.max(0, Math.floor(yStart))
+      const iy1 = Math.min(sh - 1, Math.floor(yEnd))
+      let r = 0
+      let g = 0
+      let b = 0
+      let a = 0
+      let wSum = 0
+      for (let sy = iy0; sy <= iy1; sy++) {
+        const wy = Math.min(yEnd, sy + 1) - Math.max(yStart, sy)
+        if (wy <= 0) continue
+        for (let sx = ix0; sx <= ix1; sx++) {
+          const wx = Math.min(xEnd, sx + 1) - Math.max(xStart, sx)
+          if (wx <= 0) continue
+          const w = wx * wy
+          const idx = (sy * sw + sx) * 4
+          const sa = rgba[idx + 3] / 255
+          r += rgba[idx] * sa * w
+          g += rgba[idx + 1] * sa * w
+          b += rgba[idx + 2] * sa * w
+          a += rgba[idx + 3] * w
+          wSum += w
+        }
+      }
+      const dIdx = (dy * targetSize + dx) * 4
+      if (wSum > 0 && a > 0) {
+        const outA = a / wSum
+        const factor = outA / 255
+        dst[dIdx] = Math.min(255, Math.round(r / wSum / factor))
+        dst[dIdx + 1] = Math.min(255, Math.round(g / wSum / factor))
+        dst[dIdx + 2] = Math.min(255, Math.round(b / wSum / factor))
+        dst[dIdx + 3] = Math.min(255, Math.round(outA))
+      }
+    }
+  }
+  return dst
 }
 
 function buildIco(pngEntries) {
@@ -171,23 +209,34 @@ function buildIco(pngEntries) {
   return Buffer.concat([header, ...dirEntries, ...pngEntries.map((e) => e.data)])
 }
 
+if (!fs.existsSync(sourcePngPath)) {
+  throw new Error(`Missing source icon PNG: ${sourcePngPath}`)
+}
+
+const master = decodePngRgba(fs.readFileSync(sourcePngPath))
 const sizes = [16, 32, 48, 64, 128, 256, 512]
 const pngMap = {}
 for (const s of sizes) {
-  const png = drawIcon(s)
+  const rgba = resizeRgbaBilinear(master, s)
+  const png = encodePng(s, s, rgba)
   pngMap[s] = png
   fs.writeFileSync(path.join(iconDir, `${s}x${s}.png`), png)
 }
 
 fs.writeFileSync(path.join(iconDir, 'icon.png'), pngMap[512])
 fs.writeFileSync(path.join(iconDir, 'tray.png'), pngMap[32])
-fs.writeFileSync(
-  path.join(iconDir, 'icon.ico'),
-  buildIco([
-    { size: 32, data: pngMap[32] },
-    { size: 48, data: pngMap[48] },
-    { size: 256, data: pngMap[256] }
-  ])
-)
 
-console.log('Generated PNG & ICO icons in build/icons')
+const icoBuf = buildIco([
+  { size: 16, data: pngMap[16] },
+  { size: 32, data: pngMap[32] },
+  { size: 48, data: pngMap[48] },
+  { size: 256, data: pngMap[256] }
+])
+fs.writeFileSync(path.join(iconDir, 'icon.ico'), icoBuf)
+
+fs.writeFileSync(path.join(pubDir, '256x256.png'), pngMap[256])
+fs.writeFileSync(path.join(pubDir, 'tray.png'), pngMap[32])
+fs.writeFileSync(path.join(pubDir, 'icon.ico'), icoBuf)
+fs.writeFileSync(path.join(assetsDir, 'app-icon.png'), pngMap[256])
+
+console.log('Generated multi-size PNG, ICO & UI assets from build/icon-source.png')

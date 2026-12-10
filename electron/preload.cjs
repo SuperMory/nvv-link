@@ -65,6 +65,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('screenshot:captured', handler)
   },
   openPathInFolder: (p) => ipcRenderer.invoke('shell:open-path', p),
+  openFileDirect: (p) => ipcRenderer.invoke('shell:open-file', p),
+  listChatFiles: () => ipcRenderer.invoke('desktop:list-chat-files'),
   getFilePath: (file) => {
     try {
       return webUtils.getPathForFile(file) || file?.path || ''
@@ -73,7 +75,26 @@ contextBridge.exposeInMainWorld('electronAPI', {
     }
   },
   // Serverless LAN P2P discovery & messaging
-  openImageWindow: (url) => ipcRenderer.invoke('window:open-image', url),
+  openImageWindow: (payload) => ipcRenderer.invoke('window:open-image', toPlain(payload)),
+  onImagePreviewAction: (cb) => {
+    const handler = (_event, action) => cb(action)
+    ipcRenderer.on('image-preview:action', handler)
+    return () => ipcRenderer.removeListener('image-preview:action', handler)
+  },
+  openSupportWindow: () => ipcRenderer.invoke('window:open-support'),
+  closeSupportWindow: () => ipcRenderer.invoke('window:close-support'),
+  openChatFilesWindow: () => ipcRenderer.invoke('window:open-chat-files'),
+  closeChatFilesWindow: () => ipcRenderer.invoke('window:close-chat-files'),
+  minimizeChatFilesWindow: () => ipcRenderer.invoke('window:minimize-chat-files'),
+  toggleMaxChatFilesWindow: () => ipcRenderer.invoke('window:toggle-max-chat-files'),
+  openUpdateWindow: (payload) => ipcRenderer.invoke('window:open-update', toPlain(payload)),
+  closeUpdateWindow: () => ipcRenderer.invoke('window:close-update'),
+  getUpdateInitInfo: () => ipcRenderer.invoke('update:get-init-info'),
+  onUpdateInfo: (cb) => {
+    const handler = (_event, info) => cb(info)
+    ipcRenderer.on('update:info', handler)
+    return () => ipcRenderer.removeListener('update:info', handler)
+  },
   openSettingsWindow: (payload) => ipcRenderer.invoke('window:open-settings', toPlain(payload)),
   closeSettingsWindow: () => ipcRenderer.invoke('window:close-settings'),
   getSettingsInitState: () => ipcRenderer.invoke('settings:get-init-state'),

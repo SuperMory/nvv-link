@@ -44,18 +44,16 @@
         </div>
         <div class="flex justify-between gap-2">
           <span class="text-[#8F959E] shrink-0">内网 IP</span>
-          <span class="flex items-center gap-1 font-mono text-[#1F2329] truncate">
-            <span>{{ user.ip || '-' }}</span>
-            <button
-              v-if="user.ip"
-              type="button"
-              class="inline-flex items-center rounded p-0.5 text-[#8F959E] hover:bg-[#EAEBEE] hover:text-[#2F7CF6] transition"
-              title="复制 IP"
-              @click.stop="copyIp(user.ip)"
-            >
-              <Copy class="h-3 w-3" />
-            </button>
-          </span>
+          <button
+            v-if="user.ip"
+            type="button"
+            class="font-mono text-[#1F2329] hover:text-[#2F7CF6] hover:underline cursor-pointer truncate text-right"
+            title="点击复制 IP"
+            @click.stop="copyIp(user.ip)"
+          >
+            {{ user.ip }}
+          </button>
+          <span v-else class="font-mono text-[#1F2329] truncate">-</span>
         </div>
         <div class="flex justify-between gap-2">
           <span class="text-[#8F959E] shrink-0">协议类型</span>
@@ -97,7 +95,7 @@
 
 <script setup>
 import { computed } from 'vue'
-import { X, Copy } from 'lucide-vue-next'
+import { X } from 'lucide-vue-next'
 import Avatar from './Avatar.vue'
 import { useImStore } from '../stores/useImStore'
 

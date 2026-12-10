@@ -335,30 +335,35 @@
       </button>
 
       <template v-if="showOnlineGroup">
-        <div
-          v-for="contact in onlineContacts"
-          :key="contact.id"
-          class="flex h-[56px] cursor-pointer items-center gap-2.5 px-3 hover:bg-[#EAEBEE] transition-colors"
-          @click="openOrCreateDm(contact)"
-        >
-          <div class="relative shrink-0">
-            <Avatar :name="contact.name" :color="contact.avatarColor" :avatar="contact.avatar" :size="36" />
-            <span class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#F5F6F7] bg-emerald-500" />
+        <template v-for="group in onlineContactGroups" :key="`online-${group.letter}`">
+          <div class="mx-3 mt-1.5 mb-0.5 border-b border-[#EAECEF] pb-1 text-[11.5px] font-medium text-[#8F959E]">
+            {{ group.letter }}
           </div>
+          <div
+            v-for="contact in group.items"
+            :key="contact.id"
+            class="flex h-[56px] cursor-pointer items-center gap-2.5 px-3 hover:bg-[#EAEBEE] transition-colors"
+            @click="openOrCreateDm(contact)"
+          >
+            <div class="relative shrink-0">
+              <Avatar :name="contact.name" :color="contact.avatarColor" :avatar="contact.avatar" :size="36" />
+              <span class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#F5F6F7] bg-emerald-500" />
+            </div>
 
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center justify-between gap-1">
-              <span class="truncate text-[13.5px] font-medium text-[#1F2329]">
-                {{ contact.name }}
-              </span>
-              <span class="text-[10.5px] text-emerald-600 shrink-0">在线</span>
-            </div>
-            <div class="truncate text-[11.5px] text-[#8F959E]">
-              {{ contact.dept || '内网部门' }}
-              <span v-if="contact.ip" class="text-[#BBBFC4]"> · {{ contact.ip }}</span>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center justify-between gap-1">
+                <span class="truncate text-[13.5px] font-medium text-[#1F2329]">
+                  {{ contact.name }}
+                </span>
+                <span class="text-[10.5px] text-emerald-600 shrink-0">在线</span>
+              </div>
+              <div class="truncate text-[11.5px] text-[#8F959E]">
+                {{ contact.dept || '内网部门' }}
+                <span v-if="contact.ip" class="text-[#BBBFC4]"> · {{ contact.ip }}</span>
+              </div>
             </div>
           </div>
-        </div>
+        </template>
       </template>
 
       <!-- Offline Contacts Collapsible Group -->
@@ -377,30 +382,35 @@
       </button>
 
       <template v-if="showOfflineGroup">
-        <div
-          v-for="contact in offlineContacts"
-          :key="contact.id"
-          class="flex h-[56px] cursor-pointer items-center gap-2.5 px-3 opacity-75 hover:bg-[#EAEBEE] transition-colors"
-          @click="openOrCreateDm(contact)"
-        >
-          <div class="relative shrink-0">
-            <Avatar :name="contact.name" :color="contact.avatarColor" :avatar="contact.avatar" :size="36" />
-            <span class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#F5F6F7] bg-slate-300" />
+        <template v-for="group in offlineContactGroups" :key="`offline-${group.letter}`">
+          <div class="mx-3 mt-1.5 mb-0.5 border-b border-[#EAECEF] pb-1 text-[11.5px] font-medium text-[#8F959E]">
+            {{ group.letter }}
           </div>
+          <div
+            v-for="contact in group.items"
+            :key="contact.id"
+            class="flex h-[56px] cursor-pointer items-center gap-2.5 px-3 opacity-75 hover:bg-[#EAEBEE] transition-colors"
+            @click="openOrCreateDm(contact)"
+          >
+            <div class="relative shrink-0">
+              <Avatar :name="contact.name" :color="contact.avatarColor" :avatar="contact.avatar" :size="36" />
+              <span class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#F5F6F7] bg-slate-300" />
+            </div>
 
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center justify-between gap-1">
-              <span class="truncate text-[13.5px] font-medium text-[#5C6B7F]">
-                {{ contact.name }}
-              </span>
-              <span class="text-[10.5px] text-[#8F959E] shrink-0">离线</span>
-            </div>
-            <div class="truncate text-[11.5px] text-[#8F959E]">
-              {{ contact.dept || '内网部门' }}
-              <span v-if="contact.ip" class="text-[#BBBFC4]"> · {{ contact.ip }}</span>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center justify-between gap-1">
+                <span class="truncate text-[13.5px] font-medium text-[#5C6B7F]">
+                  {{ contact.name }}
+                </span>
+                <span class="text-[10.5px] text-[#8F959E] shrink-0">离线</span>
+              </div>
+              <div class="truncate text-[11.5px] text-[#8F959E]">
+                {{ contact.dept || '内网部门' }}
+                <span v-if="contact.ip" class="text-[#BBBFC4]"> · {{ contact.ip }}</span>
+              </div>
             </div>
           </div>
-        </div>
+        </template>
       </template>
     </div>
 
@@ -494,6 +504,7 @@ import Avatar from './Avatar.vue'
 import { useImStore } from '../stores/useImStore'
 import { formatSessionTime } from '../utils/time'
 import { useResizable } from '../utils/resizable'
+import { groupContactsByPinyinInitial } from '../utils/contacts'
 
 const {
   size: sessionListWidth,
@@ -593,6 +604,8 @@ const showOnlineGroup = ref(true)
 const showOfflineGroup = ref(true)
 const onlineContacts = computed(() => filteredContacts.value.filter((c) => c.online))
 const offlineContacts = computed(() => filteredContacts.value.filter((c) => !c.online))
+const onlineContactGroups = computed(() => groupContactsByPinyinInitial(onlineContacts.value))
+const offlineContactGroups = computed(() => groupContactsByPinyinInitial(offlineContacts.value))
 
 const trimmedSearchQuery = computed(() => state.searchQuery.trim())
 const searchContacts = computed(() => (trimmedSearchQuery.value ? filteredContacts.value : []))

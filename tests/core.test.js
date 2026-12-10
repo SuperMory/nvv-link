@@ -1,6 +1,18 @@
 import { describe, it, expect, vi } from 'vitest'
 import zlib from 'zlib'
-import { formatSessionTime, formatMessageTime, shouldShowTimestamp, formatFileSize } from '../src/utils/time'
+import {
+  formatSessionTime,
+  formatMessageTime,
+  formatHM,
+  formatHMS,
+  formatBeijingDate,
+  formatFileDate,
+  formatFileGroupLabel,
+  formatBackupStamp,
+  isSameDay,
+  shouldShowTimestamp,
+  formatFileSize
+} from '../src/utils/time'
 import { getAvatarColor, getShortName } from '../src/utils/avatar'
 import { createMockState } from '../src/services/mockData'
 import { buildArArchive, buildTarGz } from '../scripts/build-deb.mjs'
@@ -34,6 +46,35 @@ describe('Time formatting & grouping utilities', () => {
     expect(formatSessionTime(now - 10 * 1000)).toBe('刚刚')
     expect(formatSessionTime(now - 3 * 60 * 1000)).toBe('3分钟前')
     expect(formatMessageTime(now)).toMatch(/^\d{2}:\d{2}$/)
+  })
+
+  it('always formats timestamps in Beijing Time (UTC+8)', () => {
+    // 2026-12-10 02:21:48 UTC === 2026-12-10 10:21:48 Beijing Time
+    const bjMorning = Date.UTC(2026, 11, 10, 2, 21, 48)
+    // 2026-12-09 16:30:00 UTC === 2026-12-10 00:30:00 Beijing Time (same Beijing day!)
+    const bjMidnight = Date.UTC(2026, 11, 9, 16, 30, 0)
+    // 2026-12-09 15:50:00 UTC === 2026-12-09 23:50:00 Beijing Time (yesterday in Beijing!)
+    const bjYesterday = Date.UTC(2026, 11, 9, 15, 50, 0)
+
+    expect(formatHM(bjMorning)).toBe('10:21')
+    expect(formatHMS(bjMorning)).toBe('10:21:48')
+    expect(formatBeijingDate(bjMorning)).toBe('2026-12-10')
+    expect(formatBeijingDate(bjMidnight)).toBe('2026-12-10')
+    expect(formatBeijingDate(bjYesterday)).toBe('2026-12-09')
+    expect(formatBackupStamp(bjMorning)).toBe('20261210-1021')
+
+    expect(isSameDay(bjMorning, bjMidnight)).toBe(true)
+    expect(isSameDay(bjMorning, bjYesterday)).toBe(false)
+
+    expect(formatMessageTime(bjMidnight, bjMorning)).toBe('00:30')
+    expect(formatMessageTime(bjYesterday, bjMorning)).toBe('昨天 23:50')
+    expect(formatSessionTime(bjMidnight, bjMorning)).toBe('00:30')
+    expect(formatSessionTime(bjYesterday, bjMorning)).toBe('昨天')
+
+    expect(formatFileDate(bjMidnight, bjMorning)).toBe('00:30')
+    expect(formatFileDate(bjYesterday, bjMorning)).toBe('2026年12月9日')
+    expect(formatFileGroupLabel(bjMidnight, bjMorning)).toBe('今天')
+    expect(formatFileGroupLabel(bjYesterday, bjMorning)).toBe('2026年12月')
   })
 })
 
@@ -154,11 +195,12 @@ describe('IM store exports', () => {
 })
 
 describe('Avatar presets, version check & color emojis', () => {
-  it('provides 30 unique preset avatars and updates profile avatar', () => {
-    expect(AVATAR_PRESETS.length).toBe(30)
+  it('provides 88 unique preset avatars and updates profile avatar', () => {
+    expect(AVATAR_PRESETS.length).toBe(88)
     const ids = new Set(AVATAR_PRESETS.map((a) => a.id))
-    expect(ids.size).toBe(30)
+    expect(ids.size).toBe(88)
     expect(resolveAvatarUrl('preset-01')).toContain('data:image/svg+xml')
+    expect(resolveAvatarUrl('preset-88')).toContain('data:image/svg+xml')
 
     const store = useImStore()
     store.updateProfile({ avatar: 'preset-03' })

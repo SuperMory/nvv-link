@@ -5,15 +5,8 @@
     @click.self="state.profileModalUser = null"
   >
     <div class="w-full max-w-[340px] rounded-lg border border-[#E5E6EB] bg-white shadow-2xl overflow-hidden">
-      <div class="flex h-[46px] items-center justify-between border-b border-[#E5E6EB] px-4">
+      <div class="flex h-[46px] items-center border-b border-[#E5E6EB] px-4">
         <span class="text-[14px] font-semibold text-[#1F2329]">个人资料</span>
-        <button
-          type="button"
-          class="rounded p-1 text-[#8F959E] hover:bg-[#F5F6F7] hover:text-[#1F2329]"
-          @click="state.profileModalUser = null"
-        >
-          <X class="h-4 w-4" />
-        </button>
       </div>
 
       <div class="p-5 space-y-4">
@@ -53,18 +46,16 @@
           </div>
           <div class="flex justify-between">
             <span class="text-[#8F959E]">内网 IP</span>
-            <span class="flex items-center gap-1.5 font-mono text-[#1F2329]">
-              <span>{{ state.profileModalUser.ip || '-' }}</span>
-              <button
-                v-if="state.profileModalUser.ip"
-                type="button"
-                class="inline-flex items-center rounded p-0.5 text-[#8F959E] hover:bg-[#EAEBEE] hover:text-[#2F7CF6] transition"
-                title="复制 IP"
-                @click="copyIp(state.profileModalUser.ip)"
-              >
-                <Copy class="h-3.5 w-3.5" />
-              </button>
-            </span>
+            <button
+              v-if="state.profileModalUser.ip"
+              type="button"
+              class="font-mono text-[#1F2329] hover:text-[#2F7CF6] hover:underline cursor-pointer"
+              title="点击复制 IP"
+              @click="copyIp(state.profileModalUser.ip)"
+            >
+              {{ state.profileModalUser.ip }}
+            </button>
+            <span v-else class="font-mono text-[#1F2329]">-</span>
           </div>
           <div class="flex justify-between">
             <span class="text-[#8F959E]">协议类型</span>
@@ -95,21 +86,13 @@
           </div>
         </div>
 
-        <div class="flex gap-2">
+        <div v-if="state.profileModalUser.id !== state.currentUser.id" class="flex">
           <button
-            v-if="state.profileModalUser.id !== state.currentUser.id"
             type="button"
             class="flex-1 rounded-[4px] bg-[#2F7CF6] py-2 text-[13px] font-medium text-white hover:bg-[#246BE0] transition"
             @click="startDm"
           >
             发送消息
-          </button>
-          <button
-            type="button"
-            class="flex-1 rounded-[4px] border border-[#E5E6EB] py-2 text-[13px] text-[#5C6B7F] hover:bg-[#F5F6F7] transition"
-            @click="state.profileModalUser = null"
-          >
-            关闭
           </button>
         </div>
       </div>
@@ -119,7 +102,7 @@
 
 <script setup>
 import { computed } from 'vue'
-import { X, Copy } from 'lucide-vue-next'
+import { X } from 'lucide-vue-next'
 import Avatar from './Avatar.vue'
 import { useImStore } from '../stores/useImStore'
 

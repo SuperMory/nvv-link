@@ -1,6 +1,6 @@
 {
   "name": "nvv-link",
-  "version": "1.1.11",
+  "version": "1.1.18",
   "description": "轻量级企业内网即时通讯桌面客户端（适配统信 UOS x86_64 / arm64 与 Windows）",
   "homepage": "https://github.com/SuperMory/nvv-link",
   "author": "Mory <mory88@126.com>",
@@ -26,8 +26,6 @@
   },
   "dependencies": {
     "iconv-lite": "^0.6.3",
-    "lucide-vue-next": "^0.468.0",
-    "vue": "^3.5.13",
     "ws": "^8.18.0"
   },
   "devDependencies": {
@@ -36,10 +34,12 @@
     "concurrently": "^9.1.0",
     "electron": "^33.2.1",
     "electron-builder": "^25.1.8",
+    "lucide-vue-next": "^0.468.0",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.17",
     "vite": "^6.0.11",
     "vitest": "^2.1.8",
+    "vue": "^3.5.13",
     "wait-on": "^8.0.1"
   }
 }

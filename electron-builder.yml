@@ -13,8 +13,14 @@ files:
   - server/index.js
   - package.json
   - "!**/*.map"
+  - "!node_modules/lucide-vue-next/**"
+  - "!node_modules/vue/**"
 
 asar: true
+compression: maximum
+electronLanguages:
+  - zh-CN
+  - en-US
 
 linux:
   executableName: nvv-link
