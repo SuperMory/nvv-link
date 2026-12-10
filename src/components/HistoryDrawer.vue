@@ -147,7 +147,7 @@
 import { ref, computed } from 'vue'
 import { X, Search, FileText } from 'lucide-vue-next'
 import { useImStore } from '../stores/useImStore'
-import { formatMessageTime } from '../utils/time'
+import { formatMessageTime, formatBeijingDate } from '../utils/time'
 import { useResizable } from '../utils/resizable'
 
 const {
@@ -197,14 +197,6 @@ const senderOptions = computed(() => {
   return Array.from(map.values())
 })
 
-function formatLocalDate(ts) {
-  const d = new Date(ts)
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
-
 function resetFilters() {
   keyword.value = ''
   filterType.value = 'all'
@@ -220,7 +212,7 @@ const results = computed(() => {
     .filter((m) => !m.recalled && m.msgType !== 'system')
     .filter((m) => (filterType.value === 'all' ? true : filterType.value === 'image' ? m.msgType === 'image' || m.msgType === 'mixed' : m.msgType === filterType.value))
     .filter((m) => (senderFilter.value === 'all' ? true : m.senderId === senderFilter.value))
-    .filter((m) => (dateFilter.value ? formatLocalDate(m.timestamp) === dateFilter.value : true))
+    .filter((m) => (dateFilter.value ? formatBeijingDate(m.timestamp) === dateFilter.value : true))
     .filter((m) => {
       if (!q) return true
       return (

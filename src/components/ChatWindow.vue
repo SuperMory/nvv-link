@@ -22,20 +22,13 @@
         <WindowControls />
       </div>
       <div class="flex flex-1 items-center justify-center">
-        <!-- Minimalist WeCom-style Light Grey Bubble Logo -->
-        <svg
-          class="h-24 w-24 text-[#E3E5E9]"
-          viewBox="0 0 100 100"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-        >
-          <path
-            d="M50 16C28.46 16 11 30.86 11 49.2C11 59.58 16.58 68.84 25.35 74.92L21.5 86.5L35.42 80.12C39.96 81.6 44.88 82.4 50 82.4C71.54 82.4 89 67.54 89 49.2C89 30.86 71.54 16 50 16Z"
-            stroke="currentColor"
-            stroke-width="6.5"
-            stroke-linejoin="round"
-          />
-        </svg>
+        <!-- Minimalist Brand Watermark Logo -->
+        <img
+          :src="appIconUrl"
+          alt="内网Link"
+          draggable="false"
+          class="h-24 w-24 rounded-[22px] opacity-20 grayscale select-none pointer-events-none"
+        />
       </div>
     </template>
 
@@ -63,17 +56,15 @@
             <span class="inline-flex items-center gap-1 rounded bg-[#EAEBEE] px-1.5 py-0.5 text-[11px] text-[#646A73] shrink-0">
               <Building2 class="h-3 w-3 text-[#8F959E]" />
               {{ peerContact?.dept || '内网同事' }}
-              <template v-if="peerContact?.ip">
-                <span> · {{ peerContact.ip }}</span>
-                <button
-                  type="button"
-                  class="ml-0.5 inline-flex items-center rounded p-0.5 text-[#8F959E] hover:bg-[#DFE1E5] hover:text-[#1F2329] transition"
-                  title="复制对方 IP"
-                  @click.stop="copyIpAddress(peerContact.ip)"
-                >
-                  <Copy class="h-3 w-3" />
-                </button>
-              </template>
+              <button
+                v-if="peerContact?.ip"
+                type="button"
+                class="font-mono hover:text-[#2F7CF6] hover:underline cursor-pointer"
+                title="点击复制对方 IP"
+                @click.stop="copyIpAddress(peerContact.ip)"
+              >
+                · {{ peerContact.ip }}
+              </button>
             </span>
             <span
               v-if="peerVersionTip"
@@ -323,6 +314,7 @@
                   :msg="msg"
                   @preview-image="state.previewImageUrl = $event"
                   @jump-to-message="jumpToMessage"
+                  @image-contextmenu="openImageContextMenu"
                 />
               </div>
             </div>
@@ -353,13 +345,15 @@
             </div>
             <div class="flex min-w-0 max-w-[65%] items-end gap-1.5">
               <!-- Sent/Read/Unread/Failed Status (DingTalk Style) -->
-              <span
+              <button
                 v-if="msg.status === 'failed' || msg.pendingOffline"
-                class="mb-1.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#FA5151] text-white"
-                title="对方离线/未送达，上线后将自动重发"
+                type="button"
+                class="mb-1.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#FA5151] text-white hover:bg-[#E03E3E] transition cursor-pointer"
+                title="发送失败（对方离线或未送达），点击手动重发"
+                @click.stop="resendMessage(activeSession.id, msg.id)"
               >
                 <AlertCircle class="h-3 w-3" :stroke-width="2.5" />
-              </span>
+              </button>
               <button
                 v-else-if="activeSession.type === 'group'"
                 type="button"
@@ -397,6 +391,7 @@
                   :msg="msg"
                   @preview-image="state.previewImageUrl = $event"
                   @jump-to-message="jumpToMessage"
+                  @image-contextmenu="openImageContextMenu"
                 />
               </div>
             </div>
@@ -490,29 +485,38 @@
         <!-- WeChat-Style Emoji & Favorite Stickers Popover -->
         <div
           v-if="showEmojiPicker"
-          class="absolute bottom-[calc(100%+4px)] left-3 z-30 w-[336px] rounded-lg border border-[#E5E6EB] bg-white shadow-xl overflow-hidden"
+          class="absolute bottom-[calc(100%+4px)] left-3 z-30 w-[392px] rounded-lg border border-[#E5E6EB] bg-white shadow-xl overflow-hidden"
           @click.stop
         >
-          <div class="h-[220px] overflow-y-auto p-2.5">
+          <div class="h-[268px] overflow-y-auto p-3">
             <template v-if="emojiTab === 'basic'">
-              <div class="mb-1.5 text-[11px] font-medium text-[#8F959E]">基础表情</div>
+              <div class="mb-2 flex items-center gap-1.5 flex-wrap">
+                <button
+                  v-for="cat in EMOJI_CATEGORIES"
+                  :key="cat.id"
+                  type="button"
+                  class="rounded-full px-2.5 py-0.5 text-[11px] transition"
+                  :class="emojiCategory === cat.id ? 'bg-[#EEF5FF] text-[#2F7CF6] font-medium' : 'bg-[#F5F6F7] text-[#5C6B7F] hover:text-[#1F2329]'"
+                  @click="emojiCategory = cat.id"
+                >
+                  {{ cat.label }}
+                </button>
+              </div>
               <div class="grid grid-cols-8 gap-1">
                 <button
-                  v-for="emoji in EMOJI_LIST"
-                  :key="emoji"
+                  v-for="item in filteredBasicEmojis"
+                  :key="item.token"
                   type="button"
-                  class="flex h-8 w-8 items-center justify-center rounded hover:bg-[#F5F6F7] transition"
-                  :title="emoji"
-                  @click="insertEmoji(emoji)"
+                  class="flex h-9 w-9 items-center justify-center rounded hover:bg-[#F5F6F7] transition"
+                  :title="`${item.label} ${item.token}`"
+                  @click="insertEmoji(item)"
                 >
                   <img
-                    v-if="COLOR_EMOJI_MAP[emoji]"
-                    :src="COLOR_EMOJI_MAP[emoji]"
-                    :alt="emoji"
-                    class="h-5 w-5 pointer-events-none"
+                    :src="item.src"
+                    :alt="item.token"
+                    class="h-[24px] w-[24px] pointer-events-none"
                     draggable="false"
                   />
-                  <span v-else class="text-[18px]">{{ emoji }}</span>
                 </button>
               </div>
             </template>
@@ -752,31 +756,21 @@
           </button>
         </div>
 
-        <!-- Pending Images / Screenshots in Input Draft Area -->
+        <!-- Rich Color-Emoji Composer with Inline Pending Images/Files -->
         <div
-          v-if="state.pendingImages.length > 0"
-          class="mx-4 mb-1.5 rounded-[4px] border border-[#E5E6EB] bg-[#F7F8FA] px-2.5 py-1.5 space-y-1.5"
+          class="flex-1 w-full overflow-y-auto px-4 py-1.5 cursor-text"
+          @click="focusComposer"
         >
-          <div class="flex items-center justify-between text-[11px] text-[#8F959E]">
-            <span>待发送图片 ({{ state.pendingImages.length }} 张，按 Enter 或点击发送)</span>
-            <button
-              v-if="state.pendingImages.length > 1"
-              type="button"
-              class="text-[#8F959E] hover:text-[#FA5151]"
-              @click="clearPendingImages()"
-            >
-              清空
-            </button>
-          </div>
-          <div class="flex flex-wrap gap-2 max-h-24 overflow-y-auto pt-0.5">
+          <div class="flex flex-wrap items-center gap-2 min-h-full content-start">
             <div
               v-for="img in state.pendingImages"
               :key="img.id"
-              class="relative group shrink-0"
+              class="relative group inline-flex shrink-0 items-center"
+              @click.stop
             >
               <img
                 :src="img.dataUrl"
-                class="h-14 w-16 cursor-pointer rounded border border-[#E5E6EB] object-cover bg-white"
+                class="h-12 w-14 cursor-pointer rounded border border-[#E5E6EB] object-cover bg-[#F7F8FA]"
                 title="点击查看大图"
                 @click="state.previewImageUrl = img.dataUrl"
               />
@@ -789,28 +783,49 @@
                 ×
               </button>
             </div>
+
+            <div
+              v-for="f in state.pendingFiles"
+              :key="f.id"
+              class="inline-flex shrink-0 items-center gap-1.5 rounded-[5px] border border-[#E5E6EB] bg-[#F7F8FA] px-2.5 py-1.5 text-[12px] text-[#1F2329] max-w-[230px]"
+              @click.stop
+            >
+              <FolderOpen class="h-3.5 w-3.5 shrink-0 text-[#2F7CF6]" />
+              <span class="truncate">{{ f.fileName }}</span>
+              <span class="shrink-0 text-[10.5px] text-[#8F959E]">({{ formatFileSize(f.fileSize) }})</span>
+              <button
+                type="button"
+                class="ml-0.5 shrink-0 text-[#8F959E] hover:text-[#FA5151]"
+                title="移除文件"
+                @click="removePendingFile(f.id)"
+              >
+                ×
+              </button>
+            </div>
+
+            <div
+              ref="textareaRef"
+              contenteditable="true"
+              role="textbox"
+              aria-multiline="true"
+              class="rich-chat-editor min-w-[140px] flex-1 break-words whitespace-pre-wrap border-0 bg-white py-0.5 text-[14px] leading-[1.55] text-[#1F2329] focus:outline-none selectable-text"
+              :class="state.pendingImages.length === 0 && state.pendingFiles.length === 0 ? 'w-full min-h-full' : ''"
+              :data-placeholder="composerPlaceholder"
+              @input="onTextareaInput"
+              @keydown="onTextareaKeydown"
+              @paste="onPaste"
+            />
           </div>
         </div>
-
-        <!-- Textarea -->
-        <textarea
-          ref="textareaRef"
-          v-model="draftText"
-          class="flex-1 w-full resize-none border-0 bg-white px-4 py-1 text-[14px] leading-[1.55] text-[#1F2329] placeholder-[#BBBFC4] focus:outline-none selectable-text"
-          :placeholder="activeSession.type === 'group' ? '输入消息，输入 @ 可提醒群成员，Enter 发送，Shift+Enter 换行' : '输入消息，Enter 发送，Shift+Enter 换行，Ctrl+V 可直接粘贴图片/截图'"
-          @input="onTextareaInput"
-          @keydown="onTextareaKeydown"
-          @paste="onPaste"
-        />
 
         <!-- Bottom-Right Send Button -->
         <div class="flex h-[38px] shrink-0 items-center justify-end px-4 pb-2">
           <button
             type="button"
-            :disabled="!draftText.trim() && state.pendingImages.length === 0"
+            :disabled="!draftText.trim() && state.pendingImages.length === 0 && state.pendingFiles.length === 0"
             class="rounded-[4px] px-4 py-1 text-[13px] transition"
             :class="
-              draftText.trim() || state.pendingImages.length > 0
+              draftText.trim() || state.pendingImages.length > 0 || state.pendingFiles.length > 0
                 ? 'bg-[#2F7CF6] text-white hover:bg-[#246BE0] shadow-sm cursor-pointer'
                 : 'bg-[#F5F6F7] text-[#BBBFC4] cursor-not-allowed'
             "
@@ -1144,13 +1159,22 @@
       :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
     >
       <button
-        v-if="['text', 'file', 'image'].includes(contextMenu.msg?.msgType)"
+        v-if="contextMenu.msg?.status === 'failed' || contextMenu.msg?.pendingOffline"
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#2F7CF6] hover:bg-[#EEF5FF]"
+        @click="resendContextMessage"
+      >
+        <Undo2 class="h-3.5 w-3.5" />
+        重新发送
+      </button>
+      <button
+        v-if="['text', 'file', 'image'].includes(contextMenu.msg?.msgType) || contextMenu.targetImageUrl || contextMenu.msg?.content"
         type="button"
         class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
         @click="copyContextMessage"
       >
         <Copy class="h-3.5 w-3.5 text-[#5C6B7F]" />
-        复制
+        {{ contextMenu.targetImageUrl ? '复制图片' : '复制' }}
       </button>
       <button
         v-if="contextMenu.msg?.msgType !== 'shake'"
@@ -1195,7 +1219,7 @@
         打开文件路径
       </button>
       <button
-        v-if="contextMenu.msg?.msgType === 'file'"
+        v-if="contextMenu.msg?.msgType === 'file' || contextMenu.msg?.msgType === 'image' || contextMenu.targetImageUrl"
         type="button"
         class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
         @click="saveContextFileAs"
@@ -1213,7 +1237,7 @@
         {{ activeSession.pinnedMessage?.id === contextMenu.msg?.id ? '取消置顶' : '置顶' }}
       </button>
       <button
-        v-if="contextMenu.msg?.msgType === 'image'"
+        v-if="contextMenu.msg?.msgType === 'image' || contextMenu.targetImageUrl"
         type="button"
         class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
         @click="addContextImageToStickers"
@@ -1338,9 +1362,10 @@ import WindowControls from './WindowControls.vue'
 import MessageBody from './MessageBody.vue'
 import UserProfileCard from './UserProfileCard.vue'
 import { useImStore } from '../stores/useImStore'
+import appIconUrl from '../assets/app-icon.png'
 import { formatMessageTime, shouldShowTimestamp, formatFileSize } from '../utils/time'
 import { useResizable } from '../utils/resizable'
-import { EMOJI_LIST, COLOR_EMOJI_MAP } from '../utils/colorEmojis'
+import { EMOJI_CATALOG, EMOJI_CATEGORIES, COLOR_EMOJI_MAP, splitTextWithColorEmojis } from '../utils/colorEmojis'
 import { isVersionOlderThan, MIN_FEATURE_COMPAT_VERSION } from '../utils/version'
 
 const {
@@ -1353,6 +1378,7 @@ const {
   loadMoreSessionMessages,
   getContactById,
   sendMessage,
+  resendMessage,
   sendTypingStatus,
   recallMessage,
   deleteMessage,
@@ -1376,7 +1402,10 @@ const {
   removeFavoriteSticker,
   addPendingImage,
   removePendingImage,
-  clearPendingImages
+  clearPendingImages,
+  addPendingFile,
+  removePendingFile,
+  clearPendingFiles
 } = useImStore()
 
 const {
@@ -1701,9 +1730,26 @@ watch([draftText, replyingTo], ([txt, quote]) => {
   if (state.activeSessionId) {
     setSessionDraft(state.activeSessionId, txt, quote)
   }
+  const el = textareaRef.value
+  if (el && serializeEditorToText(el) !== txt) {
+    setEditorFromText(txt)
+  }
 })
 
 const isGroupSession = computed(() => activeSession.value?.type === 'group')
+
+const composerPlaceholder = computed(() => {
+  if (state.pendingImages.length > 0 || state.pendingFiles.length > 0) {
+    return '可继续输入文字，Enter 发送'
+  }
+  return activeSession.value?.type === 'group'
+    ? '输入消息，输入 @ 可提醒群成员，Enter 发送，Shift+Enter 换行'
+    : '输入消息，Enter 发送，Shift+Enter 换行，Ctrl+V 可直接粘贴图片/截图/文件'
+})
+
+function focusComposer() {
+  textareaRef.value?.focus()
+}
 
 watch(isGroupSession, (nowGroup, prevGroup) => {
   if (nowGroup === prevGroup) return
@@ -1749,7 +1795,8 @@ function openAddMembers() {
 async function handleSendText() {
   const content = draftText.value.trim()
   const queue = state.pendingImages.slice()
-  if (!content && queue.length === 0) return
+  const fileQueue = state.pendingFiles.slice()
+  if (!content && queue.length === 0 && fileQueue.length === 0) return
 
   const mentions = []
   if (content && activeSession.value?.type === 'group') {
@@ -1765,6 +1812,7 @@ async function handleSendText() {
         id: replyingTo.value.id,
         senderName: getSenderDisplayName(replyingTo.value),
         msgType: replyingTo.value.msgType,
+        isSticker: Boolean(replyingTo.value.isSticker),
         content: replyingTo.value.content,
         images: replyingTo.value.images,
         fileName: replyingTo.value.fileName
@@ -1774,8 +1822,26 @@ async function handleSendText() {
   draftText.value = ''
   replyingTo.value = null
   clearPendingImages()
+  clearPendingFiles()
   showEmojiPicker.value = false
   showMentionPicker.value = false
+
+  // Single pasted file + optional caption -> send as one unified file message
+  if (fileQueue.length === 1 && queue.length === 0) {
+    const f = fileQueue[0]
+    await sendMessage({
+      msgType: 'file',
+      content: content || f.dataUrl || '',
+      filePath: f.filePath || '',
+      fileName: f.fileName,
+      fileSize: f.fileSize || 0,
+      mimeType: f.mimeType || '',
+      mentions,
+      quote: quoteObj
+    })
+    scrollToBottom()
+    return
+  }
 
   if (queue.length === 1 && !content) {
     const img = queue[0]
@@ -1786,14 +1852,14 @@ async function handleSendText() {
       mimeType: img.mimeType || 'image/png',
       quote: quoteObj
     })
-  } else if (queue.length === 0) {
+  } else if (queue.length === 0 && content) {
     await sendMessage({
       msgType: 'text',
       content,
       mentions,
       quote: quoteObj
     })
-  } else {
+  } else if (queue.length > 0) {
     await sendMessage({
       msgType: 'mixed',
       content,
@@ -1804,6 +1870,17 @@ async function handleSendText() {
       })),
       mentions,
       quote: quoteObj
+    })
+  }
+
+  for (const f of fileQueue) {
+    await sendMessage({
+      msgType: 'file',
+      content: f.dataUrl || '',
+      filePath: f.filePath || '',
+      fileName: f.fileName,
+      fileSize: f.fileSize || 0,
+      mimeType: f.mimeType || ''
     })
   }
   scrollToBottom()
@@ -1827,7 +1904,8 @@ async function sendFavoriteSticker(dataUrl) {
     msgType: 'image',
     content: dataUrl,
     fileName: `sticker-${Date.now()}.png`,
-    mimeType: 'image/png'
+    mimeType: 'image/png',
+    isSticker: true
   })
   scrollToBottom()
 }
@@ -1859,7 +1937,135 @@ async function sendPendingImages() {
   scrollToBottom()
 }
 
+function buildEmojiImgElement(char, svgUrl, label = '') {
+  const img = document.createElement('img')
+  img.src = svgUrl
+  img.alt = char
+  img.title = label || char
+  img.className = 'composer-emoji'
+  img.setAttribute('data-emoji', char)
+  img.setAttribute('draggable', 'false')
+  return img
+}
+
+function serializeEditorNode(node) {
+  if (!node) return ''
+  if (node.nodeType === Node.TEXT_NODE) {
+    return node.nodeValue || ''
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE) return ''
+  const tag = node.tagName
+  if (tag === 'IMG') {
+    return node.getAttribute('data-emoji') || node.getAttribute('alt') || ''
+  }
+  if (tag === 'BR') {
+    return '\n'
+  }
+  let inner = ''
+  const children = Array.from(node.childNodes)
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i]
+    if (child.nodeType === Node.ELEMENT_NODE && (child.tagName === 'DIV' || child.tagName === 'P')) {
+      if (i > 0 || inner.length > 0) {
+        if (!inner.endsWith('\n')) inner += '\n'
+      }
+      if (child.childNodes.length === 1 && child.firstChild?.tagName === 'BR') {
+        if (i === 0 && inner.length === 0) inner += '\n'
+      } else {
+        inner += serializeEditorNode(child).replace(/\n$/, '')
+      }
+    } else {
+      inner += serializeEditorNode(child)
+    }
+  }
+  return inner
+}
+
+function serializeEditorToText(el) {
+  if (!el) return ''
+  return serializeEditorNode(el)
+}
+
+function buildFragmentFromText(text) {
+  const frag = document.createDocumentFragment()
+  const str = String(text || '')
+  if (!str) return frag
+  const segments = splitTextWithColorEmojis(str)
+  for (const seg of segments) {
+    if (seg.type === 'emoji' && seg.src) {
+      frag.appendChild(buildEmojiImgElement(seg.value, seg.src, seg.label || seg.value))
+    } else {
+      const lines = seg.value.split('\n')
+      for (let i = 0; i < lines.length; i++) {
+        if (i > 0) frag.appendChild(document.createElement('br'))
+        if (lines[i]) frag.appendChild(document.createTextNode(lines[i]))
+      }
+    }
+  }
+  return frag
+}
+
+function setEditorFromText(text) {
+  const el = textareaRef.value
+  if (!el) return
+  el.innerHTML = ''
+  if (text) {
+    el.appendChild(buildFragmentFromText(text))
+  }
+}
+
+function insertNodesAtCaret(el, nodes) {
+  if (!el || !nodes || nodes.length === 0) return
+  el.focus()
+  const sel = window.getSelection()
+  if (!sel) return
+  let range
+  if (sel.rangeCount > 0 && el.contains(sel.getRangeAt(0).startContainer)) {
+    range = sel.getRangeAt(0).cloneRange()
+  } else {
+    range = document.createRange()
+    range.selectNodeContents(el)
+    range.collapse(false)
+  }
+  range.deleteContents()
+  let lastNode = null
+  for (const node of nodes) {
+    range.insertNode(node)
+    range.setStartAfter(node)
+    range.collapse(true)
+    lastNode = node
+  }
+  if (lastNode) {
+    const nextRange = document.createRange()
+    nextRange.setStartAfter(lastNode)
+    nextRange.collapse(true)
+    sel.removeAllRanges()
+    sel.addRange(nextRange)
+  }
+}
+
+function getTextBeforeCaret(el) {
+  if (!el) return draftText.value
+  const sel = window.getSelection()
+  if (!sel || sel.rangeCount === 0) return serializeEditorToText(el)
+  const activeRange = sel.getRangeAt(0)
+  if (!el.contains(activeRange.startContainer)) return serializeEditorToText(el)
+  const range = document.createRange()
+  range.setStart(el, 0)
+  range.setEnd(activeRange.startContainer, activeRange.startOffset)
+  const box = document.createElement('div')
+  box.appendChild(range.cloneContents())
+  return serializeEditorNode(box)
+}
+
 function onTextareaInput() {
+  const el = textareaRef.value
+  if (el) {
+    if (el.childNodes.length === 1 && el.firstChild?.tagName === 'BR') {
+      el.innerHTML = ''
+    }
+    draftText.value = serializeEditorToText(el)
+  }
   if (activeSession.value && draftText.value.trim().length > 0) {
     sendTypingStatus(activeSession.value.id)
   }
@@ -1867,9 +2073,7 @@ function onTextareaInput() {
     showMentionPicker.value = false
     return
   }
-  const el = textareaRef.value
-  const pos = el?.selectionStart ?? draftText.value.length
-  const before = draftText.value.slice(0, pos)
+  const before = getTextBeforeCaret(el)
   const match = before.match(/(?:^|\s)@([^@\s]*)$/)
   if (match) {
     mentionQuery.value = match[1]
@@ -1882,17 +2086,47 @@ function onTextareaInput() {
 
 function selectMentionCandidate(member) {
   const el = textareaRef.value
-  const pos = el?.selectionStart ?? draftText.value.length
-  const before = draftText.value.slice(0, pos)
-  const after = draftText.value.slice(pos)
-  const replaced = before.replace(/@([^@\s]*)$/, `@${member.name} `)
+  const sel = window.getSelection()
+  if (el && sel && sel.rangeCount > 0 && el.contains(sel.getRangeAt(0).startContainer)) {
+    const r = sel.getRangeAt(0)
+    if (r.startContainer.nodeType === Node.TEXT_NODE) {
+      const nodeText = r.startContainer.nodeValue || ''
+      const before = nodeText.slice(0, r.startOffset)
+      const m = before.match(/@([^@\s]*)$/)
+      if (m) {
+        const startIdx = r.startOffset - m[0].length
+        const replacement = `@${member.name} `
+        r.startContainer.nodeValue =
+          nodeText.slice(0, startIdx) + replacement + nodeText.slice(r.startOffset)
+        const nextRange = document.createRange()
+        const nextPos = startIdx + replacement.length
+        nextRange.setStart(r.startContainer, nextPos)
+        nextRange.collapse(true)
+        sel.removeAllRanges()
+        sel.addRange(nextRange)
+        draftText.value = serializeEditorToText(el)
+        showMentionPicker.value = false
+        nextTick(() => el.focus())
+        return
+      }
+    }
+  }
+  const fullBefore = getTextBeforeCaret(el)
+  const replaced = fullBefore.replace(/@([^@\s]*)$/, `@${member.name} `)
+  const full = serializeEditorToText(el)
+  const after = full.slice(fullBefore.length)
   draftText.value = replaced + after
   showMentionPicker.value = false
   nextTick(() => {
+    setEditorFromText(draftText.value)
     if (el) {
       el.focus()
-      const nextPos = replaced.length
-      el.setSelectionRange(nextPos, nextPos)
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      range.collapse(false)
+      const s = window.getSelection()
+      s?.removeAllRanges()
+      s?.addRange(range)
     }
   })
 }
@@ -1904,16 +2138,11 @@ function insertMentionName(name) {
     draftText.value += textToInsert
     return
   }
-  const start = el.selectionStart ?? draftText.value.length
-  const end = el.selectionEnd ?? draftText.value.length
-  const needSpace = start > 0 && !/\s/.test(draftText.value[start - 1]) ? ' ' : ''
+  const before = getTextBeforeCaret(el)
+  const needSpace = before.length > 0 && !/\s$/.test(before) ? ' ' : ''
   const finalInsert = needSpace + textToInsert
-  draftText.value = draftText.value.slice(0, start) + finalInsert + draftText.value.slice(end)
-  nextTick(() => {
-    el.focus()
-    const pos = start + finalInsert.length
-    el.setSelectionRange(pos, pos)
-  })
+  insertNodesAtCaret(el, [document.createTextNode(finalInsert)])
+  draftText.value = serializeEditorToText(el)
 }
 
 function openMemberMenu(e, member) {
@@ -2123,20 +2352,27 @@ function onTextareaKeydown(e) {
   }
 }
 
-function insertEmoji(emoji) {
+const emojiCategory = ref('all')
+const filteredBasicEmojis = computed(() =>
+  emojiCategory.value === 'all'
+    ? EMOJI_CATALOG
+    : EMOJI_CATALOG.filter((e) => e.category === emojiCategory.value)
+)
+
+function insertEmoji(item) {
+  const value = typeof item === 'string' ? item : item?.char || item?.token || ''
+  if (!value) return
   const el = textareaRef.value
   if (!el) {
-    draftText.value += emoji
+    draftText.value += value
     return
   }
-  const start = el.selectionStart ?? draftText.value.length
-  const end = el.selectionEnd ?? draftText.value.length
-  draftText.value = draftText.value.slice(0, start) + emoji + draftText.value.slice(end)
-  nextTick(() => {
-    el.focus()
-    const pos = start + emoji.length
-    el.setSelectionRange(pos, pos)
-  })
+  const src = (typeof item === 'object' && item?.src) || COLOR_EMOJI_MAP[value]
+  const node = src
+    ? buildEmojiImgElement(value, src, (typeof item === 'object' && item?.label) || value)
+    : document.createTextNode(value)
+  insertNodesAtCaret(el, [node])
+  draftText.value = serializeEditorToText(el)
 }
 
 function readFileAsDataUrl(file) {
@@ -2215,7 +2451,15 @@ async function onPaste(e) {
           })
         }
       } else {
-        await sendLocalFile(file)
+        const diskPath = window.electronAPI?.getFilePath ? window.electronAPI.getFilePath(file) : ''
+        const dataUrl = !diskPath ? await readFileAsDataUrl(file) : ''
+        addPendingFile({
+          filePath: diskPath,
+          dataUrl,
+          fileName: file.name,
+          fileSize: file.size || 0,
+          mimeType: file.type || ''
+        })
       }
     }
     return
@@ -2243,21 +2487,28 @@ async function onPaste(e) {
 
   // When no plain text is in clipboard, check OS file clipboard (Explorer / UOS File Manager) or internal copied file/image
   const plainText = e.clipboardData?.getData('text/plain') || ''
+  if (plainText) {
+    e.preventDefault()
+    const el = textareaRef.value
+    if (el) {
+      const frag = buildFragmentFromText(plainText)
+      insertNodesAtCaret(el, Array.from(frag.childNodes))
+      onTextareaInput()
+    }
+    return
+  }
   if (!plainText) {
     if (window.electronAPI?.readClipboardFiles) {
       const clipFiles = await window.electronAPI.readClipboardFiles()
       if (Array.isArray(clipFiles) && clipFiles.length > 0) {
         e.preventDefault()
         for (const f of clipFiles) {
-          await sendMessage({
-            msgType: 'file',
-            content: '',
+          addPendingFile({
             filePath: f.path,
             fileName: f.name,
             fileSize: f.size || 0
           })
         }
-        scrollToBottom()
         return
       }
     }
@@ -2270,16 +2521,16 @@ async function onPaste(e) {
           fileName: m.fileName || `image-${Date.now()}.png`,
           mimeType: m.mimeType || 'image/png'
         })
-      } else {
-        await sendMessage({
-          msgType: m.msgType,
-          content: m.content || '',
+      } else if (m.msgType === 'file') {
+        addPendingFile({
           filePath: m.savedLocalPath || m.filePath || '',
+          dataUrl: m.content || '',
           fileName: m.fileName || '',
           fileSize: m.fileSize || 0,
           mimeType: m.mimeType || ''
         })
-        scrollToBottom()
+      } else {
+        draftText.value += m.content || ''
       }
     }
   }
@@ -2330,7 +2581,9 @@ function openContextMenu(e, msg) {
     visible: true,
     x: Math.min(e.clientX, window.innerWidth - 155),
     y: Math.min(e.clientY, window.innerHeight - 180),
-    msg
+    msg,
+    targetImageUrl: '',
+    targetImageName: ''
   }
   nextTick(() => {
     const el = contextMenuRef.value
@@ -2339,6 +2592,26 @@ function openContextMenu(e, msg) {
     const h = el.offsetHeight || 160
     contextMenu.value.x = Math.max(8, Math.min(e.clientX, window.innerWidth - w - 8))
     contextMenu.value.y = Math.max(8, Math.min(e.clientY, window.innerHeight - h - 8))
+  })
+}
+
+function openImageContextMenu({ event, msg, imageUrl, fileName }) {
+  if (!msg || msg.recalled) return
+  contextMenu.value = {
+    visible: true,
+    x: Math.min(event.clientX, window.innerWidth - 155),
+    y: Math.min(event.clientY, window.innerHeight - 200),
+    msg,
+    targetImageUrl: imageUrl || '',
+    targetImageName: fileName || 'image.png'
+  }
+  nextTick(() => {
+    const el = contextMenuRef.value
+    if (!el) return
+    const w = el.offsetWidth || 150
+    const h = el.offsetHeight || 180
+    contextMenu.value.x = Math.max(8, Math.min(event.clientX, window.innerWidth - w - 8))
+    contextMenu.value.y = Math.max(8, Math.min(event.clientY, window.innerHeight - h - 8))
   })
 }
 
@@ -2354,7 +2627,16 @@ function forwardContextMessage() {
   if (contextMenu.value.msg) {
     state.forwardMode = 'individual'
     state.forwardTargetMsgs = []
-    state.forwardTargetMsg = contextMenu.value.msg
+    if (contextMenu.value.targetImageUrl && contextMenu.value.msg.msgType === 'mixed') {
+      state.forwardTargetMsg = {
+        ...contextMenu.value.msg,
+        msgType: 'image',
+        content: contextMenu.value.targetImageUrl,
+        fileName: contextMenu.value.targetImageName || 'image.png'
+      }
+    } else {
+      state.forwardTargetMsg = contextMenu.value.msg
+    }
   }
   contextMenu.value.visible = false
 }
@@ -2411,9 +2693,10 @@ function deleteSelectedMessages() {
 
 function addContextImageToStickers() {
   const msg = contextMenu.value.msg
+  const url = contextMenu.value.targetImageUrl || (msg?.msgType === 'image' ? msg.content : '')
   contextMenu.value.visible = false
-  if (msg?.msgType === 'image' && msg.content) {
-    addFavoriteSticker(msg.content)
+  if (url) {
+    addFavoriteSticker(url)
   }
 }
 
@@ -2429,23 +2712,20 @@ function closeOverlays() {
   selectedMsg.value = null
 }
 
-async function copyMessageAction(msg) {
+async function copyMessageAction(msg, overrideImageUrl = '', overrideImageName = '') {
   if (!msg) return false
-  if (msg.msgType === 'text') {
-    const text = msg.content || ''
-    if (text && navigator.clipboard) {
-      await navigator.clipboard.writeText(text).catch(() => {})
-      showToast('已复制到剪贴板')
-      return true
+  const imgUrl = overrideImageUrl || (msg.msgType === 'image' ? msg.content : '')
+  if (imgUrl && (overrideImageUrl || msg.msgType === 'image')) {
+    copiedChatMsg.value = {
+      ...msg,
+      msgType: 'image',
+      content: imgUrl,
+      fileName: overrideImageName || msg.fileName || `image-${Date.now()}.png`
     }
-    return false
-  }
-  if (msg.msgType === 'image') {
-    copiedChatMsg.value = { ...msg }
     const localPath = msg.savedLocalPath || msg.filePath || ''
     if (window.electronAPI?.writeClipboardImage) {
       await window.electronAPI.writeClipboardImage({
-        dataUrl: msg.content || '',
+        dataUrl: imgUrl,
         filePath: localPath
       })
     } else if (localPath && window.electronAPI?.writeClipboardFile) {
@@ -2453,6 +2733,15 @@ async function copyMessageAction(msg) {
     }
     showToast('已复制图片，可 Ctrl+V 粘贴到输入框')
     return true
+  }
+  if (msg.msgType === 'text' || msg.msgType === 'mixed') {
+    const text = msg.content || ''
+    if (text && navigator.clipboard) {
+      await navigator.clipboard.writeText(text).catch(() => {})
+      showToast('已复制到剪贴板')
+      return true
+    }
+    return false
   }
   if (msg.msgType === 'file') {
     copiedChatMsg.value = { ...msg }
@@ -2501,6 +2790,9 @@ onMounted(() => {
   window.addEventListener('contextmenu', closeOverlays)
   window.addEventListener('blur', closeOverlays)
   window.addEventListener('keydown', handleGlobalKeydown)
+  nextTick(() => {
+    if (draftText.value) setEditorFromText(draftText.value)
+  })
 })
 
 onUnmounted(() => {
@@ -2511,8 +2803,20 @@ onUnmounted(() => {
 })
 
 async function copyContextMessage() {
-  await copyMessageAction(contextMenu.value.msg)
+  await copyMessageAction(
+    contextMenu.value.msg,
+    contextMenu.value.targetImageUrl,
+    contextMenu.value.targetImageName
+  )
   contextMenu.value.visible = false
+}
+
+async function resendContextMessage() {
+  const msg = contextMenu.value.msg
+  contextMenu.value.visible = false
+  if (msg && activeSession.value) {
+    await resendMessage(activeSession.value.id, msg.id)
+  }
 }
 
 function deleteContextMessage() {
@@ -2554,14 +2858,19 @@ async function openContextFileFolder() {
 
 async function saveContextFileAs() {
   const msg = contextMenu.value.msg
+  const targetUrl = contextMenu.value.targetImageUrl
+  const targetName = contextMenu.value.targetImageName
   contextMenu.value.visible = false
-  if (!msg || msg.msgType !== 'file') return
+  if (!msg) return
+  if (msg.msgType !== 'file' && msg.msgType !== 'image' && !targetUrl) return
   const sourcePath = msg.savedLocalPath || msg.filePath || ''
+  const dataUrl = targetUrl || msg.content || ''
+  const fileName = targetName || msg.fileName || (msg.msgType === 'image' || targetUrl ? `image-${Date.now()}.png` : 'file.bin')
   if (window.electronAPI?.saveFileAs) {
     const res = await window.electronAPI.saveFileAs({
       sourcePath,
-      fileName: msg.fileName || 'file.bin',
-      dataUrl: msg.content || ''
+      fileName,
+      dataUrl
     })
     if (res?.ok && res.savedPath) {
       showToast(`已另存为：${res.savedPath}`)
@@ -2570,11 +2879,11 @@ async function saveContextFileAs() {
     }
     return
   }
-  const url = msg.fileUrl || msg.content
+  const url = msg.fileUrl || dataUrl
   if (url) {
     const a = document.createElement('a')
     a.href = url
-    a.download = msg.fileName || 'download'
+    a.download = fileName
     a.click()
   }
 }
@@ -2614,5 +2923,19 @@ function reEditRecalledMessage(msg) {
 :deep(img) {
   -webkit-user-drag: none;
   user-drag: none;
+}
+.rich-chat-editor:empty::before {
+  content: attr(data-placeholder);
+  color: #BBBFC4;
+  pointer-events: none;
+}
+.rich-chat-editor :deep(img.composer-emoji),
+.rich-chat-editor img.composer-emoji {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  vertical-align: -4px;
+  margin: 0 1px;
+  pointer-events: none;
 }
 </style>

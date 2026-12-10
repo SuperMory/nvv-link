@@ -2,115 +2,329 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <title>图片查看 - 内网Link</title>
+    <title>图片</title>
     <style>
-      * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
-      html, body {
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        user-select: none;
+      }
+      html,
+      body {
         width: 100vw;
         height: 100vh;
         overflow: hidden;
-        background: #1a1c20;
-        color: #fff;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #ffffff;
+        color: #1f2329;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
         display: flex;
         flex-direction: column;
       }
-      .topbar {
-        height: 44px;
-        flex-shrink: 0;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 0 16px;
-        background: rgba(0, 0, 0, 0.45);
-        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-        font-size: 12.5px;
-      }
-      .actions { display: flex; align-items: center; gap: 8px; }
-      .btn {
-        border: none;
-        border-radius: 4px;
-        padding: 5px 10px;
-        background: rgba(255, 255, 255, 0.14);
-        color: #fff;
-        font-size: 12px;
-        cursor: pointer;
-        text-decoration: none;
-      }
-      .btn:hover { background: rgba(255, 255, 255, 0.24); }
       .stage {
+        position: relative;
         flex: 1;
+        min-height: 0;
         display: flex;
         align-items: center;
         justify-content: center;
         overflow: hidden;
+        background: #ffffff;
         cursor: grab;
-        padding: 16px;
       }
-      .stage.dragging { cursor: grabbing; }
+      .stage.dragging {
+        cursor: grabbing;
+      }
       img {
-        max-width: 92vw;
-        max-height: 86vh;
-        object-fit: contain;
-        background: #fff;
-        border-radius: 4px;
-        box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
-        transition: transform 0.06s linear;
+        display: block;
+        max-width: none;
+        max-height: none;
+        transform-origin: center center;
+        transition: transform 0.08s ease-out;
+        box-shadow: 0 2px 14px rgba(0, 0, 0, 0.06);
+        image-rendering: -webkit-optimize-contrast;
+      }
+      .stage.dragging img {
+        transition: none;
+      }
+      .info-pill {
+        position: absolute;
+        top: 10px;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 3px 10px;
+        border-radius: 999px;
+        background: rgba(17, 24, 39, 0.72);
+        color: #ffffff;
+        font-size: 11.5px;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.16s ease;
+        z-index: 10;
+      }
+      .info-pill.visible {
+        opacity: 1;
+      }
+      .toolbar {
+        height: 48px;
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 0 16px;
+        background: #ffffff;
+        border-top: 1px solid #f0f1f5;
+      }
+      .btn {
+        border: none;
+        background: transparent;
+        width: 34px;
+        height: 32px;
+        border-radius: 6px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: #374151;
+        cursor: pointer;
+        transition: background 0.14s ease, color 0.14s ease;
+      }
+      .btn:hover:not(:disabled) {
+        background: #f2f3f5;
+        color: #111827;
+      }
+      .btn:disabled {
+        color: #c9cdd4;
+        cursor: not-allowed;
+      }
+      .btn svg {
+        width: 18px;
+        height: 18px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 1.7;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .sep {
+        width: 1px;
+        height: 16px;
+        background: #e5e6eb;
+        margin: 0 4px;
+      }
+      .one-to-one {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 1.4px solid currentColor;
+        border-radius: 3px;
+        padding: 1px 4px;
+        font-size: 10.5px;
+        font-weight: 600;
+        line-height: 1.1;
+        font-family: Consolas, 'Segoe UI', sans-serif;
       }
     </style>
   </head>
   <body>
-    <div class="topbar">
-      <div id="zoomLabel">滚轮缩放 · 拖拽移动 · 100%</div>
-      <div class="actions">
-        <button class="btn" id="btnOut" type="button">－ 缩小</button>
-        <button class="btn" id="btnIn" type="button">＋ 放大</button>
-        <button class="btn" id="btnReset" type="button">1:1 还原</button>
-        <a class="btn" id="btnSave" download="chat-image.png" href="#">保存图片</a>
-      </div>
-    </div>
     <div class="stage" id="stage">
-      <img id="previewImg" alt="图片预览" draggable="false" />
+      <img id="previewImg" alt="图片" draggable="false" />
+      <div class="info-pill" id="infoPill">100%</div>
+    </div>
+
+    <div class="toolbar">
+      <button class="btn" id="btnPrev" type="button" title="上一张 (←)">
+        <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" /></svg>
+      </button>
+      <button class="btn" id="btnNext" type="button" title="下一张 (→)">
+        <svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6" /></svg>
+      </button>
+      <div class="sep"></div>
+      <button class="btn" id="btnOut" type="button" title="缩小 (-)">
+        <svg viewBox="0 0 24 24">
+          <circle cx="11" cy="11" r="7" />
+          <path d="M21 21l-4.35-4.35M8 11h6" />
+        </svg>
+      </button>
+      <button class="btn" id="btnIn" type="button" title="放大 (+)">
+        <svg viewBox="0 0 24 24">
+          <circle cx="11" cy="11" r="7" />
+          <path d="M21 21l-4.35-4.35M11 8v6M8 11h6" />
+        </svg>
+      </button>
+      <button class="btn" id="btnReset" type="button" title="原图 1:1 (0)">
+        <span class="one-to-one">1:1</span>
+      </button>
+      <button class="btn" id="btnRotate" type="button" title="顺时针旋转 90° (R)">
+        <svg viewBox="0 0 24 24">
+          <path d="M21 12a9 9 0 1 1-3.2-6.9" />
+          <path d="M21 4v5h-5" />
+        </svg>
+      </button>
+      <button class="btn" id="btnSave" type="button" title="下载 / 另存为 (Ctrl+S)">
+        <svg viewBox="0 0 24 24">
+          <path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+        </svg>
+      </button>
     </div>
 
     <script>
       const imgEl = document.getElementById('previewImg')
       const stage = document.getElementById('stage')
-      const zoomLabel = document.getElementById('zoomLabel')
+      const infoPill = document.getElementById('infoPill')
+      const btnPrev = document.getElementById('btnPrev')
+      const btnNext = document.getElementById('btnNext')
+      const btnOut = document.getElementById('btnOut')
+      const btnIn = document.getElementById('btnIn')
+      const btnReset = document.getElementById('btnReset')
+      const btnRotate = document.getElementById('btnRotate')
       const btnSave = document.getElementById('btnSave')
 
+      let items = []
+      let currentIndex = 0
       let zoom = 1
+      let rotation = 0
       let offsetX = 0
       let offsetY = 0
       let dragging = false
       let startX = 0
       let startY = 0
+      let pillTimer = null
+      let naturalW = 0
+      let naturalH = 0
+
+      function showPill(text) {
+        infoPill.textContent = text
+        infoPill.classList.add('visible')
+        clearTimeout(pillTimer)
+        pillTimer = setTimeout(() => infoPill.classList.remove('visible'), 1100)
+      }
+
+      function currentItem() {
+        return items[currentIndex] || null
+      }
+
+      function updateNavButtons() {
+        btnPrev.disabled = currentIndex <= 0
+        btnNext.disabled = currentIndex >= items.length - 1
+      }
 
       function applyTransform() {
-        imgEl.style.transform = `translate(${offsetX}px, ${offsetY}px) scale(${zoom})`
-        zoomLabel.textContent = `滚轮缩放 · 拖拽移动 · ${Math.round(zoom * 100)}%`
+        imgEl.style.transform = `translate(${offsetX}px, ${offsetY}px) rotate(${rotation}deg) scale(${zoom})`
       }
 
-      function adjustZoom(delta) {
-        zoom = Math.min(5, Math.max(0.2, Number((zoom + delta).toFixed(2))))
+      function setOriginalOneToOne() {
+        const dpr = Math.max(1, window.devicePixelRatio || 1)
+        zoom = 1 / dpr
+        offsetX = 0
+        offsetY = 0
         applyTransform()
+        showPill('原图 1:1')
       }
 
-      function resetView() {
-        zoom = 1
+      function fitToStage() {
+        if (!naturalW || !naturalH) {
+          zoom = 1
+          offsetX = 0
+          offsetY = 0
+          applyTransform()
+          return
+        }
+        const dpr = Math.max(1, window.devicePixelRatio || 1)
+        const baseZoom = 1 / dpr
+        const sw = Math.max(100, stage.clientWidth - 20)
+        const sh = Math.max(100, stage.clientHeight - 20)
+        const rot90 = rotation % 180 !== 0
+        const wCss = (rot90 ? naturalH : naturalW) * baseZoom
+        const hCss = (rot90 ? naturalW : naturalH) * baseZoom
+        if (wCss <= sw && hCss <= sh) {
+          zoom = baseZoom
+        } else {
+          zoom = Math.min(sw / (rot90 ? naturalH : naturalW), sh / (rot90 ? naturalW : naturalH))
+        }
         offsetX = 0
         offsetY = 0
         applyTransform()
       }
 
-      document.getElementById('btnOut').addEventListener('click', () => adjustZoom(-0.25))
-      document.getElementById('btnIn').addEventListener('click', () => adjustZoom(0.25))
-      document.getElementById('btnReset').addEventListener('click', resetView)
+      function adjustZoom(delta) {
+        const dpr = Math.max(1, window.devicePixelRatio || 1)
+        const minZ = 0.1 / dpr
+        const maxZ = 8 / dpr
+        zoom = Math.max(minZ, Math.min(maxZ, zoom * (delta > 0 ? 1.18 : 1 / 1.18)))
+        applyTransform()
+        showPill(`${Math.round(zoom * dpr * 100)}%`)
+      }
 
-      window.addEventListener('wheel', (e) => {
-        e.preventDefault()
-        adjustZoom(e.deltaY < 0 ? 0.15 : -0.15)
-      }, { passive: false })
+      function rotateCw() {
+        rotation = (rotation + 90) % 360
+        offsetX = 0
+        offsetY = 0
+        fitToStage()
+      }
+
+      function loadCurrentItem() {
+        const item = currentItem()
+        updateNavButtons()
+        if (!item) return
+        rotation = 0
+        offsetX = 0
+        offsetY = 0
+        naturalW = 0
+        naturalH = 0
+        imgEl.onload = () => {
+          naturalW = imgEl.naturalWidth || 0
+          naturalH = imgEl.naturalHeight || 0
+          fitToStage()
+        }
+        imgEl.src = item.url || ''
+        if (items.length > 1) {
+          showPill(`${currentIndex + 1} / ${items.length}`)
+        }
+      }
+
+      function prevImage() {
+        if (currentIndex <= 0) return
+        currentIndex -= 1
+        loadCurrentItem()
+      }
+
+      function nextImage() {
+        if (currentIndex >= items.length - 1) return
+        currentIndex += 1
+        loadCurrentItem()
+      }
+
+      async function saveCurrentImage() {
+        const item = currentItem()
+        if (!item) return
+        const res = await window.imgWinAPI.saveAs(item)
+        if (res?.ok) showPill('已保存')
+      }
+
+      async function copyCurrentImage() {
+        const item = currentItem()
+        if (!item) return
+        const res = await window.imgWinAPI.copyImage(item)
+        if (res?.ok) showPill('已复制到剪贴板')
+      }
+
+      btnPrev.addEventListener('click', prevImage)
+      btnNext.addEventListener('click', nextImage)
+      btnOut.addEventListener('click', () => adjustZoom(-1))
+      btnIn.addEventListener('click', () => adjustZoom(1))
+      btnReset.addEventListener('click', setOriginalOneToOne)
+      btnRotate.addEventListener('click', rotateCw)
+      btnSave.addEventListener('click', saveCurrentImage)
+
+      window.addEventListener(
+        'wheel',
+        (e) => {
+          e.preventDefault()
+          adjustZoom(e.deltaY < 0 ? 1 : -1)
+        },
+        { passive: false }
+      )
 
       stage.addEventListener('mousedown', (e) => {
         if (e.button !== 0) return
@@ -132,14 +346,77 @@
         stage.classList.remove('dragging')
       })
 
-      window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') window.close()
+      stage.addEventListener('dblclick', () => {
+        const dpr = Math.max(1, window.devicePixelRatio || 1)
+        if (Math.abs(zoom - 1 / dpr) < 0.02) {
+          fitToStage()
+        } else {
+          setOriginalOneToOne()
+        }
       })
 
-      window.imgWinAPI.onInitImage((url) => {
-        imgEl.src = url
-        btnSave.href = url
-        resetView()
+      window.addEventListener('contextmenu', async (e) => {
+        e.preventDefault()
+        const item = currentItem()
+        if (!item) return
+        const action = await window.imgWinAPI.showContextMenu(item)
+        if (action === 'copy') await copyCurrentImage()
+        else if (action === 'forward') window.imgWinAPI.forwardImage(item)
+        else if (action === 'sticker') {
+          window.imgWinAPI.addSticker(item)
+          showPill('已添加到收藏表情')
+        } else if (action === 'save') await saveCurrentImage()
+        else if (action === 'folder') {
+          const res = await window.imgWinAPI.openFolder(item)
+          if (res && !res.ok) showPill(res.error || '暂无本地路径')
+        }
+      })
+
+      window.addEventListener('keydown', (e) => {
+        const mod = e.ctrlKey || e.metaKey
+        const key = e.key.toLowerCase()
+        if (e.key === 'Escape') {
+          window.close()
+        } else if (e.key === 'ArrowLeft') {
+          prevImage()
+        } else if (e.key === 'ArrowRight') {
+          nextImage()
+        } else if (e.key === '+' || e.key === '=') {
+          adjustZoom(1)
+        } else if (e.key === '-') {
+          adjustZoom(-1)
+        } else if (e.key === '0') {
+          setOriginalOneToOne()
+        } else if (key === 'r' && !mod) {
+          rotateCw()
+        } else if (mod && key === 'c') {
+          e.preventDefault()
+          copyCurrentImage()
+        } else if (mod && key === 's') {
+          e.preventDefault()
+          saveCurrentImage()
+        }
+      })
+
+      window.addEventListener('resize', () => {
+        if (naturalW && naturalH) fitToStage()
+      })
+
+      window.imgWinAPI.onInitImage((payload) => {
+        if (typeof payload === 'string') {
+          items = [{ url: payload }]
+          currentIndex = 0
+        } else if (payload && Array.isArray(payload.items) && payload.items.length > 0) {
+          items = payload.items
+          currentIndex = Math.max(0, Math.min(items.length - 1, Number(payload.index) || 0))
+        } else if (payload?.url) {
+          items = [payload]
+          currentIndex = 0
+        } else {
+          items = []
+          currentIndex = 0
+        }
+        loadCurrentItem()
       })
     </script>
   </body>

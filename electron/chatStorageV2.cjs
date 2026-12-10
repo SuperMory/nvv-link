@@ -702,6 +702,163 @@ function getStorageV2Stats(dir) {
   return { path: dir, exists, size: totalBytes, fileCount, mtimeMs: latestMtime }
 }
 
+function listAllChatFiles({ primaryDir, fallbackDir, scanDirs = [] } = {}) {
+  const uniqueDirs = Array.from(
+    new Set([primaryDir, fallbackDir, ...scanDirs].filter(Boolean).map((d) => path.resolve(d)))
+  )
+  const { meta, sourceDir } = readMetaFromDirs(uniqueDirs)
+  const sessionMap = new Map()
+  const contactMap = new Map()
+  if (meta && Array.isArray(meta.contacts)) {
+    for (const c of meta.contacts) {
+      if (c?.id) {
+        contactMap.set(c.id, {
+          name: c.name || c.id,
+          avatar: c.avatar || '',
+          avatarColor: c.avatarColor || '',
+          isKnown: true,
+          isSelf: false
+        })
+      }
+    }
+  }
+  if (meta?.currentUser?.id) {
+    contactMap.set(meta.currentUser.id, {
+      name: meta.currentUser.name || '我',
+      avatar: meta.currentUser.avatar || '',
+      avatarColor: meta.currentUser.avatarColor || '',
+      isKnown: true,
+      isSelf: true
+    })
+  }
+  if (meta && Array.isArray(meta.sessions)) {
+    for (const s of meta.sessions) {
+      if (s?.id) {
+        const peerId = s.peerId || (Array.isArray(s.members) ? s.members.find((id) => id !== meta?.currentUser?.id) : '')
+        const peerInfo = peerId ? contactMap.get(peerId) : null
+        sessionMap.set(s.id, {
+          name: s.name || peerInfo?.name || s.id,
+          type: s.type || 'dm',
+          avatar: s.avatar || peerInfo?.avatar || '',
+          avatarColor: s.avatarColor || peerInfo?.avatarColor || ''
+        })
+      }
+    }
+  }
+
+  const sessionDirsToCheck = Array.from(new Set([primaryDir, sourceDir, fallbackDir].filter(Boolean)))
+  const seenSessions = new Set()
+  const seenKeys = new Set()
+  const files = []
+
+  const checkExists = (p) => {
+    if (!p || typeof p !== 'string') return false
+    try {
+      return fs.existsSync(p)
+    } catch {
+      return false
+    }
+  }
+
+  for (const sDir of sessionDirsToCheck) {
+    const dirPath = getSessionsDir(sDir)
+    try {
+      if (!fs.existsSync(dirPath)) continue
+      for (const file of fs.readdirSync(dirPath)) {
+        if (!file.endsWith('.jsonl')) continue
+        const full = path.join(dirPath, file)
+        const { messages } = parseSessionJsonlFile(full)
+        if (messages.length === 0) continue
+        const sid = messages[0].sessionId || file.replace(/\.jsonl$/, '')
+        if (seenSessions.has(sid)) continue
+        seenSessions.add(sid)
+
+        const sessInfo = sessionMap.get(sid)
+        for (const m of messages) {
+          if (!m || m.recalled) continue
+          if (m.msgType !== 'file') continue
+          const fileName = m.fileName || '未命名文件'
+          const localPath = m.savedLocalPath || m.filePath || ''
+          const ts = Number(m.timestamp) || 0
+          const dedupKey = m.id || `${sid}_${fileName}_${ts}`
+          if (seenKeys.has(dedupKey)) continue
+          seenKeys.add(dedupKey)
+
+          const senderInfo = contactMap.get(m.senderId)
+          const senderName = m.senderName || senderInfo?.name || '未知联系人'
+          files.push({
+            id: m.id || dedupKey,
+            fileName,
+            fileSize: Number(m.fileSize) || 0,
+            mimeType: m.mimeType || '',
+            senderId: m.senderId || '',
+            senderName,
+            senderAvatar: senderInfo?.avatar || '',
+            senderAvatarColor: senderInfo?.avatarColor || '',
+            senderKnown: Boolean(senderInfo?.isKnown),
+            senderIsSelf: Boolean(senderInfo?.isSelf),
+            sessionId: m.sessionId || sid,
+            sessionName: sessInfo?.name || senderName || '会话',
+            sessionType: sessInfo?.type || 'dm',
+            sessionAvatar: sessInfo?.avatar || (sessInfo?.type !== 'group' ? senderInfo?.avatar || '' : ''),
+            sessionAvatarColor: sessInfo?.avatarColor || (sessInfo?.type !== 'group' ? senderInfo?.avatarColor || '' : ''),
+            timestamp: ts,
+            localPath,
+            exists: checkExists(localPath),
+            fileUrl: m.fileUrl || '',
+            source: 'chat'
+          })
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if (meta && meta.groupFiles && typeof meta.groupFiles === 'object') {
+    for (const [sid, list] of Object.entries(meta.groupFiles)) {
+      if (!Array.isArray(list)) continue
+      const sessInfo = sessionMap.get(sid)
+      for (const gf of list) {
+        if (!gf) continue
+        const fileName = gf.fileName || gf.name || '群文件'
+        const ts = Number(gf.timestamp || gf.uploadedAt) || 0
+        const dedupKey = gf.id || gf.fileId || `${sid}_${fileName}_${ts}`
+        if (seenKeys.has(dedupKey)) continue
+        seenKeys.add(dedupKey)
+        const localPath = gf.savedLocalPath || gf.filePath || ''
+        const uploaderInfo = contactMap.get(gf.uploaderId)
+        const senderName = gf.uploaderName || gf.senderName || uploaderInfo?.name || '群成员'
+        files.push({
+          id: gf.id || dedupKey,
+          fileName,
+          fileSize: Number(gf.fileSize || gf.size) || 0,
+          mimeType: gf.mimeType || '',
+          senderId: gf.uploaderId || '',
+          senderName,
+          senderAvatar: uploaderInfo?.avatar || '',
+          senderAvatarColor: uploaderInfo?.avatarColor || '',
+          senderKnown: Boolean(uploaderInfo?.isKnown),
+          senderIsSelf: Boolean(uploaderInfo?.isSelf),
+          sessionId: sid,
+          sessionName: sessInfo?.name || '群聊',
+          sessionType: sessInfo?.type || 'group',
+          sessionAvatar: sessInfo?.avatar || '',
+          sessionAvatarColor: sessInfo?.avatarColor || '',
+          timestamp: ts,
+          localPath,
+          exists: checkExists(localPath),
+          fileUrl: gf.fileUrl || '',
+          source: 'groupFile'
+        })
+      }
+    }
+  }
+
+  files.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+  return { files, total: files.length }
+}
+
 module.exports = {
   MEDIA_SCHEME,
   getSessionFileName,
@@ -720,5 +877,6 @@ module.exports = {
   applyPersistDelta,
   exportFullChatStoreV2,
   migrateLegacySnapshotToV2,
-  getStorageV2Stats
+  getStorageV2Stats,
+  listAllChatFiles
 }

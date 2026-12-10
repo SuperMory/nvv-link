@@ -7,9 +7,11 @@
       <!-- Top Window Drag Bar -->
       <div class="flex h-[42px] shrink-0 items-center justify-between px-5 app-drag">
         <div class="flex items-center gap-2 text-[13px] font-semibold text-[#1F2329]">
-          <span class="flex h-6 w-6 items-center justify-center rounded-md bg-[#2F7CF6] text-white shadow-sm">
-            <MessageSquare class="h-3.5 w-3.5" />
-          </span>
+          <img
+            :src="appIconUrl"
+            alt="内网Link"
+            class="h-6 w-6 drop-shadow-sm"
+          />
           <span>内网Link (nvv-link)</span>
           <span v-if="state.currentUser.appVersion" class="rounded bg-[#E5E6EB]/80 px-1.5 py-0.5 font-mono text-[10.5px] font-normal text-[#5C6B7F]">
             v{{ state.currentUser.appVersion }}
@@ -148,7 +150,7 @@
                 type="button"
                 class="flex items-center gap-2 rounded-lg border border-[#E5E6EB] bg-[#F7F8FA] px-2.5 py-1.5 hover:border-[#2F7CF6] transition"
                 title="点击更换头像"
-                @click="showAvatarPicker = !showAvatarPicker"
+                @click="showAvatarPicker = true"
               >
                 <Avatar
                   :name="form.name || '我'"
@@ -156,27 +158,17 @@
                   :avatar="form.avatar"
                   :size="36"
                 />
-                <span class="text-[12px] text-[#2F7CF6]">{{ showAvatarPicker ? '收起' : '选头像' }}</span>
+                <span class="text-[12px] text-[#2F7CF6]">选头像 (88款)</span>
               </button>
             </div>
 
-            <!-- Collapsible 30-Avatar Picker -->
-            <div
-              v-if="showAvatarPicker"
-              class="mb-4 grid grid-cols-10 gap-1.5 max-h-[120px] overflow-y-auto rounded-lg border border-[#E5E6EB] bg-[#F7F8FA] p-2"
-            >
-              <button
-                v-for="preset in AVATAR_PRESETS"
-                :key="preset.id"
-                type="button"
-                class="flex h-9 w-9 items-center justify-center rounded overflow-hidden border-2 transition hover:scale-105"
-                :class="form.avatar === preset.id ? 'border-[#2F7CF6] ring-2 ring-[#2F7CF6]/30' : 'border-transparent'"
-                :title="preset.name"
-                @click="form.avatar = preset.id; showAvatarPicker = false"
-              >
-                <img :src="preset.url" :alt="preset.name" class="h-full w-full object-cover" draggable="false" />
-              </button>
-            </div>
+            <AvatarPickerModal
+              v-model="showAvatarPicker"
+              :selected="form.avatar"
+              :fallback-name="form.name || '我'"
+              :fallback-color="state.currentUser.avatarColor"
+              @select="form.avatar = $event"
+            />
 
             <div class="space-y-3 text-[13px]">
               <div class="grid grid-cols-2 gap-3">
@@ -286,10 +278,11 @@
 
 <script setup>
 import { ref, reactive, watch } from 'vue'
-import { MessageSquare, Wifi, FolderUp, Scissors, Sparkles } from 'lucide-vue-next'
+import { Wifi, FolderUp, Scissors, Sparkles } from 'lucide-vue-next'
+import appIconUrl from '../assets/app-icon.png'
 import Avatar from './Avatar.vue'
+import AvatarPickerModal from './AvatarPickerModal.vue'
 import WindowControls from './WindowControls.vue'
-import { AVATAR_PRESETS } from '../utils/avatarPresets'
 import { useImStore } from '../stores/useImStore'
 
 const { state, completeOnboarding, showToast } = useImStore()

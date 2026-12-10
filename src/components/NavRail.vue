@@ -187,23 +187,24 @@
           <span class="mt-0.5 text-[11px] leading-tight font-medium">通讯录</span>
         </button>
 
-        <!-- Sponsor Button -->
+        <!-- Support Author Button -->
         <button
           type="button"
           class="relative flex w-full flex-col items-center justify-center rounded-[8px] py-2 text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#FA5151] transition"
-          title="赞助支持作者"
-          @click="state.showSponsorModal = true"
+          title="支持作者"
+          @click="openSupportModal()"
         >
           <Heart class="h-[20px] w-[20px]" :stroke-width="1.8" />
-          <span class="mt-0.5 text-[11px] leading-tight font-medium">赞助</span>
+          <span class="mt-0.5 text-[11px] leading-tight font-medium">支持作者</span>
         </button>
       </nav>
     </div>
 
-    <!-- Bottom Section: Network Status, Lock & Settings -->
-    <div class="flex flex-col items-center gap-2.5 w-full px-1.5 app-no-drag">
+    <!-- Bottom Section: Customizable Panel + Hamburger Menu -->
+    <div class="relative flex flex-col items-center gap-2.5 w-full px-1.5 app-no-drag">
       <!-- Intranet Connection Status Pill -->
       <button
+        v-if="isPanelItemVisible('status')"
         type="button"
         class="flex flex-col items-center gap-1 rounded-md px-1 py-1.5 hover:bg-[#D4DFEB] transition w-full"
         :title="connectionTooltip"
@@ -223,6 +224,7 @@
 
       <!-- Refresh Network & Contacts -->
       <button
+        v-if="isPanelItemVisible('refresh')"
         type="button"
         class="flex h-8 w-8 items-center justify-center rounded-[8px] text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#2B7CD3] transition"
         title="刷新网络状态与在线用户列表"
@@ -233,6 +235,7 @@
 
       <!-- Lock Screen Button -->
       <button
+        v-if="isPanelItemVisible('lock')"
         type="button"
         class="flex h-8 w-8 items-center justify-center rounded-[8px] text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#2B7CD3] transition"
         title="锁定界面"
@@ -241,30 +244,114 @@
         <Lock class="h-[18px] w-[18px]" :stroke-width="1.8" />
       </button>
 
-      <!-- Settings Gear -->
+      <!-- Optional Pinned: Chat Files -->
+      <button
+        v-if="isPanelItemVisible('chatFiles')"
+        type="button"
+        class="flex h-8 w-8 items-center justify-center rounded-[8px] text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#2B7CD3] transition"
+        title="聊天文件"
+        @click="openChatFilesModal"
+      >
+        <FolderOpen class="h-[18px] w-[18px]" :stroke-width="1.8" />
+      </button>
+
+      <!-- Optional Pinned: Support Author -->
+      <button
+        v-if="isPanelItemVisible('support')"
+        type="button"
+        class="flex h-8 w-8 items-center justify-center rounded-[8px] text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#E11D48] transition"
+        title="支持作者"
+        @click="openSupportModal"
+      >
+        <Heart class="h-[18px] w-[18px]" :stroke-width="1.8" />
+      </button>
+
+      <!-- Hamburger Menu Button -->
       <button
         type="button"
         class="relative flex h-9 w-9 items-center justify-center rounded-[8px] text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#2B7CD3] transition"
-        :title="hasUnreadUpdate ? '系统设置（发现新版本）' : '系统设置'"
-        @click="openSystemSettings"
+        :class="showMainMenu ? 'bg-[#D4DFEB] text-[#2B7CD3]' : ''"
+        :title="hasUnreadUpdate ? '菜单（发现新版本）' : '菜单'"
+        @click.stop="showMainMenu = !showMainMenu"
       >
-        <Settings class="h-[20px] w-[20px]" :stroke-width="1.8" />
+        <Menu class="h-[20px] w-[20px]" :stroke-width="1.9" />
         <span
           v-if="hasUnreadUpdate"
           class="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#FA5151] ring-2 ring-[#E5ECF4]"
         />
       </button>
+
+      <!-- Popover Menu -->
+      <div
+        v-if="showMainMenu"
+        class="fixed inset-0 z-40"
+        @click="showMainMenu = false"
+      />
+      <div
+        v-if="showMainMenu"
+        class="absolute left-[54px] bottom-1 z-50 w-[160px] rounded-[8px] border border-[#E5E6EB] bg-white py-1.5 shadow-xl"
+        @click.stop
+      >
+        <button
+          type="button"
+          class="flex w-full items-center gap-2.5 px-4 py-2 text-left text-[13px] text-[#1F2329] hover:bg-[#F5F6F7] transition"
+          @click="handleMenuAction('chatFiles')"
+        >
+          <span>聊天文件</span>
+        </button>
+        <button
+          type="button"
+          class="flex w-full items-center gap-2.5 px-4 py-2 text-left text-[13px] text-[#1F2329] hover:bg-[#F5F6F7] transition"
+          @click="handleMenuAction('lock')"
+        >
+          <span>锁定</span>
+        </button>
+        <button
+          type="button"
+          class="flex w-full items-center gap-2.5 px-4 py-2 text-left text-[13px] text-[#1F2329] hover:bg-[#F5F6F7] transition"
+          @click="handleMenuAction('support')"
+        >
+          <span>支持作者</span>
+        </button>
+        <div class="my-1 border-t border-[#F0F1F5]" />
+        <button
+          type="button"
+          class="flex w-full items-center justify-between px-4 py-2 text-left text-[13px] text-[#1F2329] hover:bg-[#F5F6F7] transition"
+          @click="handleMenuAction('settings')"
+        >
+          <span>设置</span>
+          <span v-if="hasUnreadUpdate" class="h-2 w-2 rounded-full bg-[#FA5151]" />
+        </button>
+      </div>
     </div>
   </aside>
 </template>
 
 <script setup>
 import { ref, computed, watch } from 'vue'
-import { MessageCircle, Network, Settings, Lock, Heart, RefreshCw } from 'lucide-vue-next'
+import { MessageCircle, Network, Lock, Heart, RefreshCw, Menu, FolderOpen } from 'lucide-vue-next'
 import Avatar from './Avatar.vue'
 import { useImStore } from '../stores/useImStore'
 
-const { state, totalUnreadBadge, hasUnreadUpdate, updateProfile, lockScreen, refreshNetworkAndPeers, openSettings } = useImStore()
+const { state, totalUnreadBadge, hasUnreadUpdate, updateProfile, lockScreen, refreshNetworkAndPeers, openSettings, openSupportModal, openChatFilesModal } = useImStore()
+
+const showMainMenu = ref(false)
+function isPanelItemVisible(id) {
+  const list = Array.isArray(state.navPanelItems) ? state.navPanelItems : ['status', 'refresh', 'lock']
+  return list.includes(id)
+}
+function handleMenuAction(action) {
+  showMainMenu.value = false
+  if (action === 'chatFiles') {
+    openChatFilesModal()
+  } else if (action === 'lock') {
+    lockScreen()
+  } else if (action === 'support') {
+    openSupportModal()
+  } else if (action === 'settings') {
+    openSystemSettings()
+  }
+}
 
 const showProfilePopover = ref(false)
 const draftName = ref(state.currentUser.name)
