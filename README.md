@@ -9,7 +9,7 @@
     <a href="./LICENSE">
       <img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg?style=flat-square" alt="AGPL-3.0 License" />
     </a>
-    <img src="https://img.shields.io/badge/Version-v1.1.19-1677FF?style=flat-square" alt="Version" />
+    <img src="https://img.shields.io/badge/Version-v1.2.0-1677FF?style=flat-square" alt="Version" />
     <img src="https://img.shields.io/badge/Windows-7%20%2F%2010%20%2F%2011%20(x64)-0078D6?style=flat-square&logo=windows&logoColor=white" alt="Windows" />
     <img src="https://img.shields.io/badge/macOS-%E8%A7%84%E5%88%92%E4%B8%AD-999999?style=flat-square&logo=apple&logoColor=white" alt="macOS" />
     <img src="https://img.shields.io/badge/Linux-Ubuntu%20%2F%20Debian-FCC624?style=flat-square&logo=linux&logoColor=black" alt="Linux" />
@@ -147,9 +147,9 @@
 3. **统信 UOS / 银河麒麟安装**：
    - 双击 `.deb` 安装包通过系统应用安装器安装，或在终端执行：
      ```bash
-     sudo apt install ./nvv-link_1.1.19_amd64.deb
+     sudo apt install ./nvv-link_1.2.0_amd64.deb
      # 若为 ARM64（飞腾/鲲鹏）架构：
-     sudo apt install ./nvv-link_1.1.19_arm64.deb
+     sudo apt install ./nvv-link_1.2.0_arm64.deb
      ```
    - 若使用 `.AppImage`，请先赋予可执行权限后运行：
      ```bash
