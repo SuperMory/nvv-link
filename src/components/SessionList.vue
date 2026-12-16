@@ -63,9 +63,10 @@
           :key="'sc-' + contact.id"
           class="flex h-[54px] cursor-pointer items-center gap-2.5 px-3 hover:bg-[#EAEBEE] transition-colors"
           @click="openSearchContact(contact)"
+          @contextmenu.prevent.stop="openContactMenu($event, contact)"
         >
           <div class="relative shrink-0">
-            <Avatar :name="contact.name" :color="contact.avatarColor" :size="34" />
+            <Avatar :name="contact.name" :color="contact.avatarColor" :avatar="contact.avatar" :size="34" />
             <span
               class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#F5F6F7]"
               :class="contact.online ? 'bg-emerald-500' : 'bg-slate-300'"
@@ -73,7 +74,12 @@
           </div>
           <div class="min-w-0 flex-1">
             <div class="flex items-center justify-between gap-1">
-              <span class="truncate text-[13px] font-medium text-[#1F2329]">{{ contact.name }}</span>
+              <span class="truncate text-[13px] font-medium text-[#1F2329]">
+                {{ getContactDisplayName(contact) }}
+                <span v-if="state.contactRemarks?.[contact.id]" class="text-[11px] font-normal text-[#8F959E]">
+                  ({{ contact.name }})
+                </span>
+              </span>
               <span class="shrink-0 text-[10.5px]" :class="contact.online ? 'text-emerald-600' : 'text-[#8F959E]'">
                 {{ contact.online ? '在线' : '离线' }}
               </span>
@@ -342,8 +348,11 @@
           <div
             v-for="contact in group.items"
             :key="contact.id"
-            class="flex h-[56px] cursor-pointer items-center gap-2.5 px-3 hover:bg-[#EAEBEE] transition-colors"
-            @click="openOrCreateDm(contact)"
+            class="flex h-[56px] cursor-pointer items-center gap-2.5 px-3 transition-colors"
+            :class="state.selectedContactId === contact.id ? 'bg-[#E3E6EC]' : 'hover:bg-[#EAEBEE]'"
+            @click="selectContact(contact)"
+            @dblclick="openOrCreateDm(contact)"
+            @contextmenu.prevent.stop="openContactMenu($event, contact)"
           >
             <div class="relative shrink-0">
               <Avatar :name="contact.name" :color="contact.avatarColor" :avatar="contact.avatar" :size="36" />
@@ -353,7 +362,10 @@
             <div class="min-w-0 flex-1">
               <div class="flex items-center justify-between gap-1">
                 <span class="truncate text-[13.5px] font-medium text-[#1F2329]">
-                  {{ contact.name }}
+                  {{ getContactDisplayName(contact) }}
+                  <span v-if="state.contactRemarks?.[contact.id]" class="text-[11px] font-normal text-[#8F959E]">
+                    ({{ contact.name }})
+                  </span>
                 </span>
                 <span class="text-[10.5px] text-emerald-600 shrink-0">在线</span>
               </div>
@@ -389,8 +401,11 @@
           <div
             v-for="contact in group.items"
             :key="contact.id"
-            class="flex h-[56px] cursor-pointer items-center gap-2.5 px-3 opacity-75 hover:bg-[#EAEBEE] transition-colors"
-            @click="openOrCreateDm(contact)"
+            class="flex h-[56px] cursor-pointer items-center gap-2.5 px-3 opacity-75 transition-colors"
+            :class="state.selectedContactId === contact.id ? 'bg-[#E3E6EC] opacity-100' : 'hover:bg-[#EAEBEE]'"
+            @click="selectContact(contact)"
+            @dblclick="openOrCreateDm(contact)"
+            @contextmenu.prevent.stop="openContactMenu($event, contact)"
           >
             <div class="relative shrink-0">
               <Avatar :name="contact.name" :color="contact.avatarColor" :avatar="contact.avatar" :size="36" />
@@ -400,7 +415,10 @@
             <div class="min-w-0 flex-1">
               <div class="flex items-center justify-between gap-1">
                 <span class="truncate text-[13.5px] font-medium text-[#5C6B7F]">
-                  {{ contact.name }}
+                  {{ getContactDisplayName(contact) }}
+                  <span v-if="state.contactRemarks?.[contact.id]" class="text-[11px] font-normal text-[#8F959E]">
+                    ({{ contact.name }})
+                  </span>
                 </span>
                 <span class="text-[10.5px] text-[#8F959E] shrink-0">离线</span>
               </div>
@@ -421,6 +439,15 @@
       :style="{ left: `${sessionMenu.x}px`, top: `${sessionMenu.y}px` }"
       @click.stop
     >
+      <button
+        v-if="sessionMenu.session.type === 'dm'"
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
+        @click="onEditSessionPeerRemark"
+      >
+        <Pencil class="h-3.5 w-3.5 text-[#5C6B7F]" />
+        设置备注
+      </button>
       <button
         v-if="sessionMenu.session.type === 'dm'"
         type="button"
@@ -480,11 +507,140 @@
         删除聊天
       </button>
     </div>
+
+    <!-- Contacts Right-Click Context Menu -->
+    <div
+      v-if="contactMenu.visible && contactMenu.contact"
+      class="fixed z-50 w-40 rounded-md border border-[#E5E6EB] bg-white py-1 shadow-xl text-[12.5px]"
+      :style="{ left: `${contactMenu.x}px`, top: `${contactMenu.y}px` }"
+      @click.stop
+    >
+      <button
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
+        @click="onContactSendMessage"
+      >
+        <MessageSquareText class="h-3.5 w-3.5 text-[#2F7CF6]" />
+        发送消息
+      </button>
+      <button
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
+        @click="onContactNudge"
+      >
+        <Smile class="h-3.5 w-3.5 text-[#2F7CF6]" />
+        拍一拍
+      </button>
+      <button
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
+        @click="onContactEditRemark"
+      >
+        <Pencil class="h-3.5 w-3.5 text-[#5C6B7F]" />
+        {{ state.contactRemarks?.[contactMenu.contact.id] ? '修改备注' : '设置备注' }}
+      </button>
+      <button
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
+        @click="onContactViewProfile"
+      >
+        <User class="h-3.5 w-3.5 text-[#5C6B7F]" />
+        查看资料
+      </button>
+      <div class="my-1 border-t border-[#F0F1F4]" />
+      <button
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#FA5151] hover:bg-[#FFF5F5]"
+        @click="onContactDeletePrompt"
+      >
+        <Trash2 class="h-3.5 w-3.5" />
+        删除好友
+      </button>
+    </div>
+
+    <!-- Remark Edit Modal -->
+    <div
+      v-if="remarkModal.visible && remarkModal.contact"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4"
+      @click.self="remarkModal.visible = false"
+    >
+      <div class="w-full max-w-[340px] rounded-lg border border-[#E5E6EB] bg-white p-4 shadow-2xl space-y-3" @click.stop>
+        <div class="flex items-center justify-between">
+          <h4 class="text-[14px] font-semibold text-[#1F2329]">设置备注名</h4>
+          <button
+            type="button"
+            class="rounded p-1 text-[#8F959E] hover:bg-[#F5F6F7] hover:text-[#1F2329]"
+            @click="remarkModal.visible = false"
+          >
+            <X class="h-3.5 w-3.5" />
+          </button>
+        </div>
+        <div class="text-[12px] text-[#8F959E]">
+          联系人昵称：<span class="text-[#1F2329] font-medium">{{ remarkModal.contact.name }}</span>
+        </div>
+        <input
+          ref="remarkInputRef"
+          v-model="remarkModal.draft"
+          type="text"
+          maxlength="24"
+          placeholder="输入备注名（留空则恢复原昵称）"
+          class="w-full rounded-[4px] border border-[#E5E6EB] px-3 py-1.5 text-[13px] text-[#1F2329] focus:border-[#2F7CF6] focus:outline-none"
+          @keydown.enter.prevent="saveRemarkModal"
+          @keydown.esc.prevent="remarkModal.visible = false"
+        />
+        <div class="flex justify-end gap-2 pt-1">
+          <button
+            type="button"
+            class="rounded-[4px] border border-[#E5E6EB] px-3 py-1.5 text-[12px] text-[#5C6B7F] hover:bg-[#F5F6F7]"
+            @click="remarkModal.visible = false"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            class="rounded-[4px] bg-[#2F7CF6] px-3.5 py-1.5 text-[12px] text-white hover:bg-[#246BE0]"
+            @click="saveRemarkModal"
+          >
+            保存
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Delete Friend Confirmation Modal -->
+    <div
+      v-if="deleteFriendModal.visible && deleteFriendModal.contact"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4"
+      @click.self="deleteFriendModal.visible = false"
+    >
+      <div class="w-full max-w-[340px] rounded-lg border border-[#E5E6EB] bg-white p-4 shadow-2xl space-y-3" @click.stop>
+        <h4 class="text-[14px] font-semibold text-[#1F2329]">删除好友</h4>
+        <p class="text-[12.5px] leading-[1.6] text-[#5C6B7F]">
+          确定删除好友 <span class="font-medium text-[#1F2329]">「{{ getContactDisplayName(deleteFriendModal.contact) }}」</span> 吗？将同时删除与其相关的单聊会话记录。
+        </p>
+        <div class="flex justify-end gap-2 pt-1">
+          <button
+            type="button"
+            class="rounded-[4px] border border-[#E5E6EB] px-3 py-1.5 text-[12px] text-[#5C6B7F] hover:bg-[#F5F6F7]"
+            @click="deleteFriendModal.visible = false"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            class="rounded-[4px] bg-[#FA5151] px-3.5 py-1.5 text-[12px] text-white hover:bg-[#E04343]"
+            @click="confirmDeleteFriend"
+          >
+            确认删除
+          </button>
+        </div>
+      </div>
+    </div>
   </section>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import {
   Search,
   Plus,
@@ -498,7 +654,10 @@ import {
   EyeOff,
   Eraser,
   Trash2,
-  Smile
+  Smile,
+  Pencil,
+  MessageSquareText,
+  User
 } from 'lucide-vue-next'
 import Avatar from './Avatar.vue'
 import { useImStore } from '../stores/useImStore'
@@ -524,8 +683,12 @@ const {
   sortedSessions,
   filteredContacts,
   selectSession,
+  selectContact,
   openOrCreateDm,
   getContactById,
+  getContactDisplayName,
+  setContactRemark,
+  deleteFriend,
   getPeerForDm,
   getSessionTitle,
   getLastMessage,
@@ -548,17 +711,117 @@ const sessionMenu = ref({
   session: null
 })
 
+const contactMenu = ref({
+  visible: false,
+  x: 0,
+  y: 0,
+  contact: null
+})
+
+const remarkModal = ref({
+  visible: false,
+  contact: null,
+  draft: ''
+})
+const remarkInputRef = ref(null)
+
+const deleteFriendModal = ref({
+  visible: false,
+  contact: null
+})
+
 function openSessionMenu(e, session) {
+  contactMenu.value.visible = false
   sessionMenu.value = {
     visible: true,
     x: Math.min(e.clientX, window.innerWidth - 170),
-    y: Math.min(e.clientY, window.innerHeight - 230),
+    y: Math.min(e.clientY, window.innerHeight - 250),
     session
+  }
+}
+
+function openContactMenu(e, contact) {
+  sessionMenu.value.visible = false
+  contactMenu.value = {
+    visible: true,
+    x: Math.min(e.clientX, window.innerWidth - 170),
+    y: Math.min(e.clientY, window.innerHeight - 210),
+    contact
   }
 }
 
 function closeSessionMenu() {
   sessionMenu.value.visible = false
+  contactMenu.value.visible = false
+}
+
+function openRemarkModalFor(contact) {
+  if (!contact) return
+  remarkModal.value = {
+    visible: true,
+    contact,
+    draft: state.contactRemarks?.[contact.id] || ''
+  }
+  nextTick(() => {
+    remarkInputRef.value?.focus()
+    remarkInputRef.value?.select()
+  })
+}
+
+function saveRemarkModal() {
+  if (!remarkModal.value.contact) return
+  setContactRemark(remarkModal.value.contact.id, remarkModal.value.draft)
+  remarkModal.value.visible = false
+}
+
+function onEditSessionPeerRemark() {
+  const s = sessionMenu.value.session
+  closeSessionMenu()
+  if (!s || s.type !== 'dm') return
+  const peer = getPeerForDm(s)
+  if (peer) openRemarkModalFor(peer)
+}
+
+function onContactSendMessage() {
+  const c = contactMenu.value.contact
+  closeSessionMenu()
+  if (c) openOrCreateDm(c)
+}
+
+function onContactNudge() {
+  const c = contactMenu.value.contact
+  closeSessionMenu()
+  if (!c) return
+  const sid = openOrCreateDm(c)
+  if (sid) sendNudge(c, sid)
+}
+
+function onContactEditRemark() {
+  const c = contactMenu.value.contact
+  closeSessionMenu()
+  if (c) openRemarkModalFor(c)
+}
+
+function onContactViewProfile() {
+  const c = contactMenu.value.contact
+  closeSessionMenu()
+  if (c) state.profileModalUser = c
+}
+
+function onContactDeletePrompt() {
+  const c = contactMenu.value.contact
+  closeSessionMenu()
+  if (!c) return
+  deleteFriendModal.value = {
+    visible: true,
+    contact: c
+  }
+}
+
+function confirmDeleteFriend() {
+  const c = deleteFriendModal.value.contact
+  deleteFriendModal.value.visible = false
+  if (c) deleteFriend(c.id)
 }
 
 function onNudgeSessionPeer() {
@@ -604,8 +867,8 @@ const showOnlineGroup = ref(true)
 const showOfflineGroup = ref(true)
 const onlineContacts = computed(() => filteredContacts.value.filter((c) => c.online))
 const offlineContacts = computed(() => filteredContacts.value.filter((c) => !c.online))
-const onlineContactGroups = computed(() => groupContactsByPinyinInitial(onlineContacts.value))
-const offlineContactGroups = computed(() => groupContactsByPinyinInitial(offlineContacts.value))
+const onlineContactGroups = computed(() => groupContactsByPinyinInitial(onlineContacts.value, getContactDisplayName))
+const offlineContactGroups = computed(() => groupContactsByPinyinInitial(offlineContacts.value, getContactDisplayName))
 
 const trimmedSearchQuery = computed(() => state.searchQuery.trim())
 const searchContacts = computed(() => (trimmedSearchQuery.value ? filteredContacts.value : []))

@@ -1,214 +1,300 @@
 <template>
   <div
     v-if="props.standalone || state.showSettingsModal"
-    :class="props.standalone ? 'h-screen w-screen' : 'fixed inset-0 z-50 bg-black/15'"
+    :class="props.standalone ? 'h-screen w-screen' : 'fixed inset-0 z-50 bg-black/20'"
     @click.self="!props.standalone && closeSettings()"
   >
     <div
       ref="modalRef"
       :class="
         props.standalone
-          ? 'flex h-full w-full bg-white overflow-hidden'
-          : 'fixed flex h-[560px] w-[720px] max-w-[94vw] max-h-[90vh] rounded-[8px] bg-white shadow-[0_12px_40px_rgba(0,0,0,0.18)] border border-[#E5E6EB] overflow-hidden'
+          ? 'flex h-full w-full bg-[#F7F8FA] overflow-hidden'
+          : 'fixed flex h-[590px] w-[760px] max-w-[94vw] max-h-[90vh] rounded-[10px] bg-[#F7F8FA] shadow-[0_12px_40px_rgba(0,0,0,0.16)] border border-[#EBEEF5] overflow-hidden'
       "
       :style="props.standalone ? undefined : { left: `${modalPos.x}px`, top: `${modalPos.y}px` }"
     >
-      <!-- Left Full-Height Sidebar (Reference Style) -->
-      <aside class="w-[186px] shrink-0 bg-[#F5F6F8] px-3 pt-5 pb-4 flex flex-col select-none border-r border-[#ECEEF2]">
+      <!-- Left Full-Height Sidebar -->
+      <aside class="w-[192px] shrink-0 bg-[#F3F4F6] px-3 pt-5 pb-4 flex flex-col select-none border-r border-[#EBEEF5]">
         <div
-          class="px-3.5 pb-4 text-[18px] font-semibold text-[#1F2329]"
+          class="px-3 pb-4 text-[18px] font-semibold tracking-tight text-[#1F2329]"
           :class="props.standalone ? 'app-drag cursor-move' : 'cursor-move'"
           title="按住拖动设置窗口"
           @mousedown="startModalDrag"
         >
           设置
         </div>
-        <nav class="flex-1 space-y-1 text-[13.5px] overflow-y-auto app-no-drag">
+        <nav class="flex-1 space-y-1 text-[13px] overflow-y-auto app-no-drag">
           <button
             v-for="tab in tabs"
             :key="tab.id"
             type="button"
-            class="flex w-full items-center justify-between rounded-[6px] px-3.5 py-2 text-left transition"
+            class="flex w-full items-center justify-between rounded-[6px] px-3 py-2 text-left transition-colors"
             :class="
               activeTab === tab.id
-                ? 'bg-gradient-to-r from-[#2D7DF6] to-[#4A95FA] text-white font-medium shadow-sm'
-                : 'text-[#1F2329] hover:bg-[#EAECEF]'
+                ? 'bg-[#E8F3FF] text-[#1677FF] font-semibold'
+                : 'text-[#4E5969] hover:bg-[#EAECEF] hover:text-[#1F2329]'
             "
             @click="activeTab = tab.id"
           >
-            <span>{{ tab.label }}</span>
+            <span class="flex items-center gap-2.5 min-w-0">
+              <component
+                :is="tab.icon"
+                class="h-4 w-4 shrink-0"
+                :class="activeTab === tab.id ? 'text-[#1677FF]' : 'text-[#646A73]'"
+                :stroke-width="1.8"
+              />
+              <span class="truncate">{{ tab.label }}</span>
+            </span>
             <span
               v-if="tab.id === 'about' && hasUnreadUpdate"
-              class="h-2 w-2 rounded-full bg-[#FA5151]"
-              :class="activeTab === tab.id ? 'ring-2 ring-white' : ''"
+              class="h-2 w-2 shrink-0 rounded-full bg-[#FA5151]"
             />
           </button>
         </nav>
       </aside>
 
       <!-- Right Content Area + Footer -->
-      <div class="flex flex-1 flex-col min-w-0 bg-white">
-        <!-- Top Draggable Strip + Minimal Close Button -->
-        <div
-          class="flex h-10 shrink-0 items-center justify-end px-3 select-none"
+      <div class="flex flex-1 flex-col min-w-0 bg-[#F7F8FA]">
+        <!-- Top Fixed Category Header + Minimal Close Button -->
+        <header
+          class="flex h-[52px] shrink-0 items-center justify-between border-b border-[#EBEEF5] bg-[#F7F8FA] px-6 select-none"
           :class="props.standalone ? 'app-drag cursor-move' : 'cursor-move'"
           title="按住拖动设置窗口"
           @mousedown="startModalDrag"
         >
+          <h2 class="text-[16px] font-semibold text-[#1F2329]">{{ activeTabLabel }}</h2>
           <button
             type="button"
-            class="app-no-drag rounded p-1 text-[#8F959E] hover:bg-[#F5F6F7] hover:text-[#1F2329] transition"
+            class="app-no-drag flex h-7 w-7 items-center justify-center rounded-[6px] text-[#8F959E] hover:bg-[#EAECEF] hover:text-[#1F2329] transition-colors"
+            title="关闭"
             @click="closeSettings"
           >
             <X class="h-4 w-4" />
           </button>
-        </div>
+        </header>
 
-        <div class="flex-1 overflow-y-auto px-8 pb-6 pt-0.5 text-[13px] space-y-4">
+        <div class="flex-1 overflow-y-auto px-6 py-5 text-[13px] space-y-5">
           <!-- Tab 1: System Settings -->
           <template v-if="activeTab === 'system'">
-
-            <!-- 1. 绑定网卡 & 2. 默认端口 -->
-            <div class="grid grid-cols-3 gap-3">
-              <div class="col-span-2">
-                <label class="block text-[12px] font-medium text-[#5C6B7F] mb-1">绑定网卡</label>
-                <select
-                  v-model="desktopCfg.bindInterface"
-                  class="w-full rounded-[4px] border border-[#E5E6EB] bg-white px-2.5 py-1.5 text-[12.5px] focus:border-[#2F7CF6] focus:outline-none"
-                >
-                  <option value="0.0.0.0">0.0.0.0 (自动监听所有内网网卡)</option>
-                  <option
-                    v-for="nic in desktopInfo.nics"
-                    :key="nic.address + nic.name"
-                    :value="nic.address"
+            <!-- Group 1: 网络与连接 -->
+            <section>
+              <div class="mb-2 px-1 text-[12px] font-medium text-[#8F959E]">网络与连接</div>
+              <div class="rounded-[8px] border border-[#EBEEF5] bg-white divide-y divide-[#F2F3F5]">
+                <!-- 绑定网卡 -->
+                <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+                  <div class="min-w-0">
+                    <div class="text-[13px] font-medium text-[#1F2329]">绑定网卡</div>
+                    <div class="mt-0.5 text-[12px] text-[#8F959E]">默认自动监听所有内网网卡</div>
+                  </div>
+                  <select
+                    v-model="desktopCfg.bindInterface"
+                    class="w-[220px] shrink-0 rounded-[6px] border border-[#DCDFE6] bg-white px-2.5 py-1.5 text-[12.5px] text-[#1F2329] focus:border-[#1677FF] focus:outline-none"
                   >
-                    {{ nic.name }} ({{ nic.address }})
-                  </option>
-                </select>
-              </div>
-              <div>
-                <label class="block text-[12px] font-medium text-[#5C6B7F] mb-1">默认端口</label>
-                <input
-                  v-model.number="desktopCfg.serverPort"
-                  type="number"
-                  min="1024"
-                  max="65535"
-                  class="w-full rounded-[4px] border border-[#E5E6EB] px-2.5 py-1.5 font-mono text-[12.5px] focus:border-[#2F7CF6] focus:outline-none"
-                />
-              </div>
-            </div>
+                    <option value="0.0.0.0">0.0.0.0 (自动监听所有内网网卡)</option>
+                    <option
+                      v-for="nic in desktopInfo.nics"
+                      :key="nic.address + nic.name"
+                      :value="nic.address"
+                    >
+                      {{ nic.name }} ({{ nic.address }})
+                    </option>
+                  </select>
+                </div>
 
-            <!-- 4. 界面锁定（输入密码） -->
-            <div class="rounded-[6px] border border-[#E5E6EB] p-3 space-y-2.5">
-              <div class="flex items-center justify-between">
-                <span class="font-medium text-[#1F2329]">界面锁定（输入密码）</span>
-                <label class="flex items-center gap-1.5 text-[12px] text-[#5C6B7F] cursor-pointer">
+                <!-- 默认端口 -->
+                <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+                  <div class="min-w-0">
+                    <div class="text-[13px] font-medium text-[#1F2329]">默认端口</div>
+                    <div class="mt-0.5 text-[12px] text-[#8F959E]">局域网 P2P 服务监听端口（1024–65535）</div>
+                  </div>
                   <input
-                    v-model="desktopCfg.lockEnabled"
-                    type="checkbox"
-                    class="h-4 w-4 rounded border-[#D0D7E2] text-[#2F7CF6]"
+                    v-model.number="desktopCfg.serverPort"
+                    type="number"
+                    min="1024"
+                    max="65535"
+                    class="w-[96px] shrink-0 rounded-[6px] border border-[#DCDFE6] bg-white px-2.5 py-1.5 text-right font-mono text-[12.5px] text-[#1F2329] focus:border-[#1677FF] focus:outline-none"
                   />
-                  启动时自动锁定
-                </label>
-              </div>
-              <div class="flex gap-2">
-                <input
-                  v-model="desktopCfg.lockPassword"
-                  type="password"
-                  placeholder="设置锁屏密码（留空则不启用）"
-                  class="flex-1 rounded-[4px] border border-[#E5E6EB] px-3 py-1.5 text-[12.5px] focus:border-[#2F7CF6] focus:outline-none"
-                />
-                <button
-                  type="button"
-                  class="shrink-0 rounded-[4px] border border-[#2F7CF6] px-3 py-1.5 text-[12px] text-[#2F7CF6] hover:bg-[#EEF5FF]"
-                  @click="lockImmediately"
-                >
-                  立即锁定
-                </button>
-              </div>
-            </div>
+                </div>
 
-            <!-- 5. 显示热键 & 6. 截图热键 -->
-            <div class="grid grid-cols-2 gap-3">
-              <div>
-                <label class="block text-[12px] font-medium text-[#5C6B7F] mb-1">显示热键（呼出/隐藏窗口）</label>
-                <input
-                  :value="desktopCfg.showHotkey"
-                  type="text"
-                  readonly
-                  placeholder="点击后按下组合键"
-                  class="w-full cursor-pointer rounded-[4px] border border-[#E5E6EB] bg-[#F7F8FA] px-3 py-1.5 font-mono text-[12.5px] focus:border-[#2F7CF6] focus:bg-white focus:outline-none"
-                  @keydown.prevent="recordHotkey($event, 'showHotkey')"
-                />
-              </div>
-              <div>
-                <label class="block text-[12px] font-medium text-[#5C6B7F] mb-1">截图热键（全局截屏）</label>
-                <input
-                  :value="desktopCfg.screenshotHotkey"
-                  type="text"
-                  readonly
-                  placeholder="点击后按下组合键"
-                  class="w-full cursor-pointer rounded-[4px] border border-[#E5E6EB] bg-[#F7F8FA] px-3 py-1.5 font-mono text-[12.5px] focus:border-[#2F7CF6] focus:bg-white focus:outline-none"
-                  @keydown.prevent="recordHotkey($event, 'screenshotHotkey')"
-                />
-              </div>
-            </div>
+                <!-- 白名单网段 -->
+                <div class="px-4 py-3.5 space-y-3">
+                  <div>
+                    <div class="text-[13px] font-medium text-[#1F2329]">白名单网段</div>
+                    <div class="mt-0.5 text-[12px] text-[#8F959E]">无需加好友，直接发现网段内用户</div>
+                  </div>
 
-            <!-- 7. 添加网段（白名单网段） -->
-            <div class="rounded-[6px] border border-[#E5E6EB] p-3 space-y-2.5">
-              <div class="flex items-center justify-between">
-                <span class="font-medium text-[#1F2329]">白名单网段（无需加好友，直接发现网段内用户）</span>
-              </div>
-              <div class="flex gap-2">
-                <input
-                  v-model="newSubnet"
-                  type="text"
-                  placeholder="直接输入网段前缀即可，如：172.16 或 192.168.10"
-                  class="flex-1 rounded-[4px] border border-[#E5E6EB] px-3 py-1.5 font-mono text-[12.5px] focus:border-[#2F7CF6] focus:outline-none"
-                  @keyup.enter="addSubnet"
-                />
-                <button
-                  type="button"
-                  class="shrink-0 rounded-[4px] bg-[#2F7CF6] px-3 py-1.5 text-[12px] text-white hover:bg-[#246BE0]"
-                  @click="addSubnet"
-                >
-                  添加网段
-                </button>
-              </div>
-              <div class="flex flex-wrap gap-1.5">
-                <span
-                  v-for="cidr in desktopCfg.whitelistSubnets"
-                  :key="cidr"
-                  class="inline-flex items-center gap-1 rounded bg-[#EEF5FF] px-2.5 py-1 font-mono text-[12px] text-[#2F7CF6]"
-                >
-                  {{ cidr }}
-                  <button
-                    type="button"
-                    class="ml-0.5 text-[#2F7CF6]/70 hover:text-[#FA5151]"
-                    @click="removeSubnet(cidr)"
-                  >
-                    ×
-                  </button>
-                </span>
-              </div>
-              <div class="text-[11px] text-[#8F959E]">
-                支持简写前缀，无需记忆斜杠和 0：例如输入 <span class="font-mono text-[#5C6B7F]">172.16</span> 自动识别为 172.16.0.0/16，输入 <span class="font-mono text-[#5C6B7F]">192.168.10</span> 自动识别为 192.168.10.0/24。
-              </div>
-            </div>
+                  <div class="flex gap-2">
+                    <input
+                      v-model="newSubnet"
+                      type="text"
+                      placeholder="输入网段前缀，如：172.16 或 192.168.10"
+                      class="flex-1 rounded-[6px] border border-[#DCDFE6] bg-white px-3 py-1.5 font-mono text-[12.5px] text-[#1F2329] placeholder-[#BBBFC4] focus:border-[#1677FF] focus:outline-none"
+                      @keyup.enter="addSubnet"
+                    />
+                    <button
+                      type="button"
+                      class="shrink-0 rounded-[6px] bg-[#1677FF] px-3.5 py-1.5 text-[12.5px] font-medium text-white hover:bg-[#0958D9] transition-colors"
+                      @click="addSubnet"
+                    >
+                      添加网段
+                    </button>
+                  </div>
 
-            <!-- Window Behavior -->
-            <div v-if="isElectron" class="space-y-2 pt-1 text-[12.5px]">
-              <label class="flex items-center justify-between cursor-pointer">
-                <span>点击关闭按钮时最小化到系统托盘</span>
-                <input v-model="desktopCfg.minimizeToTray" type="checkbox" class="h-4 w-4 rounded text-[#2F7CF6]" />
-              </label>
-            </div>
+                  <div v-if="desktopCfg.whitelistSubnets.length" class="flex flex-wrap gap-1.5">
+                    <span
+                      v-for="cidr in desktopCfg.whitelistSubnets"
+                      :key="cidr"
+                      class="inline-flex items-center gap-1.5 rounded-full bg-[#E8F3FF] px-2.5 py-1 font-mono text-[12px] text-[#1677FF]"
+                    >
+                      {{ cidr }}
+                      <button
+                        type="button"
+                        class="flex h-3.5 w-3.5 items-center justify-center rounded-full text-[#1677FF]/70 hover:bg-[#1677FF]/15 hover:text-[#FA5151] transition-colors"
+                        title="移除网段"
+                        @click="removeSubnet(cidr)"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  </div>
+
+                  <div class="text-[12px] leading-[1.55] text-[#8F959E]">
+                    支持简写前缀：输入
+                    <code class="mx-0.5 rounded bg-[#F2F3F5] px-1.5 py-0.5 font-mono text-[11px] text-[#4E5969]">172.16</code>
+                    自动识别为 172.16.0.0/16，输入
+                    <code class="mx-0.5 rounded bg-[#F2F3F5] px-1.5 py-0.5 font-mono text-[11px] text-[#4E5969]">192.168.10</code>
+                    自动识别为 192.168.10.0/24。
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- Group 2: 安全与锁定 -->
+            <section>
+              <div class="mb-2 px-1 text-[12px] font-medium text-[#8F959E]">安全与锁定</div>
+              <div class="rounded-[8px] border border-[#EBEEF5] bg-white divide-y divide-[#F2F3F5]">
+                <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+                  <div class="min-w-0">
+                    <div class="text-[13px] font-medium text-[#1F2329]">界面锁定</div>
+                    <div class="mt-0.5 text-[12px] text-[#8F959E]">设置锁屏密码保护桌面隐私，留空则不启用</div>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <input
+                      v-model="desktopCfg.lockPassword"
+                      type="password"
+                      placeholder="输入锁屏密码"
+                      class="w-[156px] rounded-[6px] border border-[#DCDFE6] bg-white px-2.5 py-1.5 text-[12.5px] text-[#1F2329] placeholder-[#BBBFC4] focus:border-[#1677FF] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      class="shrink-0 rounded-[6px] border border-[#DCDFE6] bg-[#F7F8FA] px-3 py-1.5 text-[12px] font-medium text-[#4E5969] hover:bg-[#EAECEF] hover:text-[#1F2329] transition-colors"
+                      @click="lockImmediately"
+                    >
+                      立即锁定
+                    </button>
+                  </div>
+                </div>
+
+                <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+                  <div class="min-w-0">
+                    <div class="text-[13px] font-medium text-[#1F2329]">启动时自动锁定</div>
+                    <div class="mt-0.5 text-[12px] text-[#8F959E]">客户端启动后直接进入锁屏界面，需验证密码解锁</div>
+                  </div>
+                  <label class="relative inline-flex cursor-pointer items-center shrink-0">
+                    <input v-model="desktopCfg.lockEnabled" type="checkbox" class="sr-only peer" />
+                    <div class="h-5 w-9 rounded-full bg-[#DCDFE6] transition-colors peer-checked:bg-[#1677FF] after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-sm after:transition-transform peer-checked:translate-x-4" />
+                  </label>
+                </div>
+              </div>
+            </section>
+
+            <!-- Group 3: 快捷键 -->
+            <section>
+              <div class="mb-2 px-1 text-[12px] font-medium text-[#8F959E]">快捷键</div>
+              <div class="rounded-[8px] border border-[#EBEEF5] bg-white divide-y divide-[#F2F3F5]">
+                <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+                  <div class="min-w-0">
+                    <div class="text-[13px] font-medium text-[#1F2329]">显示热键</div>
+                    <div class="mt-0.5 text-[12px] text-[#8F959E]">呼出/隐藏窗口，点击右侧按键后按下新组合键</div>
+                  </div>
+                  <input
+                    :value="desktopCfg.showHotkey"
+                    type="text"
+                    readonly
+                    placeholder="按下组合键"
+                    class="w-[132px] shrink-0 cursor-pointer rounded-[6px] border border-[#DCDFE6] bg-[#F5F6F8] px-3 py-1 text-center font-mono text-[12px] font-medium text-[#1F2329] shadow-[0_1px_0_#D0D5DD] focus:border-[#1677FF] focus:bg-[#E8F3FF] focus:text-[#1677FF] focus:outline-none transition-colors"
+                    @keydown.prevent="recordHotkey($event, 'showHotkey')"
+                  />
+                </div>
+
+                <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+                  <div class="min-w-0">
+                    <div class="text-[13px] font-medium text-[#1F2329]">截图热键</div>
+                    <div class="mt-0.5 text-[12px] text-[#8F959E]">全局截屏，点击右侧按键后按下新组合键</div>
+                  </div>
+                  <input
+                    :value="desktopCfg.screenshotHotkey"
+                    type="text"
+                    readonly
+                    placeholder="按下组合键"
+                    class="w-[132px] shrink-0 cursor-pointer rounded-[6px] border border-[#DCDFE6] bg-[#F5F6F8] px-3 py-1 text-center font-mono text-[12px] font-medium text-[#1F2329] shadow-[0_1px_0_#D0D5DD] focus:border-[#1677FF] focus:bg-[#E8F3FF] focus:text-[#1677FF] focus:outline-none transition-colors"
+                    @keydown.prevent="recordHotkey($event, 'screenshotHotkey')"
+                  />
+                </div>
+              </div>
+            </section>
+
+            <!-- Group 4: 好友与清理 -->
+            <section>
+              <div class="mb-2 px-1 text-[12px] font-medium text-[#8F959E]">好友与清理</div>
+              <div class="rounded-[8px] border border-[#EBEEF5] bg-white divide-y divide-[#F2F3F5]">
+                <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+                  <div class="min-w-0">
+                    <div class="text-[13px] font-medium text-[#1F2329]">自动删除长期未登录好友</div>
+                    <div class="mt-0.5 text-[12px] text-[#8F959E]">定期清理超时未在线的离线联系人，保留已有聊天记录</div>
+                  </div>
+                  <label class="relative inline-flex cursor-pointer items-center shrink-0">
+                    <input v-model="desktopCfg.autoDeleteInactiveFriends" type="checkbox" class="sr-only peer" />
+                    <div class="h-5 w-9 rounded-full bg-[#DCDFE6] transition-colors peer-checked:bg-[#1677FF] after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-sm after:transition-transform peer-checked:translate-x-4" />
+                  </label>
+                </div>
+
+                <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+                  <div class="min-w-0">
+                    <div class="text-[13px] font-medium text-[#1F2329]">未登录清理天数</div>
+                    <div class="mt-0.5 text-[12px] text-[#8F959E]">离线超过设定天数后自动清理，对方再次上线可重新发现</div>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0 text-[12.5px] text-[#4E5969]">
+                    <input
+                      v-model.number="desktopCfg.autoDeleteInactiveDays"
+                      type="number"
+                      min="1"
+                      max="3650"
+                      :disabled="!desktopCfg.autoDeleteInactiveFriends"
+                      class="w-[80px] rounded-[6px] border border-[#DCDFE6] bg-white px-2.5 py-1.5 text-right font-mono text-[12.5px] text-[#1F2329] focus:border-[#1677FF] focus:outline-none disabled:bg-[#F5F6F7] disabled:text-[#BBBFC4]"
+                    />
+                    <span>天</span>
+                  </div>
+                </div>
+
+                <div v-if="isElectron" class="flex items-center justify-between gap-4 px-4 py-3.5">
+                  <div class="min-w-0">
+                    <div class="text-[13px] font-medium text-[#1F2329]">关闭时最小化到系统托盘</div>
+                    <div class="mt-0.5 text-[12px] text-[#8F959E]">点击主窗口关闭按钮时隐藏至系统托盘继续接收消息</div>
+                  </div>
+                  <label class="relative inline-flex cursor-pointer items-center shrink-0">
+                    <input v-model="desktopCfg.minimizeToTray" type="checkbox" class="sr-only peer" />
+                    <div class="h-5 w-9 rounded-full bg-[#DCDFE6] transition-colors peer-checked:bg-[#1677FF] after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-sm after:transition-transform peer-checked:translate-x-4" />
+                  </label>
+                </div>
+              </div>
+            </section>
           </template>
 
           <!-- Tab: 兼容配置 -->
           <template v-else-if="activeTab === 'compat'">
 
-            <div class="rounded-[6px] border border-[#E5E6EB] bg-[#F7F8FA] p-3.5 space-y-3">
+            <div class="rounded-[8px] border border-[#EBEEF5] bg-white p-4 space-y-3.5">
               <label class="flex items-center justify-between cursor-pointer">
                 <div>
                   <div class="font-medium text-[#1F2329]">兼容飞鸽传书 / 飞秋 / 内网通（IPMsg 协议）</div>
@@ -390,12 +476,59 @@
                 </div>
               </div>
             </div>
+
+            <!-- 协议与客户端兼容明细表格卡片 -->
+            <div class="rounded-[6px] border border-[#E5E6EB] bg-white p-3.5 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <div>
+                  <div class="text-[12.5px] font-semibold text-[#1F2329]">协议与客户端兼容明细</div>
+                  <div class="text-[11px] text-[#8F959E]">
+                    内网Link 原生直连与飞鸽传书 / 飞秋 / 内网通 (IPMsg 2425) 互通能力对照
+                  </div>
+                </div>
+                <span class="rounded bg-[#EEF5FF] px-2 py-0.5 text-[10.5px] font-medium text-[#2F7CF6]">
+                  兼容参考
+                </span>
+              </div>
+
+              <div class="overflow-hidden rounded-[5px] border border-[#E5E6EB]">
+                <table class="w-full border-collapse text-left text-[11.5px]">
+                  <thead class="bg-[#F7F8FA] text-[#5C6B7F]">
+                    <tr class="border-b border-[#E5E6EB]">
+                      <th class="px-2.5 py-2 font-medium w-[112px]">功能项目</th>
+                      <th class="px-2.5 py-2 font-medium w-[108px]">内网Link 互通</th>
+                      <th class="px-2.5 py-2 font-medium w-[124px]">飞鸽 / 飞秋 / 内网通</th>
+                      <th class="px-2.5 py-2 font-medium">明细说明</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-[#F0F1F5] text-[#4E5969]">
+                    <tr v-for="row in compatMatrix" :key="row.feature" class="hover:bg-[#FAFBFD]">
+                      <td class="px-2.5 py-1.5 font-medium text-[#1F2329]">{{ row.feature }}</td>
+                      <td class="px-2.5 py-1.5">
+                        <span class="inline-flex items-center rounded px-1.5 py-0.5 text-[10.5px] font-medium bg-emerald-50 text-emerald-700">
+                          {{ row.nvv }}
+                        </span>
+                      </td>
+                      <td class="px-2.5 py-1.5">
+                        <span
+                          class="inline-flex items-center rounded px-1.5 py-0.5 text-[10.5px] font-medium"
+                          :class="row.ipmsgClass"
+                        >
+                          {{ row.ipmsg }}
+                        </span>
+                      </td>
+                      <td class="px-2.5 py-1.5 text-[11px] text-[#646A73]">{{ row.detail }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </template>
 
           <!-- Tab: 消息通知 -->
           <template v-else-if="activeTab === 'notify'">
 
-            <div class="rounded-[6px] border border-[#E5E6EB] bg-[#F7F8FA] p-4 space-y-3.5 text-[13px]">
+            <div class="rounded-[8px] border border-[#EBEEF5] bg-white p-4 space-y-3.5 text-[13px]">
               <label class="flex items-center justify-between cursor-pointer">
                 <div>
                   <div class="font-medium text-[#1F2329]">收到新消息时弹出系统桌面通知</div>
@@ -449,7 +582,7 @@
           <!-- Tab: 文档/文件管理 -->
           <template v-else-if="activeTab === 'files'">
 
-            <div class="rounded-[6px] border border-[#E5E6EB] bg-[#F7F8FA] p-3.5 space-y-3">
+            <div class="rounded-[8px] border border-[#EBEEF5] bg-white p-4 space-y-3.5">
               <label class="flex items-center justify-between cursor-pointer">
                 <div>
                   <div class="font-medium text-[#1F2329]">自动接受内网文件</div>
@@ -544,7 +677,7 @@
               </div>
             </div>
 
-            <div class="rounded-[6px] border border-[#E5E6EB] bg-[#F7F8FA] p-3.5 space-y-2.5">
+            <div class="rounded-[8px] border border-[#EBEEF5] bg-white p-4 space-y-2.5">
               <div class="flex items-center justify-between gap-3">
                 <div>
                   <div class="font-medium text-[#1F2329]">记录与配置迁移（导出 / 导入）</div>
@@ -576,7 +709,7 @@
               </div>
             </div>
 
-            <div class="rounded-[6px] border border-[#E5E6EB] p-3.5 flex items-center justify-between">
+            <div class="rounded-[8px] border border-[#EBEEF5] bg-white p-4 flex items-center justify-between">
               <div>
                 <div class="font-medium text-[#1F2329]">本地聊天缓存</div>
                 <div class="text-[11.5px] text-[#8F959E]">清空本地 IndexedDB 中保存的会话与历史消息记录</div>
@@ -593,12 +726,17 @@
 
           <!-- Tab: 自定义面板 -->
           <template v-else-if="activeTab === 'panel'">
-            <div class="rounded-[8px] border border-[#E5E6EB] bg-[#F7F9FC] p-4 space-y-3">
-              <div class="flex items-center justify-between">
+            <div class="rounded-[8px] border border-[#EBEEF5] bg-white p-4 space-y-3">
+              <div class="flex items-center justify-between gap-3">
                 <div>
-                  <div class="text-[13.5px] font-semibold text-[#1F2329]">左侧边栏快捷功能</div>
+                  <div class="flex items-center gap-2 text-[13.5px] font-semibold text-[#1F2329]">
+                    <span>左侧边栏快捷功能</span>
+                    <span class="rounded bg-[#E8F3FF] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[#1677FF]">
+                      {{ enabledNavPanelCount }} / {{ MAX_NAV_PANEL_ITEMS }}
+                    </span>
+                  </div>
                   <div class="mt-0.5 text-[12px] text-[#8F959E]">
-                    选择需要直接显示在左侧导航栏底部的快捷按钮；其余功能仍可在左下角「菜单」中找到。
+                    选择需要直接显示在左侧导航栏底部的快捷按钮（最多勾选 {{ MAX_NAV_PANEL_ITEMS }} 个）；其余功能仍可在左下角「菜单」中找到。
                   </div>
                 </div>
                 <button
@@ -615,7 +753,12 @@
               <label
                 v-for="opt in navPanelOptions"
                 :key="opt.id"
-                class="flex items-center justify-between rounded-[6px] border border-[#E5E6EB] bg-white px-3.5 py-2.5 cursor-pointer hover:bg-[#F9FAFB] transition"
+                class="flex items-center justify-between rounded-[6px] border border-[#E5E6EB] bg-white px-3.5 py-2.5 transition"
+                :class="
+                  !isNavPanelItemEnabled(opt.id) && enabledNavPanelCount >= MAX_NAV_PANEL_ITEMS
+                    ? 'cursor-not-allowed opacity-60'
+                    : 'cursor-pointer hover:bg-[#F9FAFB]'
+                "
               >
                 <div>
                   <div class="text-[13px] font-medium text-[#1F2329]">{{ opt.label }}</div>
@@ -624,6 +767,7 @@
                 <input
                   type="checkbox"
                   :checked="isNavPanelItemEnabled(opt.id)"
+                  :disabled="!isNavPanelItemEnabled(opt.id) && enabledNavPanelCount >= MAX_NAV_PANEL_ITEMS"
                   class="h-4 w-4 rounded accent-[#2F7CF6]"
                   @change="toggleNavPanelItem(opt.id)"
                 />
@@ -701,8 +845,8 @@
                   </a>
                 </div>
               </div>
-              <div v-if="state.updateInfo.notes" class="max-h-24 overflow-y-auto whitespace-pre-wrap text-[11.5px] text-amber-800/90">
-                {{ state.updateInfo.notes }}
+              <div v-if="state.updateInfo.notes" class="max-h-32 overflow-y-auto pr-1">
+                <ReleaseNotesView :notes="state.updateInfo.notes" compact />
               </div>
             </div>
 
@@ -720,35 +864,83 @@
             </div>
 
             <!-- Open Source Repositories -->
-            <div class="rounded-[6px] border border-[#E5E6EB] bg-[#F7F8FA] p-4 space-y-2 text-[12px]">
-              <div class="text-[12.5px] font-semibold text-[#1F2329]">开源地址</div>
-              <div class="flex flex-col gap-1.5">
-                <div class="flex items-center gap-2">
-                  <span class="text-[#8F959E] w-14 shrink-0">GitHub:</span>
-                  <a
-                    href="https://github.com/SuperMory/nvv-link"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="text-[#2F7CF6] hover:underline break-all"
-                  >
-                    https://github.com/SuperMory/nvv-link
-                  </a>
+            <div class="rounded-[6px] border border-[#E5E6EB] bg-[#F7F8FA] p-4 space-y-3 text-[12px]">
+              <div class="flex items-center justify-between">
+                <div class="text-[12.5px] font-semibold text-[#1F2329]">开源地址与反馈</div>
+                <span class="rounded bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10.5px] font-medium text-amber-700">
+                  ⭐ 欢迎 Star 与提 Issues
+                </span>
+              </div>
+              <div class="rounded-[5px] border border-[#DCE6F7] bg-[#F3F8FF] px-3 py-2 text-[11.5px] leading-[1.6] text-[#334155]">
+                如果 <strong class="text-[#1F2329]">内网Link</strong> 提升了您的内网沟通效率，欢迎前往仓库点亮一颗 <strong class="text-amber-600">Star ⭐</strong> 支持持续更新；若遇到异常或有新功能想法，欢迎随时提交 <strong class="text-[#2F7CF6]">Issue 意见反馈</strong>！
+              </div>
+              <div class="flex flex-col gap-2">
+                <div class="flex items-center justify-between gap-2 rounded bg-white border border-[#E5E6EB] px-3 py-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="text-[#8F959E] w-12 shrink-0 font-medium">GitHub</span>
+                    <a
+                      href="https://github.com/SuperMory/nvv-link"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="text-[#2F7CF6] hover:underline truncate"
+                    >
+                      https://github.com/SuperMory/nvv-link
+                    </a>
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <a
+                      href="https://github.com/SuperMory/nvv-link"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 hover:bg-amber-100 transition"
+                    >
+                      ⭐ 去 Star
+                    </a>
+                    <a
+                      href="https://github.com/SuperMory/nvv-link/issues/new"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="inline-flex items-center gap-1 rounded border border-[#2F7CF6]/30 bg-[#EEF5FF] px-2 py-0.5 text-[11px] font-medium text-[#2F7CF6] hover:bg-[#DFEBFB] transition"
+                    >
+                      💬 提 Issue
+                    </a>
+                  </div>
                 </div>
-                <div class="flex items-center gap-2">
-                  <span class="text-[#8F959E] w-14 shrink-0">Gitee:</span>
-                  <a
-                    href="https://gitee.com/mzh5544/nvv-link"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="text-[#2F7CF6] hover:underline break-all"
-                  >
-                    https://gitee.com/mzh5544/nvv-link
-                  </a>
+                <div class="flex items-center justify-between gap-2 rounded bg-white border border-[#E5E6EB] px-3 py-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="text-[#8F959E] w-12 shrink-0 font-medium">Gitee</span>
+                    <a
+                      href="https://gitee.com/mzh5544/nvv-link"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="text-[#2F7CF6] hover:underline truncate"
+                    >
+                      https://gitee.com/mzh5544/nvv-link
+                    </a>
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <a
+                      href="https://gitee.com/mzh5544/nvv-link"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 hover:bg-amber-100 transition"
+                    >
+                      ⭐ 去 Star
+                    </a>
+                    <a
+                      href="https://gitee.com/mzh5544/nvv-link/issues/new"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="inline-flex items-center gap-1 rounded border border-[#2F7CF6]/30 bg-[#EEF5FF] px-2 py-0.5 text-[11px] font-medium text-[#2F7CF6] hover:bg-[#DFEBFB] transition"
+                    >
+                      💬 提 Issue
+                    </a>
+                  </div>
                 </div>
               </div>
               <div class="border-t border-[#E5E6EB] pt-2.5 text-[11.5px] text-[#8F959E] space-y-1">
                 <div>作者：Mory &lt;mory88@126.com&gt;</div>
-                <div>开源协议：MIT License（允许商用，须保留原作者版权声明）</div>
+                <div>开源协议：AGPL-3.0（传染性开源协议，修改或提供网络服务须同步开源并保留原作者署名）</div>
                 <div>运行平台：{{ desktopInfo.platform }} ({{ desktopInfo.arch }}) · Vue 3 · Electron</div>
               </div>
             </div>
@@ -926,29 +1118,29 @@
         </div>
 
         <!-- Footer -->
-        <div class="flex shrink-0 justify-between items-center border-t border-[#F0F1F5] bg-[#FAFAFB] px-6 py-2.5">
-          <div class="flex items-center gap-1.5 text-[11.5px] text-[#8F959E]">
+        <div class="flex shrink-0 justify-between items-center border-t border-[#EBEEF5] bg-white px-6 py-3">
+          <div class="flex items-center gap-1.5 font-mono text-[11.5px] text-[#8F959E]">
             <span>
-              本机 IP：<button
+              本机 IP: <button
                 type="button"
-                class="font-mono hover:text-[#2F7CF6] hover:underline cursor-pointer"
+                class="hover:text-[#1677FF] hover:underline cursor-pointer"
                 title="点击复制本机 IP"
                 @click="copySelfIp"
               >{{ state.currentUser.ip || '-' }}</button>
             </span>
-            <span>· 平台：{{ desktopInfo.platform }} ({{ desktopInfo.arch }})</span>
+            <span>· 平台: {{ desktopInfo.platform }} ({{ desktopInfo.arch }})</span>
           </div>
           <div class="flex gap-2.5">
             <button
               type="button"
-              class="rounded-[4px] border border-[#E5E6EB] bg-white px-4 py-1.5 text-[13px] text-[#646A73] hover:bg-[#F5F6F7]"
+              class="rounded-[6px] border border-[#DCDFE6] bg-white px-4 py-1.5 text-[13px] font-medium text-[#4E5969] hover:bg-[#F5F6F7] transition-colors"
               @click="closeSettings"
             >
               取消
             </button>
             <button
               type="button"
-              class="rounded-[4px] bg-[#2F7CF6] px-4 py-1.5 text-[13px] text-white hover:bg-[#246BE0]"
+              class="rounded-[6px] bg-[#1677FF] px-4 py-1.5 text-[13px] font-medium text-white hover:bg-[#0958D9] transition-colors"
               @click="saveAll"
             >
               保存并生效
@@ -961,10 +1153,11 @@
 </template>
 
 <script setup>
-import { ref, reactive, watch, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { X, Settings2, User, Radio, FolderOpen, Info, Share2, Bell, Copy, LayoutGrid } from 'lucide-vue-next'
 import Avatar from './Avatar.vue'
 import AvatarPickerModal from './AvatarPickerModal.vue'
+import ReleaseNotesView from './ReleaseNotesView.vue'
 import { useImStore } from '../stores/useImStore'
 import { formatHMS as formatTimeShort, formatBackupStamp } from '../utils/time'
 import appIconUrl from '../assets/app-icon.png'
@@ -983,6 +1176,7 @@ const {
   exportBackupDataAsync,
   importBackupData,
   restoreFromDiskChatStore,
+  pruneInactiveContacts,
   hasUnreadUpdate,
   checkForUpdates,
   ignoreUpdateVersion,
@@ -991,14 +1185,15 @@ const {
 const isElectron = typeof window !== 'undefined' && !!window.electronAPI?.isElectron
 
 const activeTab = ref('profile')
+const activeTabLabel = computed(() => tabs.find((t) => t.id === activeTab.value)?.label || '设置')
 const modalRef = ref(null)
 const modalPos = reactive({ x: 120, y: 60 })
 let dragOffset = null
 
 function centerModalPosition() {
   if (typeof window === 'undefined') return
-  const w = Math.min(720, Math.round(window.innerWidth * 0.94))
-  const h = Math.min(560, Math.round(window.innerHeight * 0.9))
+  const w = Math.min(760, Math.round(window.innerWidth * 0.94))
+  const h = Math.min(590, Math.round(window.innerHeight * 0.9))
   modalPos.x = Math.max(8, Math.round((window.innerWidth - w) / 2))
   modalPos.y = Math.max(8, Math.round((window.innerHeight - h) / 2))
 }
@@ -1006,8 +1201,8 @@ function centerModalPosition() {
 function onModalDragMove(e) {
   if (!dragOffset || typeof window === 'undefined') return
   const el = modalRef.value
-  const w = el?.offsetWidth || 720
-  const h = el?.offsetHeight || 560
+  const w = el?.offsetWidth || 760
+  const h = el?.offsetHeight || 590
   const nextX = e.clientX - dragOffset.dx
   const nextY = e.clientY - dragOffset.dy
   modalPos.x = Math.max(8, Math.min(nextX, Math.max(8, window.innerWidth - Math.min(w, 240))))
@@ -1053,6 +1248,10 @@ function syncFormFromState() {
   showAvatarPicker.value = false
   form.mode = state.mode
   form.serverUrl = state.serverUrl
+  if (!isElectron) {
+    desktopCfg.autoDeleteInactiveFriends = Boolean(state.autoDeleteInactiveFriends)
+    desktopCfg.autoDeleteInactiveDays = Math.max(1, Number(state.autoDeleteInactiveDays) || 30)
+  }
 }
 
 onMounted(async () => {
@@ -1096,12 +1295,72 @@ const tabs = [
   { id: 'about', label: '关于', icon: Info }
 ]
 
+const MAX_NAV_PANEL_ITEMS = 3
+
 const navPanelOptions = [
   { id: 'status', label: '局域网状态', desc: '显示局域网连通状态指示与快捷切换入口' },
   { id: 'refresh', label: '刷新', desc: '一键刷新局域网在线成员与网络状态' },
   { id: 'lock', label: '锁定界面', desc: '快速锁定客户端界面，保护桌面隐私' },
-  { id: 'chatFiles', label: '聊天文件', desc: '在左侧栏直接固定「聊天文件」管理入口' },
-  { id: 'support', label: '支持作者', desc: '在左侧栏固定支持作者入口' }
+  { id: 'chatFiles', label: '聊天文件', desc: '在左侧栏直接固定「聊天文件」管理入口' }
+]
+
+const compatMatrix = [
+  {
+    feature: '在线自动发现',
+    nvv: '✓ 原生支持',
+    ipmsg: '✓ 支持',
+    ipmsgClass: 'bg-emerald-50 text-emerald-700',
+    detail: 'UDP 广播 + 跨段单播扫段发现（2425 / 41234）'
+  },
+  {
+    feature: '单聊文本消息',
+    nvv: '✓ 完整支持',
+    ipmsg: '✓ 支持',
+    ipmsgClass: 'bg-emerald-50 text-emerald-700',
+    detail: '彩色表情、引用回复（对 IPMsg 自动转纯文本引用前缀）'
+  },
+  {
+    feature: '图片 / 截屏发送',
+    nvv: '✓ 完整支持',
+    ipmsg: '✓ 附件互通',
+    ipmsgClass: 'bg-emerald-50 text-emerald-700',
+    detail: '多图混排与截屏直发；IPMsg 通过 TCP 2425 附件收发'
+  },
+  {
+    feature: '文件 / 文件夹',
+    nvv: '✓ 完整支持',
+    ipmsg: '△ 单文件互通',
+    ipmsgClass: 'bg-sky-50 text-sky-700',
+    detail: '原生支持目录层级保存；对飞鸽/飞秋按单文件逐个发送'
+  },
+  {
+    feature: '群聊与群文件',
+    nvv: '✓ 完整支持',
+    ipmsg: '✕ 不支持',
+    ipmsgClass: 'bg-slate-100 text-slate-500',
+    detail: '群公告、群文件、@提醒、置顶仅限内网Link客户端之间使用'
+  },
+  {
+    feature: '撤回 / 已读回执',
+    nvv: '✓ 完整支持',
+    ipmsg: '△ 仅送达回执',
+    ipmsgClass: 'bg-amber-50 text-amber-700',
+    detail: 'IPMsg 协议无消息撤回指令，仅支持基础接收确认 ACK'
+  },
+  {
+    feature: '抖动 / 拍一拍',
+    nvv: '✓ 完整支持',
+    ipmsg: '△ 文字提示',
+    ipmsgClass: 'bg-amber-50 text-amber-700',
+    detail: '窗口抖动对 IPMsg 转为文本提醒，碎屏动画仅原生支持'
+  },
+  {
+    feature: '编码与跨网段',
+    nvv: '✓ UTF-8 原生',
+    ipmsg: '✓ GBK + UTF-8',
+    ipmsgClass: 'bg-emerald-50 text-emerald-700',
+    detail: '自动兼容旧版 GBK 飞鸽/飞秋及新版 UTF-8 内网通'
+  }
 ]
 
 const statusChoices = [
@@ -1142,20 +1401,35 @@ const desktopCfg = reactive({
   showHotkey: 'Alt+W',
   screenshotHotkey: 'Alt+A',
   autoCheckUpdate: true,
+  autoDeleteInactiveFriends: false,
+  autoDeleteInactiveDays: 30,
   whitelistSubnets: ['192.168.0.0/16', '10.0.0.0/8', '172.16.0.0/12'],
   navPanelItems: ['status', 'refresh', 'lock']
 })
 
+const allowedNavPanelIds = new Set(navPanelOptions.map((o) => o.id))
+
+function normalizeNavPanelList(raw) {
+  const base = Array.isArray(raw) ? raw : ['status', 'refresh', 'lock']
+  return Array.from(new Set(base.filter((id) => allowedNavPanelIds.has(id)))).slice(0, MAX_NAV_PANEL_ITEMS)
+}
+
+const enabledNavPanelCount = computed(() => normalizeNavPanelList(desktopCfg.navPanelItems).length)
+
 function isNavPanelItemEnabled(id) {
-  return Array.isArray(desktopCfg.navPanelItems) && desktopCfg.navPanelItems.includes(id)
+  return normalizeNavPanelList(desktopCfg.navPanelItems).includes(id)
 }
 
 function toggleNavPanelItem(id) {
-  const list = Array.isArray(desktopCfg.navPanelItems) ? desktopCfg.navPanelItems.slice() : ['status', 'refresh', 'lock']
+  const list = normalizeNavPanelList(desktopCfg.navPanelItems)
   const idx = list.indexOf(id)
   if (idx >= 0) {
     list.splice(idx, 1)
   } else {
+    if (list.length >= MAX_NAV_PANEL_ITEMS) {
+      showToast(`左侧边栏最多可勾选 ${MAX_NAV_PANEL_ITEMS} 个快捷功能`)
+      return
+    }
     list.push(id)
   }
   desktopCfg.navPanelItems = list
@@ -1200,9 +1474,7 @@ async function refreshDesktopSettings() {
     if (!Array.isArray(desktopCfg.whitelistSubnets)) {
       desktopCfg.whitelistSubnets = ['192.168.0.0/16']
     }
-    if (!Array.isArray(desktopCfg.navPanelItems)) {
-      desktopCfg.navPanelItems = ['status', 'refresh', 'lock']
-    }
+    desktopCfg.navPanelItems = normalizeNavPanelList(desktopCfg.navPanelItems)
     desktopInfo.platform = info.platform
     desktopInfo.arch = info.arch
     desktopInfo.version = info.version || '1.0.0'
@@ -1482,6 +1754,10 @@ async function copySelfIp() {
 
 async function saveAll() {
   try {
+    desktopCfg.autoDeleteInactiveDays = Math.max(
+      1,
+      Math.min(3650, Math.round(Number(desktopCfg.autoDeleteInactiveDays) || 30))
+    )
     const profilePayload = {
       name: form.name,
       empId: form.empId,
@@ -1503,7 +1779,9 @@ async function saveAll() {
           lockPassword: desktopCfg.lockPassword || '',
           enableTypingIndicator: desktopCfg.enableTypingIndicator !== false,
           autoCheckUpdate: desktopCfg.autoCheckUpdate !== false,
-          navPanelItems: Array.isArray(desktopCfg.navPanelItems) ? desktopCfg.navPanelItems.slice() : ['status', 'refresh', 'lock']
+          autoDeleteInactiveFriends: Boolean(desktopCfg.autoDeleteInactiveFriends),
+          autoDeleteInactiveDays: desktopCfg.autoDeleteInactiveDays,
+          navPanelItems: normalizeNavPanelList(desktopCfg.navPanelItems)
         },
         server: {
           mode: form.mode,
@@ -1516,11 +1794,16 @@ async function saveAll() {
     updateProfile(profilePayload)
     state.lockPassword = desktopCfg.lockPassword || ''
     state.enableTypingIndicator = desktopCfg.enableTypingIndicator !== false
+    state.autoDeleteInactiveFriends = Boolean(desktopCfg.autoDeleteInactiveFriends)
+    state.autoDeleteInactiveDays = desktopCfg.autoDeleteInactiveDays
     if (Array.isArray(desktopCfg.navPanelItems)) {
-      state.navPanelItems = desktopCfg.navPanelItems.slice()
+      state.navPanelItems = normalizeNavPanelList(desktopCfg.navPanelItems)
     }
     if (!state.enableTypingIndicator) {
       state.typingBySession = {}
+    }
+    if (state.autoDeleteInactiveFriends) {
+      pruneInactiveContacts()
     }
     await applyServerSettings({
       mode: form.mode,

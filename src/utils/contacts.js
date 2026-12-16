@@ -20,10 +20,11 @@ export function getNameInitialLetter(name = '') {
   return '#'
 }
 
-export function groupContactsByPinyinInitial(contacts = []) {
+export function groupContactsByPinyinInitial(contacts = [], getDisplayName = null) {
+  const resolveName = (c) => String((typeof getDisplayName === 'function' ? getDisplayName(c) : c?.name) || '').trim()
   const map = new Map()
   for (const c of contacts) {
-    const letter = getNameInitialLetter(c?.name || '')
+    const letter = getNameInitialLetter(resolveName(c))
     if (!map.has(letter)) map.set(letter, [])
     map.get(letter).push(c)
   }
@@ -37,20 +38,21 @@ export function groupContactsByPinyinInitial(contacts = []) {
       const aElink = isNativeElinkUser(a)
       const bElink = isNativeElinkUser(b)
       if (aElink !== bElink) return aElink ? -1 : 1
-      return PINYIN_COLLATOR.compare(String(a?.name || '').trim(), String(b?.name || '').trim())
+      return PINYIN_COLLATOR.compare(resolveName(a), resolveName(b))
     })
     return { letter, items }
   })
 }
 
-export function sortContactsByElinkAndAlpha(contacts = []) {
+export function sortContactsByElinkAndAlpha(contacts = [], getDisplayName = null) {
+  const resolveName = (c) => String((typeof getDisplayName === 'function' ? getDisplayName(c) : c?.name) || '').trim()
   return [...contacts].sort((a, b) => {
     const aElink = isNativeElinkUser(a)
     const bElink = isNativeElinkUser(b)
     if (aElink !== bElink) return aElink ? -1 : 1
 
-    const aName = String(a?.name || '').trim()
-    const bName = String(b?.name || '').trim()
+    const aName = resolveName(a)
+    const bName = resolveName(b)
     return aName.localeCompare(bName, 'zh-Hans-CN', { sensitivity: 'base', numeric: true })
   })
 }

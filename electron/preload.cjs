@@ -39,6 +39,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('notify:open-session', handler)
     return () => ipcRenderer.removeListener('notify:open-session', handler)
   },
+  onTrayIgnoreAll: (cb) => {
+    const handler = () => cb()
+    ipcRenderer.on('tray:ignore-all', handler)
+    return () => ipcRenderer.removeListener('tray:ignore-all', handler)
+  },
   // Desktop config, hotkeys, screenshot, file reveal
   getDesktopConfig: () => ipcRenderer.invoke('desktop:get-config'),
   saveDesktopConfig: (cfg) => ipcRenderer.invoke('desktop:save-config', toPlain(cfg)),
@@ -57,6 +62,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getDesktopInfo: () => ipcRenderer.invoke('desktop:get-info'),
   selectSaveDir: () => ipcRenderer.invoke('desktop:select-save-dir'),
   selectChatStoreDir: () => ipcRenderer.invoke('desktop:select-chat-store-dir'),
+  selectFolderForSend: () => ipcRenderer.invoke('desktop:select-folder'),
+  inspectPathsForSend: (paths) => ipcRenderer.invoke('desktop:inspect-paths', toPlain(paths)),
   saveFileAs: (payload) => ipcRenderer.invoke('desktop:save-file-as', toPlain(payload)),
   captureScreen: (opts) => ipcRenderer.invoke('desktop:capture-screen', toPlain(opts)),
   onScreenshotCaptured: (cb) => {
@@ -81,9 +88,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('image-preview:action', handler)
     return () => ipcRenderer.removeListener('image-preview:action', handler)
   },
-  openSupportWindow: () => ipcRenderer.invoke('window:open-support'),
+  openSupportWindow: (tab = 'sponsor') => ipcRenderer.invoke('window:open-support', String(tab || 'sponsor')),
   closeSupportWindow: () => ipcRenderer.invoke('window:close-support'),
+  onSupportTabSwitch: (cb) => {
+    const handler = (_event, tab) => cb(tab)
+    ipcRenderer.on('support:switch-tab', handler)
+    return () => ipcRenderer.removeListener('support:switch-tab', handler)
+  },
   openChatFilesWindow: () => ipcRenderer.invoke('window:open-chat-files'),
+  listPlugins: () => ipcRenderer.invoke('tools:list-plugins'),
+  openPluginsDir: () => ipcRenderer.invoke('tools:open-plugins-dir'),
+  importPlugin: () => ipcRenderer.invoke('tools:import-plugin'),
   closeChatFilesWindow: () => ipcRenderer.invoke('window:close-chat-files'),
   minimizeChatFilesWindow: () => ipcRenderer.invoke('window:minimize-chat-files'),
   toggleMaxChatFilesWindow: () => ipcRenderer.invoke('window:toggle-max-chat-files'),

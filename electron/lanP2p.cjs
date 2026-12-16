@@ -9,6 +9,20 @@ const { sanitizeFilename, resolveSafeChildPath } = require('./pathSecurity.cjs')
 const DISCOVERY_PORT = 41234
 const MAX_EVENT_BODY_BYTES = 32 * 1024 * 1024
 
+function resolvePeerSaveTarget(baseSaveDir, senderName, remoteIp, fileName, relativePath = '') {
+  const senderTag = sanitizeFilename(senderName || '同事', '同事')
+  const peerFolder = `${senderTag}_${sanitizeFilename(remoteIp || 'unknown', 'unknown')}`
+  const safeName = sanitizeFilename(fileName, `file-${Date.now()}.bin`)
+  const relSegments = String(relativePath || '')
+    .split(/[\\/]+/)
+    .map((s) => s.trim())
+    .filter((s) => s && s !== '.' && s !== '..')
+  if (relSegments.length > 0) {
+    return resolveSafeChildPath(baseSaveDir, peerFolder, ...relSegments)
+  }
+  return resolveSafeChildPath(baseSaveDir, peerFolder, safeName)
+}
+
 function ipToInt(ip) {
   const parts = String(ip).trim().split('.').map(Number)
   if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) {
@@ -322,10 +336,13 @@ class LanP2pEngine {
                   const match = payload.data.content.match(/^data:([^;]+);base64,(.+)$/)
                   if (match) {
                     const baseSaveDir = this.config.autoSaveDir || path.join(os.tmpdir(), 'NVV-Link')
-                    const senderTag = sanitizeFilename(payload.data.senderName || '同事', '同事')
-                    const peerFolder = `${senderTag}_${sanitizeFilename(remoteIp || 'unknown', 'unknown')}`
-                    const safeName = sanitizeFilename(payload.data.fileName, `file-${Date.now()}.bin`)
-                    const targetPath = resolveSafeChildPath(baseSaveDir, peerFolder, safeName)
+                    const targetPath = resolvePeerSaveTarget(
+                      baseSaveDir,
+                      payload.data.senderName,
+                      remoteIp,
+                      payload.data.fileName,
+                      payload.data.relativePath
+                    )
                     fs.mkdirSync(path.dirname(targetPath), { recursive: true })
                     fs.writeFileSync(targetPath, Buffer.from(match[2], 'base64'))
                     payload.data.savedLocalPath = targetPath
@@ -362,12 +379,15 @@ class LanP2pEngine {
               return
             }
             const baseSaveDir = this.config.autoSaveDir || path.join(os.tmpdir(), 'NVV-Link')
-            const senderTag = sanitizeFilename(meta.senderName || '同事', '同事')
-            const peerFolder = `${senderTag}_${sanitizeFilename(remoteIp || 'unknown', 'unknown')}`
-            const safeName = sanitizeFilename(meta.fileName, `file-${Date.now()}.bin`)
             let targetPath = ''
             try {
-              targetPath = resolveSafeChildPath(baseSaveDir, peerFolder, safeName)
+              targetPath = resolvePeerSaveTarget(
+                baseSaveDir,
+                meta.senderName,
+                remoteIp,
+                meta.fileName,
+                meta.relativePath
+              )
             } catch {
               res.writeHead(400)
               res.end(JSON.stringify({ error: 'Invalid file path' }))
@@ -1270,5 +1290,6 @@ module.exports = {
   LanP2pEngine,
   isIpInCidr,
   isIpInSubnets,
-  getNetworkInterfacesList
+  getNetworkInterfacesList,
+  resolvePeerSaveTarget
 }

@@ -16,13 +16,14 @@ import {
 import { getAvatarColor, getShortName } from '../src/utils/avatar'
 import { createMockState } from '../src/services/mockData'
 import { buildArArchive, buildTarGz } from '../scripts/build-deb.mjs'
-import { isIpInCidr, isIpInSubnets } from '../electron/lanP2p.cjs'
+import { isIpInCidr, isIpInSubnets, resolvePeerSaveTarget } from '../electron/lanP2p.cjs'
 import { parseIpmsgPacket, buildIpmsgPacket } from '../electron/ipmsgCompat.cjs'
 import { sanitizeFilename, resolveSafeChildPath } from '../electron/pathSecurity.cjs'
 import { useImStore } from '../src/stores/useImStore'
 import { AVATAR_PRESETS, resolveAvatarUrl } from '../src/utils/avatarPresets'
 import { compareVersions, isVersionOlderThan } from '../src/utils/version'
 import { splitTextWithColorEmojis } from '../src/utils/colorEmojis'
+import { renderSimpleMarkdown } from '../src/utils/markdown'
 
 describe('Time formatting & grouping utilities', () => {
   it('groups timestamps exceeding 5 minutes', () => {
@@ -535,5 +536,203 @@ describe('Security boundaries & group file permissions', () => {
     expect(hydrated.content).toBe(fakeDataUrl)
 
     fs.rmSync(tempRoot, { recursive: true, force: true })
+  })
+})
+
+describe('Simple Markdown renderer for release notes', () => {
+  it('renders headings, nested lists, inline code, bold, links, and escapes raw HTML', () => {
+    const md = [
+      '## NVV-Link v1.1.18 更新日志',
+      '',
+      '### ✨ 新增功能',
+      '- **独立「聊天文件」管理窗口** (`ChatFilesModal` & `chatStorageV2`)：',
+      '  - 支持聚合全部会话文件；',
+      '  - 查看 [GitHub](https://github.com/SuperMory/nvv-link)',
+      '',
+      '<script>alert(1)</script>'
+    ].join('\n')
+
+    const html = renderSimpleMarkdown(md)
+    expect(html).toContain('<h2>NVV-Link v1.1.18 更新日志</h2>')
+    expect(html).toContain('<h3>✨ 新增功能</h3>')
+    expect(html).toContain('<strong>独立「聊天文件」管理窗口</strong>')
+    expect(html).toContain('<code>ChatFilesModal</code>')
+    expect(html).toContain('<ul><li><strong>独立「聊天文件」管理窗口</strong>')
+    expect(html).toContain('<ul><li>支持聚合全部会话文件；</li>')
+    expect(html).toContain('<a href="https://github.com/SuperMory/nvv-link" target="_blank" rel="noopener noreferrer">GitHub</a>')
+    expect(html).not.toContain('<script>')
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
+  })
+})
+
+describe('Folder transfer path resolution, remarks, friend cleanup & group kick tombstones', () => {
+  it('resolves safe relative folder paths for incoming LAN files and blocks traversal', () => {
+    const path = require('path')
+    const base = path.resolve('/tmp/nvv-save')
+    const target = resolvePeerSaveTarget(base, '张三', '192.168.1.8', 'spec.pdf', '项目资料/设计文档/spec.pdf')
+    expect(target).toBe(path.join(base, '张三_192.168.1.8', '项目资料', '设计文档', 'spec.pdf'))
+
+    const traversal = resolvePeerSaveTarget(base, '张三', '192.168.1.8', 'evil.txt', '../../etc/evil.txt')
+    expect(traversal.startsWith(base + path.sep)).toBe(true)
+    expect(traversal).toBe(path.join(base, '张三_192.168.1.8', 'etc', 'evil.txt'))
+  })
+
+  it('supports friend remarks, manual delete, and N-day inactive friend pruning', async () => {
+    vi.resetModules()
+    const { useImStore } = await import('../src/stores/useImStore.js')
+    const store = useImStore()
+    const now = Date.now()
+    const dayMs = 24 * 60 * 60 * 1000
+
+    store.state.contacts = [
+      { ...store.state.currentUser, online: true },
+      { id: 'u-peer-a', name: '王小明', ip: '192.168.1.10', online: true, lastSeenAt: now },
+      { id: 'u-peer-old', name: '李离职', ip: '192.168.1.11', online: false, lastSeenAt: now - 40 * dayMs },
+      { id: 'u-peer-recent', name: '张出差', ip: '192.168.1.12', online: false, lastSeenAt: now - 5 * dayMs }
+    ]
+
+    store.setContactRemark('u-peer-a', '项目负责人')
+    expect(store.getContactDisplayName('u-peer-a')).toBe('项目负责人')
+    const dmId = store.openOrCreateDm(store.getContactById('u-peer-a'))
+    const dmSession = store.state.sessions.find((s) => s.id === dmId)
+    expect(store.getSessionTitle(dmSession)).toBe('项目负责人')
+
+    // Search matches both remark and original nickname
+    store.state.searchQuery = '项目负责'
+    expect(store.filteredContacts.value.some((c) => c.id === 'u-peer-a')).toBe(true)
+    store.state.searchQuery = '王小明'
+    expect(store.filteredContacts.value.some((c) => c.id === 'u-peer-a')).toBe(true)
+    store.state.searchQuery = ''
+
+    // Auto-delete inactive friends > 30 days
+    store.state.autoDeleteInactiveFriends = true
+    store.state.autoDeleteInactiveDays = 30
+    const pruned = store.pruneInactiveContacts()
+    expect(pruned).toBe(1)
+    expect(store.getContactById('u-peer-old')).toBeNull()
+    expect(store.getContactById('u-peer-recent')).not.toBeNull()
+    expect(store.getContactById('u-peer-a')).not.toBeNull()
+
+    // Manual delete friend removes contact and DM session
+    store.deleteFriend('u-peer-a')
+    expect(store.getContactById('u-peer-a')).toBeNull()
+    expect(store.state.sessions.some((s) => s.id === dmId)).toBe(false)
+    expect(store.state.deletedContactIds).toContain('u-peer-a')
+  })
+
+  it('prevents kicked group members like u-mx43gnyv-g6zot from resurrecting via stale sync', async () => {
+    let incomingHandler = null
+    globalThis.window = {
+      addEventListener: () => {},
+      electronAPI: {
+        isElectron: true,
+        isMaximized: async () => false,
+        onMaximizedChange: () => () => {},
+        onOpenSession: () => () => {},
+        onLanPeersUpdate: () => () => {},
+        onLanIncomingEvent: (cb) => {
+          incomingHandler = cb
+          return () => {}
+        },
+        onScreenshotCaptured: () => () => {},
+        sendLanEvent: async () => ({ ok: true })
+      }
+    }
+
+    vi.resetModules()
+    const { useImStore } = await import('../src/stores/useImStore.js')
+    const store = useImStore()
+    store.state.mode = 'lan'
+    store.bindClientEvents || (await store.initStore().catch(() => {}))
+
+    const selfId = store.state.currentUser.id
+    const kickedId = 'u-mx43gnyv-g6zot'
+    const peerC = 'u-peer-c'
+    const peerD = 'u-peer-d'
+
+    store.state.contacts.push(
+      { id: kickedId, name: kickedId, online: false },
+      { id: peerC, name: '同事C', online: true },
+      { id: peerD, name: '同事D', online: true }
+    )
+    store.state.sessions.push({
+      id: 'group-kick-test',
+      type: 'group',
+      name: '测试群',
+      ownerId: selfId,
+      memberIds: [selfId, kickedId, peerC],
+      updatedAt: 1000
+    })
+    store.state.messagesBySession['group-kick-test'] = []
+
+    // Owner kicks u-mx43gnyv-g6zot while peerC is offline
+    store.removeMemberFromGroup('group-kick-test', kickedId)
+    const group = store.state.sessions.find((s) => s.id === 'group-kick-test')
+    expect(group.memberIds).toEqual([selfId, peerC])
+    expect(group.removedMembers[kickedId]).toBeGreaterThan(0)
+
+    // Stale peerC invites peerD and broadcasts session:created still containing kickedId
+    expect(typeof incomingHandler).toBe('function')
+    incomingHandler({
+      type: 'session:created',
+      data: {
+        id: 'group-kick-test',
+        type: 'group',
+        name: '测试群',
+        ownerId: selfId,
+        memberIds: [selfId, kickedId, peerC, peerD],
+        updatedAt: 2000
+      }
+    })
+
+    // kickedId MUST NOT resurrect, while peerD is merged in
+    expect(group.memberIds).not.toContain(kickedId)
+    expect(group.memberIds).toContain(peerD)
+
+    // Stale sync_response or message:new from kickedId must also be rejected
+    incomingHandler({
+      type: 'session:sync_response',
+      data: {
+        sessionId: 'group-kick-test',
+        sessionMeta: {
+          id: 'group-kick-test',
+          type: 'group',
+          memberIds: [selfId, kickedId, peerC, peerD]
+        }
+      }
+    })
+    expect(group.memberIds).not.toContain(kickedId)
+
+    // Re-inviting kickedId explicitly updates addedMembers and allows them back
+    store.state.activeSessionId = 'group-kick-test'
+    store.addMembersToActiveSession([kickedId])
+    expect(group.memberIds).toContain(kickedId)
+
+    delete globalThis.window
+  })
+})
+
+describe('IPMsg / FeiQ nickname parsing', () => {
+  it('extracts custom FeiQ nickname and group name from GBK BR_ENTRY/ANSENTRY packets', () => {
+    const iconv = require('iconv-lite')
+    const { parseIpmsgPacket } = require('../electron/ipmsgCompat.cjs')
+
+    const gbkBuf = iconv.encode('1_lbt4_0#128#AABBCCDDEEFF:1001:Administrator:PC-202207081649:257:张三\0研发部\0', 'gbk')
+    const pkt = parseIpmsgPacket(gbkBuf)
+    expect(pkt).toBeTruthy()
+    expect(pkt.senderName).toBe('Administrator')
+    expect(pkt.nickName).toBe('张三')
+    expect(pkt.groupName).toBe('研发部')
+    expect(pkt.hostName).toBe('PC-202207081649')
+
+    const emptyNickBuf = Buffer.from('1:1002:Administrator:QWZ-1:3:\0我的好友\0', 'utf8')
+    const emptyPkt = parseIpmsgPacket(emptyNickBuf)
+    expect(emptyPkt.nickName).toBe('Administrator')
+    expect(emptyPkt.groupName).toBe('我的好友')
+
+    const msgBuf = Buffer.from('1:1003:Administrator:QWZ-1:32:你好，请查收\0', 'utf8')
+    const msgPkt = parseIpmsgPacket(msgBuf)
+    expect(msgPkt.nickName).toBe('Administrator')
+    expect(msgPkt.body).toBe('你好，请查收')
   })
 })

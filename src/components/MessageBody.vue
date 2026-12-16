@@ -134,6 +134,9 @@
         <div class="truncate text-[13px] font-medium text-[#1F2329]" :title="msg.fileName">
           {{ msg.fileName || '内网文件' }}
         </div>
+        <div v-if="msg.relativePath" class="truncate text-[10.5px] text-[#5C6B7F]" :title="msg.relativePath">
+          📁 {{ msg.relativePath }}
+        </div>
         <div class="mt-0.5 text-[11px] text-[#8F959E] flex items-center gap-1.5">
           <span>{{ formatFileSize(msg.fileSize) }}</span>
           <span v-if="msg.savedLocalPath" class="text-emerald-600">· 已自动保存</span>

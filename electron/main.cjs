@@ -26,6 +26,7 @@ const { startImServer, getLocalIPv4List } = require('../server/index.js')
 const { LanP2pEngine, getNetworkInterfacesList, isIpInSubnets } = require('./lanP2p.cjs')
 const { IpmsgCompatEngine } = require('./ipmsgCompat.cjs')
 const chatStorageV2 = require('./chatStorageV2.cjs')
+const { resolveSafeChildPath, sanitizeFilename } = require('./pathSecurity.cjs')
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -73,6 +74,9 @@ if (process.platform === 'linux') {
 
 let mainWindow = null
 let tray = null
+let trayPopupWindow = null
+let trayPopupWatchTimer = null
+let trayPopupHideTimer = null
 let isQuitting = false
 let flashTimer = null
 let unreadTotal = 0
@@ -111,7 +115,9 @@ const DEFAULT_DESKTOP_CONFIG = {
   autoCheckUpdate: true,
   lastVersionCheckAt: 0,
   ignoredUpdateVersion: '',
-  lastUserProfile: null
+  lastUserProfile: null,
+  autoDeleteInactiveFriends: false,
+  autoDeleteInactiveDays: 30
 }
 
 let desktopConfig = { ...DEFAULT_DESKTOP_CONFIG }
@@ -624,21 +630,23 @@ function openStandaloneImageWindow(input) {
 
 let supportWindow = null
 
-function openSupportWindow() {
+function openSupportWindow(tab = 'sponsor') {
+  const targetTab = tab === 'opensource' ? 'opensource' : 'sponsor'
   if (supportWindow && !supportWindow.isDestroyed()) {
     if (supportWindow.isMinimized()) supportWindow.restore()
     supportWindow.show()
     supportWindow.focus()
+    supportWindow.webContents.send('support:switch-tab', targetTab)
     return { ok: true }
   }
   supportWindow = new BrowserWindow({
-    width: 390,
-    height: 445,
+    width: 452,
+    height: 492,
     frame: false,
     titleBarStyle: 'hidden',
     resizable: false,
     maximizable: false,
-    title: '支持作者 - 内网Link',
+    title: '开源与支持 - 内网Link',
     backgroundColor: '#FFFFFF',
     icon: resolveIconPath(process.platform === 'win32' ? 'icon.ico' : '256x256.png') || getTrayImage(),
     show: false,
@@ -649,7 +657,13 @@ function openSupportWindow() {
     }
   })
   supportWindow.setMenuBarVisibility(false)
-  const searchStr = '?window=support'
+  supportWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url && /^https?:\/\//i.test(url)) {
+      shell.openExternal(url).catch(() => {})
+    }
+    return { action: 'deny' }
+  })
+  const searchStr = `?window=support&tab=${encodeURIComponent(targetTab)}`
   if (isDev && process.env.VITE_DEV_SERVER_URL) {
     supportWindow.loadURL(`${process.env.VITE_DEV_SERVER_URL}${searchStr}`)
   } else if (isDev) {
@@ -824,6 +838,12 @@ function openSettingsWindow({ tab = 'system', initState = null } = {}) {
     }
   })
   settingsWindow.setMenuBarVisibility(false)
+  settingsWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url && /^https?:\/\//i.test(url)) {
+      shell.openExternal(url).catch(() => {})
+    }
+    return { action: 'deny' }
+  })
   const searchStr = `?window=settings&tab=${encodeURIComponent(tab || 'system')}`
   if (isDev && process.env.VITE_DEV_SERVER_URL) {
     settingsWindow.loadURL(`${process.env.VITE_DEV_SERVER_URL}${searchStr}`)
@@ -1377,16 +1397,174 @@ function updateTrayAppearance() {
   lastTraySignature = sig
 
   if (unreadTotal > 0) {
-    const lines = [`内网Link (${unreadTotal} 条未读消息)`]
-    for (const item of unreadItems.slice(0, 4)) {
-      lines.push(`${item.title} (${item.count}): ${String(item.preview || '').slice(0, 24)}`)
+    if (process.platform === 'win32') {
+      // Suppress plain OS tooltip on Windows when custom rich popup is available
+      tray.setToolTip('')
+    } else {
+      const lines = [`内网Link (${unreadTotal} 条未读消息)`]
+      for (const item of unreadItems.slice(0, 4)) {
+        lines.push(`${item.title} (${item.count}): ${String(item.preview || '').slice(0, 24)}`)
+      }
+      tray.setToolTip(lines.join('\n'))
     }
-    tray.setToolTip(lines.join('\n'))
+    if (trayPopupWindow && !trayPopupWindow.isDestroyed() && trayPopupWindow.isVisible()) {
+      trayPopupWindow.webContents.send('tray-popup:data', {
+        total: unreadTotal,
+        items: unreadItems.slice(0, 5)
+      })
+    }
   } else {
     tray.setToolTip('内网Link (nvv-link)')
+    hideTrayPopup()
   }
   tray.setContextMenu(buildTrayContextMenu())
 }
+
+function isPointInRect(pt, rect, pad = 4) {
+  if (!pt || !rect) return false
+  return (
+    pt.x >= rect.x - pad &&
+    pt.x <= rect.x + rect.width + pad &&
+    pt.y >= rect.y - pad &&
+    pt.y <= rect.y + rect.height + pad
+  )
+}
+
+function stopTrayPopupWatch() {
+  if (trayPopupWatchTimer) {
+    clearInterval(trayPopupWatchTimer)
+    trayPopupWatchTimer = null
+  }
+  if (trayPopupHideTimer) {
+    clearTimeout(trayPopupHideTimer)
+    trayPopupHideTimer = null
+  }
+}
+
+function hideTrayPopup() {
+  stopTrayPopupWatch()
+  if (trayPopupWindow && !trayPopupWindow.isDestroyed() && trayPopupWindow.isVisible()) {
+    trayPopupWindow.hide()
+  }
+}
+
+function ensureTrayPopupWindow() {
+  if (trayPopupWindow && !trayPopupWindow.isDestroyed()) return trayPopupWindow
+  trayPopupWindow = new BrowserWindow({
+    width: 288,
+    height: 160,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    show: false,
+    hasShadow: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'trayPopupPreload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  })
+  trayPopupWindow.loadFile(path.join(__dirname, 'trayPopup.html'))
+  trayPopupWindow.on('closed', () => {
+    stopTrayPopupWatch()
+    trayPopupWindow = null
+  })
+  return trayPopupWindow
+}
+
+function showTrayPopup(anchorBounds) {
+  if (unreadTotal <= 0 || unreadItems.length === 0) return
+  if (trayPopupHideTimer) {
+    clearTimeout(trayPopupHideTimer)
+    trayPopupHideTimer = null
+  }
+  const win = ensureTrayPopupWindow()
+  const visibleItems = unreadItems.slice(0, 5)
+  const popupWidth = 288
+  const popupHeight = Math.min(340, 38 + visibleItems.length * 54 + 14)
+
+  const trayBounds = anchorBounds && anchorBounds.width > 0 ? anchorBounds : (tray ? tray.getBounds() : null)
+  const display = trayBounds
+    ? screen.getDisplayNearestPoint({ x: trayBounds.x, y: trayBounds.y })
+    : screen.getPrimaryDisplay()
+  const wa = display.workArea
+
+  let x = wa.x + wa.width - popupWidth - 12
+  let y = wa.y + wa.height - popupHeight - 8
+  if (trayBounds && trayBounds.width > 0) {
+    x = Math.round(trayBounds.x + trayBounds.width / 2 - popupWidth / 2)
+    // Place above taskbar if tray is near bottom, otherwise below
+    if (trayBounds.y > wa.y + wa.height / 2) {
+      y = Math.round(trayBounds.y - popupHeight - 4)
+    } else {
+      y = Math.round(trayBounds.y + trayBounds.height + 4)
+    }
+  }
+  x = Math.max(wa.x + 6, Math.min(wa.x + wa.width - popupWidth - 6, x))
+  y = Math.max(wa.y + 6, Math.min(wa.y + wa.height - popupHeight - 6, y))
+
+  win.setBounds({ x, y, width: popupWidth, height: popupHeight })
+  const sendPayload = () => {
+    if (!win.isDestroyed()) {
+      win.webContents.send('tray-popup:data', {
+        total: unreadTotal,
+        items: visibleItems
+      })
+    }
+  }
+  if (win.webContents.isLoading()) {
+    win.webContents.once('did-finish-load', sendPayload)
+  } else {
+    sendPayload()
+  }
+  if (!win.isVisible()) {
+    win.showInactive()
+  }
+
+  if (!trayPopupWatchTimer) {
+    trayPopupWatchTimer = setInterval(() => {
+      if (!trayPopupWindow || trayPopupWindow.isDestroyed() || !trayPopupWindow.isVisible()) {
+        stopTrayPopupWatch()
+        return
+      }
+      const pt = screen.getCursorScreenPoint()
+      const inPopup = isPointInRect(pt, trayPopupWindow.getBounds(), 6)
+      const inTray = tray && !tray.isDestroyed() ? isPointInRect(pt, tray.getBounds(), 6) : false
+      if (!inPopup && !inTray) {
+        if (!trayPopupHideTimer) {
+          trayPopupHideTimer = setTimeout(() => {
+            hideTrayPopup()
+          }, 220)
+        }
+      } else if (trayPopupHideTimer) {
+        clearTimeout(trayPopupHideTimer)
+        trayPopupHideTimer = null
+      }
+    }, 150)
+  }
+}
+
+ipcMain.on('tray-popup:open-session', (_event, sessionId) => {
+  hideTrayPopup()
+  showMainWindow()
+  if (sessionId) {
+    safeSendToRenderer('notify:open-session', sessionId)
+  }
+})
+
+ipcMain.on('tray-popup:ignore-all', () => {
+  hideTrayPopup()
+  safeSendToRenderer('tray:ignore-all')
+})
+
+ipcMain.on('tray-popup:close', () => {
+  hideTrayPopup()
+})
 
 function openTrayTarget() {
   const targetSessionId = unreadItems[0]?.sessionId
@@ -1402,9 +1580,34 @@ function createTray() {
   tray = new Tray(icon)
   lastTraySignature = ''
   updateTrayAppearance()
-  tray.on('click', () => openTrayTarget())
-  tray.on('double-click', () => openTrayTarget())
+  tray.on('click', () => {
+    hideTrayPopup()
+    openTrayTarget()
+  })
+  tray.on('double-click', () => {
+    hideTrayPopup()
+    openTrayTarget()
+  })
+  tray.on('mouse-enter', (_event, bounds) => {
+    if (unreadTotal > 0) showTrayPopup(bounds)
+  })
+  tray.on('mouse-move', (_event, bounds) => {
+    if (unreadTotal > 0 && (!trayPopupWindow || trayPopupWindow.isDestroyed() || !trayPopupWindow.isVisible())) {
+      showTrayPopup(bounds)
+    }
+  })
+  tray.on('mouse-leave', () => {
+    if (trayPopupHideTimer) clearTimeout(trayPopupHideTimer)
+    trayPopupHideTimer = setTimeout(() => {
+      if (!trayPopupWindow || trayPopupWindow.isDestroyed() || !trayPopupWindow.isVisible()) return
+      const pt = screen.getCursorScreenPoint()
+      if (!isPointInRect(pt, trayPopupWindow.getBounds(), 6)) {
+        hideTrayPopup()
+      }
+    }, 240)
+  })
   tray.on('right-click', () => {
+    hideTrayPopup()
     // Prevent Linux/UOS DDE tray menu from auto-closing due to tray.setImage/setContextMenu updates
     trayMenuCooldownUntil = Date.now() + 6000
   })
@@ -1898,7 +2101,9 @@ ipcMain.handle('clipboard:read-file-paths', () => {
       if (fs.existsSync(p)) {
         const stat = fs.statSync(p)
         if (stat.isFile()) {
-          results.push({ path: p, name: path.basename(p), size: stat.size })
+          results.push({ path: p, name: path.basename(p), size: stat.size, isDirectory: false })
+        } else if (stat.isDirectory()) {
+          results.push({ path: p, name: path.basename(p), size: 0, isDirectory: true })
         }
       }
     } catch {
@@ -1906,6 +2111,91 @@ ipcMain.handle('clipboard:read-file-paths', () => {
     }
   }
   return results
+})
+
+const MAX_FOLDER_FILES = 500
+const SKIP_FOLDER_ENTRY_NAMES = new Set(['.ds_store', 'thumbs.db', 'desktop.ini'])
+
+function collectFilesInFolder(folderPath, maxFiles = MAX_FOLDER_FILES) {
+  const rootName = path.basename(folderPath) || 'folder'
+  const files = []
+  let totalSize = 0
+  let truncated = false
+
+  function walk(currentDir, relSegments) {
+    if (files.length >= maxFiles) {
+      truncated = true
+      return
+    }
+    let entries = []
+    try {
+      entries = fs.readdirSync(currentDir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      if (files.length >= maxFiles) {
+        truncated = true
+        return
+      }
+      if (!entry?.name || SKIP_FOLDER_ENTRY_NAMES.has(entry.name.toLowerCase())) continue
+      const fullPath = path.join(currentDir, entry.name)
+      const nextSegments = [...relSegments, entry.name]
+      try {
+        if (entry.isSymbolicLink()) continue
+        if (entry.isDirectory()) {
+          walk(fullPath, nextSegments)
+        } else if (entry.isFile()) {
+          const st = fs.statSync(fullPath)
+          files.push({
+            filePath: fullPath,
+            fileName: entry.name,
+            fileSize: st.size || 0,
+            relativePath: nextSegments.join('/')
+          })
+          totalSize += st.size || 0
+        }
+      } catch {
+        // ignore unreadable entries
+      }
+    }
+  }
+
+  walk(folderPath, [rootName])
+  return { folderName: rootName, folderPath, files, totalSize, truncated }
+}
+
+ipcMain.handle('desktop:select-folder', async () => {
+  const res = await dialog.showOpenDialog(mainWindow || undefined, {
+    title: '选择要发送的文件夹',
+    properties: ['openDirectory']
+  })
+  if (res.canceled || !res.filePaths?.length) {
+    return { canceled: true }
+  }
+  return { canceled: false, ...collectFilesInFolder(res.filePaths[0]) }
+})
+
+ipcMain.handle('desktop:inspect-paths', (_event, paths = []) => {
+  const items = Array.isArray(paths) ? paths : []
+  const files = []
+  const folders = []
+  for (const rawPath of items) {
+    if (!rawPath || typeof rawPath !== 'string' || rawPath.includes('\0')) continue
+    const resolved = path.resolve(rawPath)
+    try {
+      if (!fs.existsSync(resolved)) continue
+      const st = fs.statSync(resolved)
+      if (st.isDirectory()) {
+        folders.push(collectFilesInFolder(resolved))
+      } else if (st.isFile()) {
+        files.push({ filePath: resolved, fileName: path.basename(resolved), fileSize: st.size || 0 })
+      }
+    } catch {
+      // ignore inaccessible path
+    }
+  }
+  return { files, folders }
 })
 
 ipcMain.handle('clipboard:write-file-path', (_event, filePath) => {
@@ -2159,7 +2449,7 @@ ipcMain.handle('image-preview:context-menu', (event, item = {}) => {
     })
   })
 })
-ipcMain.handle('window:open-support', () => openSupportWindow())
+ipcMain.handle('window:open-support', (_event, tab) => openSupportWindow(tab))
 ipcMain.handle('window:close-support', () => {
   if (supportWindow && !supportWindow.isDestroyed()) {
     supportWindow.close()
@@ -2167,6 +2457,130 @@ ipcMain.handle('window:close-support', () => {
   return { ok: true }
 })
 ipcMain.handle('window:open-chat-files', () => openChatFilesWindow())
+
+// Efficiency Tools / Plugin System IPC
+function getUserPluginsDir() {
+  const dir = path.join(app.getPath('userData'), 'plugins')
+  try {
+    fs.mkdirSync(dir, { recursive: true })
+  } catch {
+    // ignore
+  }
+  return dir
+}
+
+function getExtraPluginsDir() {
+  return app.isPackaged ? path.join(process.resourcesPath, 'plugins') : path.join(__dirname, '../plugins')
+}
+
+function readPluginManifestFromDir(pluginDir, sourceType = 'user') {
+  try {
+    const manifestPath = resolveSafeChildPath(pluginDir, 'manifest.json')
+    if (!fs.existsSync(manifestPath)) return null
+    const raw = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+    if (!raw || typeof raw !== 'object') return null
+    const folderName = path.basename(pluginDir)
+    const id = sanitizeFilename(String(raw.id || folderName).trim(), folderName)
+    const name = String(raw.name || folderName).trim()
+    const entryRel = String(raw.entry || 'index.html').trim() || 'index.html'
+    const entryPath = resolveSafeChildPath(pluginDir, entryRel)
+    if (!fs.existsSync(entryPath)) return null
+
+    let icon = String(raw.icon || '🧩').trim()
+    let iconType = 'emoji'
+    if (icon && (icon.includes('.') || icon.includes('/')) && !icon.startsWith('http')) {
+      try {
+        const iconPath = resolveSafeChildPath(pluginDir, icon)
+        if (fs.existsSync(iconPath)) {
+          icon = pathToFileURL(iconPath).href
+          iconType = 'image'
+        }
+      } catch {
+        icon = '🧩'
+      }
+    }
+
+    return {
+      id,
+      name,
+      description: String(raw.description || '').trim() || '本地扩展效率工具插件',
+      category: String(raw.category || '日常办公').trim() || '日常办公',
+      version: String(raw.version || '1.0.0').trim(),
+      author: String(raw.author || '').trim(),
+      icon,
+      iconType,
+      entryUrl: pathToFileURL(entryPath).href,
+      sourceDir: pluginDir,
+      sourceType,
+      isExternal: true
+    }
+  } catch {
+    return null
+  }
+}
+
+function scanPluginsDirectory(rootDir, sourceType, pluginMap) {
+  if (!rootDir || !fs.existsSync(rootDir)) return
+  try {
+    const entries = fs.readdirSync(rootDir, { withFileTypes: true })
+    for (const ent of entries) {
+      if (!ent.isDirectory()) continue
+      const pluginDir = path.join(rootDir, ent.name)
+      const item = readPluginManifestFromDir(pluginDir, sourceType)
+      if (item) {
+        pluginMap.set(item.id, item)
+      }
+    }
+  } catch {
+    // ignore
+  }
+}
+
+ipcMain.handle('tools:list-plugins', () => {
+  const userDir = getUserPluginsDir()
+  const extraDir = getExtraPluginsDir()
+  const pluginMap = new Map()
+  scanPluginsDirectory(extraDir, 'bundled', pluginMap)
+  scanPluginsDirectory(userDir, 'user', pluginMap)
+  return {
+    ok: true,
+    pluginsDir: userDir,
+    extraPluginsDir: extraDir,
+    plugins: Array.from(pluginMap.values())
+  }
+})
+
+ipcMain.handle('tools:open-plugins-dir', async () => {
+  const userDir = getUserPluginsDir()
+  await shell.openPath(userDir)
+  return { ok: true, pluginsDir: userDir }
+})
+
+ipcMain.handle('tools:import-plugin', async () => {
+  const res = await dialog.showOpenDialog(mainWindow || undefined, {
+    title: '选择效率工具插件目录（需包含 manifest.json）',
+    properties: ['openDirectory']
+  })
+  if (res.canceled || !res.filePaths || res.filePaths.length === 0) {
+    return { canceled: true }
+  }
+  const srcDir = res.filePaths[0]
+  const parsed = readPluginManifestFromDir(srcDir, 'user')
+  if (!parsed) {
+    return { ok: false, error: '所选目录缺少有效的 manifest.json 或入口 HTML 文件' }
+  }
+  const userDir = getUserPluginsDir()
+  const targetDir = resolveSafeChildPath(userDir, parsed.id)
+  try {
+    if (path.resolve(srcDir) !== path.resolve(targetDir)) {
+      fs.cpSync(srcDir, targetDir, { recursive: true, force: true })
+    }
+    const installed = readPluginManifestFromDir(targetDir, 'user')
+    return { ok: true, plugin: installed }
+  } catch (err) {
+    return { ok: false, error: err.message }
+  }
+})
 ipcMain.handle('window:close-chat-files', () => {
   if (chatFilesWindow && !chatFilesWindow.isDestroyed()) {
     chatFilesWindow.close()

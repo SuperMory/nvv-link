@@ -18,6 +18,14 @@
     class="relative h-screen w-screen overflow-hidden bg-white text-[#1F2329]"
   >
     <SponsorModal :standalone="true" />
+    <Transition name="fade">
+      <div
+        v-if="state.toastMessage"
+        class="pointer-events-none fixed left-1/2 top-5 z-[60] -translate-x-1/2 rounded-md bg-[#1F2329]/85 px-4 py-2 text-[12.5px] text-white shadow-lg"
+      >
+        {{ state.toastMessage }}
+      </div>
+    </Transition>
   </div>
   <div
     v-else-if="isChatFilesWindow"
@@ -47,14 +55,19 @@
     <!-- Leftmost 60px Navigation Rail -->
     <NavRail />
 
-    <!-- Middle 260px Session / Contacts List -->
-    <SessionList />
+    <!-- Efficiency Tools Workspace -->
+    <ToolsWorkspace v-if="state.activeNav === 'tools'" />
 
-    <!-- Right Main Chat Window -->
-    <ChatWindow />
+    <template v-else>
+      <!-- Middle 260px Session / Contacts List -->
+      <SessionList />
 
-    <!-- Optional Right Chat History Search Drawer -->
-    <HistoryDrawer />
+      <!-- Right Main Chat Window -->
+      <ChatWindow />
+
+      <!-- Optional Right Chat History Search Drawer -->
+      <HistoryDrawer />
+    </template>
 
     <!-- Modals -->
     <CreateChatModal />
@@ -88,6 +101,7 @@ import NavRail from './components/NavRail.vue'
 import SessionList from './components/SessionList.vue'
 import ChatWindow from './components/ChatWindow.vue'
 import HistoryDrawer from './components/HistoryDrawer.vue'
+import ToolsWorkspace from './components/ToolsWorkspace.vue'
 import CreateChatModal from './components/CreateChatModal.vue'
 import SettingsModal from './components/SettingsModal.vue'
 import ImagePreviewModal from './components/ImagePreviewModal.vue'

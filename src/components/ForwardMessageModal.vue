@@ -175,6 +175,7 @@ const {
   state,
   activeSession,
   getContactById,
+  getContactDisplayName,
   getSessionTitle,
   forwardMessagesToTargets
 } = useImStore()
@@ -239,11 +240,14 @@ const targetItems = computed(() => {
 
   // Contacts (sorted by Elink priority + A-Z)
   const contacts = sortContactsByElinkAndAlpha(
-    state.contacts.filter((c) => c.id !== state.currentUser.id)
+    state.contacts.filter((c) => c.id !== state.currentUser.id),
+    getContactDisplayName
   )
   for (const c of contacts) {
+    const displayName = getContactDisplayName(c)
     const match =
       !q ||
+      (displayName || '').toLowerCase().includes(q) ||
       (c.name || '').toLowerCase().includes(q) ||
       (c.empId || '').toLowerCase().includes(q) ||
       (c.dept || '').toLowerCase().includes(q) ||
@@ -253,7 +257,7 @@ const targetItems = computed(() => {
         key: `contact:${c.id}`,
         kind: 'contact',
         id: c.id,
-        title: c.name,
+        title: displayName,
         subtitle: `${c.dept || '内网部门'}${c.ip ? ` · ${c.ip}` : ''}`,
         avatarColor: c.avatarColor,
         isGroup: false,

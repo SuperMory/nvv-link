@@ -1,6 +1,7 @@
 {
   "name": "nvv-link-server",
   "version": "1.0.0",
+  "license": "AGPL-3.0",
   "description": "NVV Link 轻量级企业内网即时通讯服务端",
   "main": "index.js",
   "scripts": {
