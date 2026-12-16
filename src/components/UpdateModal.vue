@@ -44,8 +44,11 @@
         <div v-if="info?.releaseName" class="text-[13.5px] font-semibold text-[#1F2329]">
           {{ info.releaseName }}
         </div>
-        <div class="whitespace-pre-wrap rounded-[6px] border border-[#E5E6EB] bg-[#F7F8FA] p-3.5 text-[12.5px] leading-[1.65] text-[#334155] selectable-text">
-          {{ info?.notes || '包含功能优化与稳定性修复，建议前往发行版页面下载升级。' }}
+        <div class="rounded-[6px] border border-[#E5E6EB] bg-[#F7F8FA] p-3.5">
+          <ReleaseNotesView
+            :notes="info?.notes || ''"
+            fallback="包含功能优化与稳定性修复，建议前往发行版页面下载升级。"
+          />
         </div>
       </div>
 
@@ -86,6 +89,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { X, Sparkles, ExternalLink } from 'lucide-vue-next'
 import { useImStore } from '../stores/useImStore'
+import ReleaseNotesView from './ReleaseNotesView.vue'
 
 const props = defineProps({
   standalone: { type: Boolean, default: false }

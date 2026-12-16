@@ -14,7 +14,7 @@
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-1.5">
             <span class="truncate text-[15px] font-semibold text-[#1F2329]">
-              {{ user.name }}
+              {{ displayName }}
             </span>
             <span
               class="shrink-0 rounded px-1.5 py-0.5 text-[10px]"
@@ -22,6 +22,9 @@
             >
               {{ user.online ? '在线' : '离线' }}
             </span>
+          </div>
+          <div v-if="hasRemark" class="mt-0.5 text-[11.5px] text-[#8F959E] truncate">
+            昵称：{{ user.name }}
           </div>
           <div class="mt-0.5 text-[12px] text-[#8F959E] truncate">
             {{ user.dept || '内网同事' }}
@@ -38,6 +41,39 @@
       </div>
 
       <div class="rounded-md border border-[#E5E6EB] bg-[#F7F8FA] p-2.5 space-y-1.5 text-[12px]">
+        <div v-if="!isSelf" class="flex items-center justify-between gap-2 pb-1 border-b border-[#E5E6EB]">
+          <span class="text-[#8F959E] shrink-0">备注名</span>
+          <div v-if="editingRemark" class="flex flex-1 items-center justify-end gap-1">
+            <input
+              ref="remarkInputRef"
+              v-model="remarkDraft"
+              type="text"
+              maxlength="24"
+              placeholder="输入备注名"
+              class="w-28 rounded border border-[#2F7CF6] bg-white px-1.5 py-0.5 text-[11.5px] text-[#1F2329] focus:outline-none"
+              @keydown.enter.prevent="saveRemark"
+              @keydown.esc.prevent="editingRemark = false"
+            />
+            <button
+              type="button"
+              class="rounded bg-[#2F7CF6] px-1.5 py-0.5 text-[11px] text-white hover:bg-[#246BE0]"
+              @click="saveRemark"
+            >
+              确定
+            </button>
+          </div>
+          <button
+            v-else
+            type="button"
+            class="flex items-center gap-1 text-right hover:text-[#2F7CF6] transition truncate max-w-[170px]"
+            :class="hasRemark ? 'text-[#1F2329] font-medium' : 'text-[#8F959E]'"
+            title="点击设置备注名"
+            @click="startEditRemark"
+          >
+            <span class="truncate">{{ currentRemark || '点击设置备注' }}</span>
+            <Pencil class="h-3 w-3 shrink-0 text-[#8F959E]" />
+          </button>
+        </div>
         <div class="flex justify-between gap-2">
           <span class="text-[#8F959E] shrink-0">工号</span>
           <span class="text-[#1F2329] truncate">{{ user.empId || '未设置' }}</span>
@@ -94,8 +130,8 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
-import { X } from 'lucide-vue-next'
+import { ref, computed, nextTick } from 'vue'
+import { X, Pencil } from 'lucide-vue-next'
 import Avatar from './Avatar.vue'
 import { useImStore } from '../stores/useImStore'
 
@@ -107,7 +143,30 @@ const props = defineProps({
 
 defineEmits(['close', 'send-message'])
 
-const { state, showToast } = useImStore()
+const { state, getContactDisplayName, setContactRemark, showToast } = useImStore()
+
+const editingRemark = ref(false)
+const remarkDraft = ref('')
+const remarkInputRef = ref(null)
+
+const currentRemark = computed(() => (props.user?.id ? String(state.contactRemarks?.[props.user.id] || '').trim() : ''))
+const hasRemark = computed(() => Boolean(currentRemark.value))
+const displayName = computed(() => getContactDisplayName(props.user))
+
+function startEditRemark() {
+  remarkDraft.value = currentRemark.value
+  editingRemark.value = true
+  nextTick(() => {
+    remarkInputRef.value?.focus()
+    remarkInputRef.value?.select()
+  })
+}
+
+function saveRemark() {
+  if (!props.user?.id) return
+  setContactRemark(props.user.id, remarkDraft.value)
+  editingRemark.value = false
+}
 
 async function copyIp(ip) {
   if (!ip || !navigator.clipboard) return

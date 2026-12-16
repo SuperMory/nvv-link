@@ -187,99 +187,118 @@
           <span class="mt-0.5 text-[11px] leading-tight font-medium">通讯录</span>
         </button>
 
-        <!-- Support Author Button -->
+        <!-- Efficiency Tools Tab -->
         <button
           type="button"
-          class="relative flex w-full flex-col items-center justify-center rounded-[8px] py-2 text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#FA5151] transition"
-          title="支持作者"
-          @click="openSupportModal()"
+          class="relative flex w-full flex-col items-center justify-center rounded-[8px] py-2 transition"
+          :class="
+            state.activeNav === 'tools'
+              ? 'bg-[#C9D8E8] text-[#2B7CD3]'
+              : 'text-[#5C6B7F] hover:bg-[#D4DFEB]'
+          "
+          @click="state.activeNav = 'tools'"
         >
-          <Heart class="h-[20px] w-[20px]" :stroke-width="1.8" />
-          <span class="mt-0.5 text-[11px] leading-tight font-medium">支持作者</span>
+          <LayoutGrid
+            class="h-[22px] w-[22px]"
+            :stroke-width="state.activeNav === 'tools' ? 2.2 : 1.8"
+          />
+          <span class="mt-0.5 text-[11px] leading-tight font-medium">效率工具</span>
         </button>
       </nav>
     </div>
 
-    <!-- Bottom Section: Customizable Panel + Hamburger Menu -->
-    <div class="relative flex flex-col items-center gap-2.5 w-full px-1.5 app-no-drag">
-      <!-- Intranet Connection Status Pill -->
+    <!-- Middle & Bottom Sections -->
+    <div class="relative flex flex-col items-center w-full px-1.5 app-no-drag">
+      <!-- Middle Section: Single Entry for Open Source & Support -->
       <button
-        v-if="isPanelItemVisible('status')"
         type="button"
-        class="flex flex-col items-center gap-1 rounded-md px-1 py-1.5 hover:bg-[#D4DFEB] transition w-full"
-        :title="connectionTooltip"
-        @click="openModeSettings"
+        class="relative flex w-full flex-col items-center justify-center rounded-[8px] py-2 text-[#5C6B7F] hover:bg-[#FEF3C7]/75 hover:text-[#B45309] transition-colors"
+        title="开源支持 · 点亮 Star、提 Issue 与赞赏支持"
+        @click="openSupportModal('opensource')"
       >
-        <span class="relative flex h-2.5 w-2.5">
+        <Star class="h-[18px] w-[18px] text-[#F59E0B] fill-[#FEF3C7]" :stroke-width="1.75" />
+        <span class="mt-0.5 text-[11px] leading-tight font-medium">开源支持</span>
+      </button>
+
+      <!-- Centered 24px Divider -->
+      <div class="my-3 h-[1px] w-[24px] bg-[#DCE1E8]" />
+
+      <!-- Bottom Status & System Tools Section (14px uniform spacing) -->
+      <div class="flex flex-col items-center gap-[14px] w-full">
+        <!-- Intranet Connection Status Pill -->
+        <button
+          v-if="isPanelItemVisible('status')"
+          type="button"
+          class="flex flex-col items-center gap-1 rounded-md px-1 py-1 hover:bg-[#D4DFEB] transition w-full"
+          :title="connectionTooltip"
+          @click="openModeSettings"
+        >
+          <span class="relative inline-flex items-center justify-center">
+            <component :is="connModeIcon" class="h-[18px] w-[18px] text-[#64748B]" :stroke-width="1.75" />
+            <span class="absolute -right-0.5 -top-0.5 flex h-[6px] w-[6px]">
+              <span
+                v-if="state.connectionStatus === 'connected' || state.connectionStatus === 'lan'"
+                class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"
+              />
+              <span
+                class="relative inline-flex h-[6px] w-[6px] rounded-full ring-[1.5px] ring-[#DFE6EE]"
+                :class="connDotClass"
+              />
+            </span>
+          </span>
+          <span class="text-[10px] leading-tight text-[#5C6B7F] scale-95 whitespace-nowrap">
+            {{ connShortLabel }}
+          </span>
+        </button>
+
+        <!-- Refresh Network & Contacts -->
+        <button
+          v-if="isPanelItemVisible('refresh')"
+          type="button"
+          class="flex h-8 w-8 items-center justify-center rounded-[8px] text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#2B7CD3] transition"
+          title="刷新网络状态与在线用户列表"
+          @click="refreshNetworkAndPeers"
+        >
+          <RefreshCw class="h-[18px] w-[18px]" :stroke-width="1.8" />
+        </button>
+
+        <!-- Lock Screen Button -->
+        <button
+          v-if="isPanelItemVisible('lock')"
+          type="button"
+          class="flex h-8 w-8 items-center justify-center rounded-[8px] text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#2B7CD3] transition"
+          title="锁定界面"
+          @click="lockScreen"
+        >
+          <Lock class="h-[18px] w-[18px]" :stroke-width="1.8" />
+        </button>
+
+        <!-- Optional Pinned: Chat Files -->
+        <button
+          v-if="isPanelItemVisible('chatFiles')"
+          type="button"
+          class="flex h-8 w-8 items-center justify-center rounded-[8px] text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#2B7CD3] transition"
+          title="聊天文件"
+          @click="openChatFilesModal"
+        >
+          <FolderOpen class="h-[18px] w-[18px]" :stroke-width="1.8" />
+        </button>
+
+        <!-- Hamburger Menu Button -->
+        <button
+          type="button"
+          class="relative flex h-8 w-8 items-center justify-center rounded-[8px] text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#2B7CD3] transition"
+          :class="showMainMenu ? 'bg-[#D4DFEB] text-[#2B7CD3]' : ''"
+          :title="hasUnreadUpdate ? '菜单（发现新版本）' : '菜单'"
+          @click.stop="showMainMenu = !showMainMenu"
+        >
+          <Menu class="h-[19px] w-[19px]" :stroke-width="1.9" />
           <span
-            v-if="state.connectionStatus === 'connected' || state.connectionStatus === 'lan'"
-            class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"
+            v-if="hasUnreadUpdate"
+            class="absolute right-1 top-1 h-2 w-2 rounded-full bg-[#FA5151] ring-2 ring-[#E5ECF4]"
           />
-          <span class="relative inline-flex rounded-full h-2.5 w-2.5" :class="connDotClass" />
-        </span>
-        <span class="text-[10px] leading-tight text-[#5C6B7F] scale-95 whitespace-nowrap">
-          {{ connShortLabel }}
-        </span>
-      </button>
-
-      <!-- Refresh Network & Contacts -->
-      <button
-        v-if="isPanelItemVisible('refresh')"
-        type="button"
-        class="flex h-8 w-8 items-center justify-center rounded-[8px] text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#2B7CD3] transition"
-        title="刷新网络状态与在线用户列表"
-        @click="refreshNetworkAndPeers"
-      >
-        <RefreshCw class="h-[18px] w-[18px]" :stroke-width="1.8" />
-      </button>
-
-      <!-- Lock Screen Button -->
-      <button
-        v-if="isPanelItemVisible('lock')"
-        type="button"
-        class="flex h-8 w-8 items-center justify-center rounded-[8px] text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#2B7CD3] transition"
-        title="锁定界面"
-        @click="lockScreen"
-      >
-        <Lock class="h-[18px] w-[18px]" :stroke-width="1.8" />
-      </button>
-
-      <!-- Optional Pinned: Chat Files -->
-      <button
-        v-if="isPanelItemVisible('chatFiles')"
-        type="button"
-        class="flex h-8 w-8 items-center justify-center rounded-[8px] text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#2B7CD3] transition"
-        title="聊天文件"
-        @click="openChatFilesModal"
-      >
-        <FolderOpen class="h-[18px] w-[18px]" :stroke-width="1.8" />
-      </button>
-
-      <!-- Optional Pinned: Support Author -->
-      <button
-        v-if="isPanelItemVisible('support')"
-        type="button"
-        class="flex h-8 w-8 items-center justify-center rounded-[8px] text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#E11D48] transition"
-        title="支持作者"
-        @click="openSupportModal"
-      >
-        <Heart class="h-[18px] w-[18px]" :stroke-width="1.8" />
-      </button>
-
-      <!-- Hamburger Menu Button -->
-      <button
-        type="button"
-        class="relative flex h-9 w-9 items-center justify-center rounded-[8px] text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#2B7CD3] transition"
-        :class="showMainMenu ? 'bg-[#D4DFEB] text-[#2B7CD3]' : ''"
-        :title="hasUnreadUpdate ? '菜单（发现新版本）' : '菜单'"
-        @click.stop="showMainMenu = !showMainMenu"
-      >
-        <Menu class="h-[20px] w-[20px]" :stroke-width="1.9" />
-        <span
-          v-if="hasUnreadUpdate"
-          class="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#FA5151] ring-2 ring-[#E5ECF4]"
-        />
-      </button>
+        </button>
+      </div>
 
       <!-- Popover Menu -->
       <div
@@ -329,7 +348,7 @@
 
 <script setup>
 import { ref, computed, watch } from 'vue'
-import { MessageCircle, Network, Lock, Heart, RefreshCw, Menu, FolderOpen } from 'lucide-vue-next'
+import { MessageCircle, Network, LayoutGrid, Lock, Heart, RefreshCw, Menu, FolderOpen, Star, Wifi, Server, MonitorPlay } from 'lucide-vue-next'
 import Avatar from './Avatar.vue'
 import { useImStore } from '../stores/useImStore'
 
@@ -338,7 +357,7 @@ const { state, totalUnreadBadge, hasUnreadUpdate, updateProfile, lockScreen, ref
 const showMainMenu = ref(false)
 function isPanelItemVisible(id) {
   const list = Array.isArray(state.navPanelItems) ? state.navPanelItems : ['status', 'refresh', 'lock']
-  return list.includes(id)
+  return list.slice(0, 3).includes(id)
 }
 function handleMenuAction(action) {
   showMainMenu.value = false
@@ -347,7 +366,7 @@ function handleMenuAction(action) {
   } else if (action === 'lock') {
     lockScreen()
   } else if (action === 'support') {
-    openSupportModal()
+    openSupportModal('sponsor')
   } else if (action === 'settings') {
     openSystemSettings()
   }
@@ -381,6 +400,12 @@ const statusLabel = computed(() => {
 
 const statusDotClass = computed(() => {
   return statusOptions.find((o) => o.value === state.currentUser.status)?.dot || 'bg-emerald-500'
+})
+
+const connModeIcon = computed(() => {
+  if (state.mode === 'mock') return MonitorPlay
+  if (state.mode === 'live') return Server
+  return Wifi
 })
 
 const connDotClass = computed(() => {

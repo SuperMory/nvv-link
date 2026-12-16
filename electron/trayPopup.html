@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>新消息预览</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        user-select: none;
+      }
+      html, body {
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+        overflow: hidden;
+      }
+      .wrap {
+        width: 100%;
+        height: 100%;
+        padding: 6px;
+      }
+      .card {
+        width: 100%;
+        height: 100%;
+        background: #ffffff;
+        border: 1px solid #e5e6eb;
+        border-radius: 8px;
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .header {
+        height: 38px;
+        padding: 0 12px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid #f2f3f5;
+        flex-shrink: 0;
+      }
+      .header-title {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: #1f2329;
+      }
+      .ignore-btn {
+        border: none;
+        background: transparent;
+        font-size: 12px;
+        color: #2f7cf6;
+        cursor: pointer;
+        padding: 2px 6px;
+        border-radius: 4px;
+      }
+      .ignore-btn:hover {
+        background: #e8f3ff;
+      }
+      .list {
+        flex: 1;
+        overflow-y: auto;
+      }
+      .item {
+        height: 54px;
+        padding: 0 12px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        cursor: pointer;
+        transition: background-color 0.12s;
+      }
+      .item:hover {
+        background: #f2f3f5;
+      }
+      .avatar {
+        width: 36px;
+        height: 36px;
+        border-radius: 6px;
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #ffffff;
+        font-size: 13px;
+        font-weight: 600;
+        overflow: hidden;
+      }
+      .avatar img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      .meta {
+        flex: 1;
+        min-width: 0;
+      }
+      .name {
+        font-size: 13px;
+        font-weight: 500;
+        color: #1f2329;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .preview {
+        margin-top: 2px;
+        font-size: 11.5px;
+        color: #8f959e;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .badge {
+        min-width: 18px;
+        height: 18px;
+        padding: 0 5px;
+        border-radius: 999px;
+        background: #fa5151;
+        color: #ffffff;
+        font-size: 10.5px;
+        font-weight: 600;
+        line-height: 18px;
+        text-align: center;
+        flex-shrink: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="card">
+        <div class="header">
+          <span id="headerTitle" class="header-title">新消息</span>
+          <button id="ignoreBtn" type="button" class="ignore-btn">忽略全部</button>
+        </div>
+        <div id="list" class="list"></div>
+      </div>
+    </div>
+
+    <script>
+      const headerTitle = document.getElementById('headerTitle')
+      const listEl = document.getElementById('list')
+      const ignoreBtn = document.getElementById('ignoreBtn')
+
+      function getInitials(name, isGroup) {
+        const clean = String(name || '同').trim()
+        if (isGroup) return '群'
+        return clean.length >= 2 ? clean.slice(-2) : clean
+      }
+
+      function render(payload) {
+        const total = Number(payload?.total) || 0
+        const items = Array.isArray(payload?.items) ? payload.items : []
+        headerTitle.textContent = total > 0 ? `新消息 (${total > 99 ? '99+' : total})` : '新消息'
+        listEl.innerHTML = ''
+
+        for (const item of items) {
+          const row = document.createElement('div')
+          row.className = 'item'
+          row.addEventListener('click', () => {
+            window.trayPopupAPI?.openSession(item.sessionId)
+          })
+
+          const av = document.createElement('div')
+          av.className = 'avatar'
+          av.style.backgroundColor = item.avatarColor || '#2F7CF6'
+          if (item.avatar) {
+            const img = document.createElement('img')
+            img.src = item.avatar
+            img.alt = ''
+            av.appendChild(img)
+          } else {
+            av.textContent = getInitials(item.title, item.isGroup)
+          }
+
+          const meta = document.createElement('div')
+          meta.className = 'meta'
+          const nameEl = document.createElement('div')
+          nameEl.className = 'name'
+          nameEl.textContent = item.title || '新消息'
+          const prevEl = document.createElement('div')
+          prevEl.className = 'preview'
+          prevEl.textContent = item.preview || '发来一条新消息'
+          meta.appendChild(nameEl)
+          meta.appendChild(prevEl)
+
+          const badge = document.createElement('div')
+          badge.className = 'badge'
+          const c = Number(item.count) || 0
+          badge.textContent = c > 99 ? '99+' : String(c)
+
+          row.appendChild(av)
+          row.appendChild(meta)
+          if (c > 0) row.appendChild(badge)
+          listEl.appendChild(row)
+        }
+      }
+
+      ignoreBtn.addEventListener('click', () => {
+        window.trayPopupAPI?.ignoreAll()
+      })
+
+      window.trayPopupAPI?.onData(render)
+    </script>
+  </body>
+</html>

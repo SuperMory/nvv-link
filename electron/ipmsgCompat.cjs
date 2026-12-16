@@ -14,6 +14,7 @@ const IPMSG_VERSION = 1
 const IPMSG_BR_ENTRY = 0x00000001
 const IPMSG_BR_EXIT = 0x00000002
 const IPMSG_ANSENTRY = 0x00000003
+const IPMSG_BR_ABSENCE = 0x00000004
 const IPMSG_SENDMSG = 0x00000020
 const IPMSG_RECVMSG = 0x00000021
 const IPMSG_GETFILEDATA = 0x00000060
@@ -79,15 +80,24 @@ function parseIpmsgPacket(rawBuf) {
     }
   }
 
+  const mode = command & 0x000000ff
+  const groupName = attachRaw ? attachRaw.split('\0')[0].trim() : ''
+  // In IPMsg / FeiQ (BR_ENTRY / ANSENTRY / BR_ABSENCE), parts[2] is OS login name (e.g. Administrator),
+  // while the user's custom nickname is carried in Extra before the first \0 (body).
+  const isPresencePkt = mode === IPMSG_BR_ENTRY || mode === IPMSG_ANSENTRY || mode === IPMSG_BR_ABSENCE
+  const bodyNick = String(body || '').replace(/[\r\n\0]+/g, ' ').trim()
+  const nickName = isPresencePkt ? (bodyNick || senderName) : senderName
+
   return {
     version,
     packetNo,
     senderName,
+    nickName,
     hostName,
     command,
-    mode: command & 0x000000ff,
+    mode,
     supportsUtf8: hasUtf8Flag,
-    groupName: attachRaw ? attachRaw.split('\0')[0].trim() : '',
+    groupName,
     body,
     attachments
   }
@@ -352,7 +362,7 @@ class IpmsgCompatEngine {
   _handlePacket(pkt, peerIp) {
     const peerId = `ipmsg-${peerIp}`
 
-    if (pkt.mode === IPMSG_BR_ENTRY || pkt.mode === IPMSG_ANSENTRY) {
+    if (pkt.mode === IPMSG_BR_ENTRY || pkt.mode === IPMSG_ANSENTRY || pkt.mode === IPMSG_BR_ABSENCE) {
       // Ignore other NVV-Link clients on 2425 as IPMsg contacts, but hint LAN P2P to probe their IP & subnet
       const isNvv = pkt.groupName === '内网Link' || pkt.groupName === '内网Elink'
       try {
@@ -362,11 +372,17 @@ class IpmsgCompatEngine {
       }
       if (isNvv) return
 
+      const displayNick = pkt.nickName || pkt.senderName
+      const groupLabel =
+        pkt.groupName && pkt.groupName !== '内网Link' && pkt.groupName !== '内网Elink'
+          ? `${pkt.groupName} · `
+          : ''
+
       const peer = {
         id: peerId,
-        name: pkt.senderName,
+        name: displayNick,
         empId: '2425',
-        dept: `${pkt.hostName} [飞鸽/内网通]`,
+        dept: `${groupLabel}${pkt.hostName} [飞鸽/内网通]`,
         ip: peerIp,
         port: this.getPort(),
         protocol: 'ipmsg',
@@ -414,11 +430,13 @@ class IpmsgCompatEngine {
         this._sendUdp(peerIp, ack)
       }
 
-      // Ensure peer exists in contacts
-      if (!this.peers.has(peerId)) {
+      // Ensure peer exists in contacts and prefer known nickname from BR_ENTRY/ANSENTRY
+      const existingPeer = this.peers.get(peerId)
+      const resolvedName = existingPeer?.name || pkt.senderName
+      if (!existingPeer) {
         this.peers.set(peerId, {
           id: peerId,
-          name: pkt.senderName,
+          name: resolvedName,
           empId: '2425',
           dept: `${pkt.hostName} [飞鸽/内网通]`,
           ip: peerIp,
@@ -438,7 +456,7 @@ class IpmsgCompatEngine {
           id: `ipmsg-msg-${pkt.packetNo}-${Date.now()}`,
           sessionId,
           senderId: peerId,
-          senderName: pkt.senderName,
+          senderName: resolvedName,
           msgType: 'text',
           content: pkt.body,
           timestamp: Date.now(),
@@ -447,7 +465,7 @@ class IpmsgCompatEngine {
           sessionMeta: {
             id: sessionId,
             type: 'dm',
-            name: pkt.senderName,
+            name: resolvedName,
             memberIds: [this.selfUser.id, peerId],
             updatedAt: Date.now()
           }
@@ -456,7 +474,7 @@ class IpmsgCompatEngine {
 
       // Fetch any attached files over TCP 2425
       for (const att of pkt.attachments) {
-        this._downloadIpmsgFile(peerIp, pkt.packetNo, att, peerId, pkt.senderName, sessionId)
+        this._downloadIpmsgFile(peerIp, pkt.packetNo, att, peerId, resolvedName, sessionId)
       }
     }
   }

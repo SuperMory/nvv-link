@@ -49,6 +49,7 @@ const state = reactive({
   activeNav: 'messages', // 'messages' | 'contacts'
   searchQuery: '',
   activeSessionId: null,
+  selectedContactId: null,
 
   currentUser: {
     id: generateUniqueUserId(),
@@ -65,6 +66,10 @@ const state = reactive({
   },
 
   contacts: [],
+  contactRemarks: {},
+  deletedContactIds: [],
+  autoDeleteInactiveFriends: false,
+  autoDeleteInactiveDays: 30,
   sessions: [],
   messagesBySession: {},
   sessionHistoryMeta: {},
@@ -78,6 +83,7 @@ const state = reactive({
   showSettingsModal: false,
   settingsTab: 'system',
   showSponsorModal: false,
+  sponsorModalTab: 'sponsor', // 'opensource' | 'sponsor'
   showChatFilesModal: false,
   navPanelItems: ['status', 'refresh', 'lock'],
   profileModalUser: null,
@@ -87,6 +93,7 @@ const state = reactive({
   viewingForwardMsg: null,
   portConflictInfo: null,
   lastShakenAt: 0,
+  lanPolls: loadInitialLanPolls(),
   lastNudgeTs: 0,
   lastNudgeTargetName: '',
   showHistoryDrawer: false,
@@ -122,6 +129,90 @@ function isSelfIp(ip) {
 
 function getContactById(id) {
   return state.contacts.find((c) => c.id === id) || null
+}
+
+function getContactDisplayName(contactOrId, fallback = '') {
+  if (!contactOrId) return fallback
+  const id = typeof contactOrId === 'object' ? contactOrId.id : contactOrId
+  if (id && id === state.currentUser.id) {
+    return state.currentUser.name
+  }
+  const remark = id ? String(state.contactRemarks?.[id] || '').trim() : ''
+  if (remark) return remark
+  if (typeof contactOrId === 'object') {
+    return contactOrId.name || fallback || contactOrId.id || ''
+  }
+  return getContactById(id)?.name || fallback || id || ''
+}
+
+function setContactRemark(contactId, remark) {
+  if (!contactId || contactId === state.currentUser.id) return
+  const trimmed = String(remark || '').trim()
+  if (trimmed) {
+    state.contactRemarks[contactId] = trimmed
+  } else {
+    delete state.contactRemarks[contactId]
+  }
+  const contact = getContactById(contactId)
+  const displayName = getContactDisplayName(contact || contactId)
+  for (const s of state.sessions) {
+    if (s.type === 'dm' && ((s.memberIds || []).includes(contactId) || (contact?.ip && s.peerIp === contact.ip))) {
+      s.name = displayName
+    }
+  }
+  persistAll()
+  showToast(trimmed ? `已将备注修改为「${trimmed}」` : '已清除好友备注')
+}
+
+function deleteFriend(contactId, { deleteDmSession = true } = {}) {
+  if (!contactId || contactId === state.currentUser.id) return false
+  const contact = getContactById(contactId)
+  const contactIp = contact?.ip || ''
+  state.contacts = state.contacts.filter((c) => c.id !== contactId)
+  if (state.selectedContactId === contactId) {
+    state.selectedContactId = null
+  }
+  if (state.contactRemarks && state.contactRemarks[contactId] !== undefined) {
+    delete state.contactRemarks[contactId]
+  }
+  if (!Array.isArray(state.deletedContactIds)) {
+    state.deletedContactIds = []
+  }
+  if (!state.deletedContactIds.includes(contactId)) {
+    state.deletedContactIds.push(contactId)
+  }
+  if (deleteDmSession) {
+    const dmSession = findExistingDmSession(contactId, contactIp)
+    if (dmSession) {
+      state.sessions = state.sessions.filter((x) => x.id !== dmSession.id)
+      delete state.messagesBySession[dmSession.id]
+      recordSessionClear(dmSession.id)
+      if (state.activeSessionId === dmSession.id) {
+        state.activeSessionId = null
+      }
+    }
+  }
+  persistAll()
+  showToast(`已删除好友「${contact?.name || contactId}」`)
+  return true
+}
+
+function pruneInactiveContacts() {
+  if (!state.autoDeleteInactiveFriends) return 0
+  const days = Math.max(1, Math.min(3650, Number(state.autoDeleteInactiveDays) || 30))
+  const cutoff = Date.now() - days * 24 * 60 * 60 * 1000
+  const before = state.contacts.length
+  state.contacts = state.contacts.filter((c) => {
+    if (!c || c.id === state.currentUser.id || c.online) return true
+    const lastSeen = Number(c.lastSeenAt || c.lastSeen) || 0
+    if (!lastSeen) return true
+    return lastSeen >= cutoff
+  })
+  const removed = before - state.contacts.length
+  if (removed > 0) {
+    persistAll()
+  }
+  return removed
 }
 
 function getPeerForDm(session) {
@@ -182,7 +273,7 @@ function deduplicateDmSessions() {
     const peerIp = isSelfIp(rawPeerIp) ? '' : rawPeerIp
     const dedupKey = peerIp ? `ip:${peerIp}` : peerId ? `id:${peerId}` : `sid:${s.id}`
 
-    if (peer?.name) s.name = peer.name
+    if (peer) s.name = getContactDisplayName(peer)
     if (peerIp) s.peerIp = peerIp
     if (peerId && !(s.memberIds || []).includes(state.currentUser.id)) {
       s.memberIds = [state.currentUser.id, peerId]
@@ -223,7 +314,12 @@ function getSessionTitle(session) {
     return session.name || '内网群聊'
   }
   const peer = getPeerForDm(session)
-  return peer?.name || session.name || '内网同事'
+  if (peer) return getContactDisplayName(peer)
+  const peerId = (session.memberIds || []).find((id) => id !== state.currentUser.id)
+  if (peerId && state.contactRemarks?.[peerId]) {
+    return state.contactRemarks[peerId]
+  }
+  return session.name || '内网同事'
 }
 
 function getSenderDisplayName(msg) {
@@ -231,7 +327,8 @@ function getSenderDisplayName(msg) {
   if (msg.senderId === state.currentUser.id) {
     return `${state.currentUser.name} (我)`
   }
-  return getContactById(msg.senderId)?.name || msg.senderName || '内网同事'
+  const contact = getContactById(msg.senderId)
+  return getContactDisplayName(contact || msg.senderId, msg.senderName || '内网同事')
 }
 
 function getSessionMessages(sessionId) {
@@ -316,16 +413,32 @@ function clearPendingImages() {
   state.pendingImages = []
 }
 
-function addPendingFile({ filePath = '', dataUrl = '', fileName = '', fileSize = 0, mimeType = '' } = {}) {
-  if (!filePath && !dataUrl) return
+function addPendingFile({
+  filePath = '',
+  dataUrl = '',
+  fileName = '',
+  fileSize = 0,
+  mimeType = '',
+  relativePath = '',
+  folderName = '',
+  isFolder = false,
+  fileCount = 0,
+  folderFiles = []
+} = {}) {
+  if (!filePath && !dataUrl && !isFolder) return
   const id = `file-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
   state.pendingFiles.push({
     id,
     filePath: filePath || '',
     dataUrl: dataUrl || '',
-    fileName: fileName || (filePath ? String(filePath).split(/[\\/]/).pop() : `file-${Date.now()}`),
+    fileName: fileName || folderName || (filePath ? String(filePath).split(/[\\/]/).pop() : `file-${Date.now()}`),
     fileSize: Number(fileSize) || 0,
-    mimeType: mimeType || ''
+    mimeType: mimeType || '',
+    relativePath: relativePath || '',
+    folderName: folderName || '',
+    isFolder: Boolean(isFolder),
+    fileCount: Number(fileCount) || (Array.isArray(folderFiles) ? folderFiles.length : 0),
+    folderFiles: Array.isArray(folderFiles) ? folderFiles : []
   })
 }
 
@@ -474,7 +587,11 @@ async function runPersistOnce({ forceEmpty = false } = {}) {
     currentUser: toPlainData(state.currentUser),
     mode: state.mode,
     serverUrl: state.serverUrl,
-    onboarded: state.onboarded
+    onboarded: state.onboarded,
+    contactRemarks: toPlainData(state.contactRemarks),
+    deletedContactIds: toPlainData(state.deletedContactIds),
+    autoDeleteInactiveFriends: Boolean(state.autoDeleteInactiveFriends),
+    autoDeleteInactiveDays: Math.max(1, Number(state.autoDeleteInactiveDays) || 30)
   }
 
   // WeChat-style incremental disk persistence in Electron (avoids serializing/duplicating entire history in RAM & IDB)
@@ -628,6 +745,8 @@ function buildGroupSessionMeta(session) {
   const memberIds = toPlainData(session.memberIds || [])
   const groupFiles = toPlainData(session.groupFiles || []).map((f) => ({ ...f, localPath: '' }))
   const deletedGroupFileIds = toPlainData(session.deletedGroupFileIds || []).slice(-200)
+  const removedMembers = toPlainData(session.removedMembers || {})
+  const addedMembers = toPlainData(session.addedMembers || {})
   return {
     id: session.id,
     type: 'group',
@@ -637,9 +756,64 @@ function buildGroupSessionMeta(session) {
     pinnedMessage: session.pinnedMessage ? toPlainData(session.pinnedMessage) : null,
     groupFiles,
     deletedGroupFileIds,
+    removedMembers,
+    addedMembers,
     memberIds,
     updatedAt: session.updatedAt || Date.now()
   }
+}
+
+function isGroupMemberRemoved(sessionOrMeta, memberId) {
+  if (!sessionOrMeta || !memberId) return false
+  const removedAt = Number(sessionOrMeta.removedMembers?.[memberId]) || 0
+  if (removedAt <= 0) return false
+  const addedAt = Number(sessionOrMeta.addedMembers?.[memberId]) || 0
+  return removedAt >= addedAt
+}
+
+function mergeGroupMembership(session, incomingMeta) {
+  if (!session || session.type !== 'group' || !incomingMeta || typeof incomingMeta !== 'object') {
+    return { selfRemoved: false, changed: false }
+  }
+  session.removedMembers = session.removedMembers && typeof session.removedMembers === 'object' ? session.removedMembers : {}
+  session.addedMembers = session.addedMembers && typeof session.addedMembers === 'object' ? session.addedMembers : {}
+  let changed = false
+
+  if (incomingMeta.removedMembers && typeof incomingMeta.removedMembers === 'object') {
+    for (const [id, rawTs] of Object.entries(incomingMeta.removedMembers)) {
+      if (!id || id === '__proto__' || id === 'constructor' || id === 'prototype') continue
+      const ts = Number(rawTs) || 0
+      if (ts > (Number(session.removedMembers[id]) || 0)) {
+        session.removedMembers[id] = ts
+        changed = true
+      }
+    }
+  }
+  if (incomingMeta.addedMembers && typeof incomingMeta.addedMembers === 'object') {
+    for (const [id, rawTs] of Object.entries(incomingMeta.addedMembers)) {
+      if (!id || id === '__proto__' || id === 'constructor' || id === 'prototype') continue
+      const ts = Number(rawTs) || 0
+      if (ts > (Number(session.addedMembers[id]) || 0)) {
+        session.addedMembers[id] = ts
+        changed = true
+      }
+    }
+  }
+
+  const prevList = Array.isArray(session.memberIds) ? session.memberIds : []
+  const unionSet = new Set(prevList)
+  if (Array.isArray(incomingMeta.memberIds)) {
+    for (const id of incomingMeta.memberIds) {
+      if (id) unionSet.add(id)
+    }
+  }
+  const filtered = Array.from(unionSet).filter((id) => !isGroupMemberRemoved(session, id))
+  if (filtered.length !== prevList.length || filtered.some((id, idx) => id !== prevList[idx])) {
+    session.memberIds = filtered
+    changed = true
+  }
+  const selfRemoved = isGroupMemberRemoved(session, state.currentUser.id)
+  return { selfRemoved, changed }
 }
 
 function recordDeletedGroupFileId(session, fileId) {
@@ -718,6 +892,10 @@ function requestGroupSync(sessionId, force = false) {
 function handleIncomingMessage(msg) {
   if (!msg || !msg.sessionId) return
 
+  if (msg.senderId && Array.isArray(state.deletedContactIds) && state.deletedContactIds.includes(msg.senderId)) {
+    state.deletedContactIds = state.deletedContactIds.filter((id) => id !== msg.senderId)
+  }
+
   let senderContact = getContactById(msg.senderId)
   const rawSenderIp =
     senderContact?.ip ||
@@ -742,13 +920,17 @@ function handleIncomingMessage(msg) {
       ip: senderIp,
       port: Number(msg.senderPort) || 3001,
       online: true,
+      lastSeenAt: Date.now(),
       status: 'online',
       avatarColor: '#2F7CF6'
     }
     state.contacts.push(senderContact)
-  } else if (senderContact && senderIp && !senderContact.ip) {
-    senderContact.ip = senderIp
-    senderContact.online = true
+  } else if (senderContact) {
+    senderContact.lastSeenAt = Date.now()
+    if (senderIp && !senderContact.ip) {
+      senderContact.ip = senderIp
+      senderContact.online = true
+    }
   }
 
   // Clear typing status immediately when a message arrives from this sender
@@ -770,6 +952,9 @@ function handleIncomingMessage(msg) {
     }
   }
   if (!session && msg.sessionMeta) {
+    if (msg.sessionMeta.type === 'group' && isGroupMemberRemoved(msg.sessionMeta, state.currentUser.id)) {
+      return
+    }
     const isDmMeta = msg.sessionMeta.type === 'dm'
     session = {
       ...msg.sessionMeta,
@@ -777,6 +962,9 @@ function handleIncomingMessage(msg) {
       peerIp: isDmMeta ? senderIp : (isSelfIp(msg.sessionMeta.peerIp) ? '' : msg.sessionMeta.peerIp || ''),
       unreadCount: 0,
       hasMention: false
+    }
+    if (session.type === 'group') {
+      mergeGroupMembership(session, msg.sessionMeta)
     }
     state.sessions.unshift(session)
   } else if (!session && isGroupMsg) {
@@ -807,6 +995,35 @@ function handleIncomingMessage(msg) {
   }
 
   if (session) {
+    if (session.type === 'group') {
+      if (msg.sessionMeta) {
+        const memRes = mergeGroupMembership(session, msg.sessionMeta)
+        if (memRes.selfRemoved) {
+          state.sessions = state.sessions.filter((x) => x.id !== session.id)
+          if (state.activeSessionId === session.id) {
+            state.activeSessionId = state.sessions[0]?.id || ''
+          }
+          persistAll()
+          return
+        }
+      }
+      if (msg.senderId && msg.senderId !== 'system' && isGroupMemberRemoved(session, msg.senderId)) {
+        if (state.mode === 'lan' && window.electronAPI?.sendLanEvent) {
+          window.electronAPI.sendLanEvent([msg.senderId], {
+            type: 'session:member_removed',
+            data: {
+              sessionId: session.id,
+              memberId: msg.senderId,
+              memberIds: toPlainData(session.memberIds || []),
+              removedMembers: toPlainData(session.removedMembers || {}),
+              addedMembers: toPlainData(session.addedMembers || {}),
+              operatorName: getContactDisplayName(session.ownerId || state.currentUser.id)
+            }
+          })
+        }
+        return
+      }
+    }
     session.hidden = false
     if (session.type === 'group' && (Array.isArray(msg.sessionMeta?.groupFiles) || Array.isArray(msg.sessionMeta?.deletedGroupFileIds))) {
       mergeGroupFiles(session, msg.sessionMeta.groupFiles || [], msg.sessionMeta.deletedGroupFileIds || [])
@@ -817,8 +1034,8 @@ function handleIncomingMessage(msg) {
       } else if (senderIp && !session.peerIp) {
         session.peerIp = senderIp
       }
-      if (senderContact?.name || msg.senderName) {
-        session.name = senderContact?.name || msg.senderName
+      if (senderContact || msg.senderName) {
+        session.name = getContactDisplayName(senderContact || msg.senderId, msg.senderName || session.name)
       }
       if (senderIp) session.peerIp = senderIp
     }
@@ -952,11 +1169,13 @@ function handleReadAck({ sessionId, readerId, messageIds }) {
 }
 
 function mergeLanPeers(peers = []) {
-  const selfEntry = { ...state.currentUser, online: true }
+  const now = Date.now()
+  const deletedSet = new Set(Array.isArray(state.deletedContactIds) ? state.deletedContactIds : [])
+  const selfEntry = { ...state.currentUser, online: true, lastSeenAt: now }
   const liveMap = new Map()
   for (const p of peers) {
-    if (p.id !== state.currentUser.id) {
-      liveMap.set(p.id, { ...p, online: true })
+    if (p.id !== state.currentUser.id && !deletedSet.has(p.id)) {
+      liveMap.set(p.id, { ...p, online: true, lastSeenAt: p.lastSeen || now })
     }
   }
 
@@ -977,7 +1196,7 @@ function mergeLanPeers(peers = []) {
     mergedContacts.push(p)
   }
   for (const old of state.contacts) {
-    if (seenIds.has(old.id)) continue
+    if (seenIds.has(old.id) || deletedSet.has(old.id)) continue
     if (String(old.id).startsWith('ipmsg-') && old.ip && liveIpsWithNative.has(old.ip)) {
       continue
     }
@@ -990,7 +1209,7 @@ function mergeLanPeers(peers = []) {
     }
     seenIds.add(old.id)
     if (old.ip) seenIps.add(old.ip)
-    mergedContacts.push({ ...old, online: false })
+    mergedContacts.push({ ...old, online: false, lastSeenAt: old.lastSeenAt || old.lastSeen || now })
   }
 
   state.contacts = mergedContacts
@@ -1001,10 +1220,11 @@ function mergeLanPeers(peers = []) {
       peer = state.contacts.find((c) => c.id !== state.currentUser.id && c.name === s.name) || null
     }
     if (peer) {
-      if (peer.name && !['Admin', 'Administrator'].includes(peer.name)) {
-        s.name = peer.name
-      } else if (!s.name && peer.name) {
-        s.name = peer.name
+      const displayName = getContactDisplayName(peer)
+      if (displayName && !['Admin', 'Administrator'].includes(peer.name)) {
+        s.name = displayName
+      } else if (!s.name && displayName) {
+        s.name = displayName
       }
       if (peer.ip) s.peerIp = peer.ip
       if (!(s.memberIds || []).includes(state.currentUser.id) || !(s.memberIds || []).includes(peer.id)) {
@@ -1164,7 +1384,16 @@ function bindClientEvents() {
       state.isMaximized = v
     })
     window.electronAPI.onOpenSession((sid) => {
+      state.activeNav = 'messages'
       selectSession(sid)
+    })
+    window.electronAPI.onTrayIgnoreAll?.(() => {
+      for (const s of state.sessions) {
+        if ((s.unreadCount || 0) > 0) {
+          s.unreadCount = 0
+        }
+      }
+      persistAll()
     })
 
     // Serverless LAN P2P events
@@ -1183,11 +1412,30 @@ function bindClientEvents() {
         if (s) {
           const existing = state.sessions.find((x) => x.id === s.id)
           if (!existing) {
-            state.sessions.unshift({ ...s, unreadCount: 0, hasMention: false })
+            if (s.type === 'group' && isGroupMemberRemoved(s, state.currentUser.id)) {
+              return
+            }
+            const nextSession = { ...s, unreadCount: 0, hasMention: false }
+            if (nextSession.type === 'group') {
+              mergeGroupMembership(nextSession, s)
+            }
+            state.sessions.unshift(nextSession)
             state.messagesBySession[s.id] = state.messagesBySession[s.id] || []
             persistAll()
-          } else if (Array.isArray(s.memberIds)) {
-            existing.memberIds = s.memberIds
+          } else {
+            if (existing.type === 'group') {
+              const memRes = mergeGroupMembership(existing, s)
+              if (memRes.selfRemoved) {
+                state.sessions = state.sessions.filter((x) => x.id !== existing.id)
+                if (state.activeSessionId === existing.id) {
+                  state.activeSessionId = state.sessions[0]?.id || ''
+                }
+                persistAll()
+                return
+              }
+            } else if (Array.isArray(s.memberIds)) {
+              existing.memberIds = s.memberIds
+            }
             if (s.ownerId && !existing.ownerId) existing.ownerId = s.ownerId
             if (s.announcement !== undefined && existing.announcement === undefined) {
               existing.announcement = s.announcement
@@ -1206,21 +1454,45 @@ function bindClientEvents() {
           session.type === 'group' &&
           requesterId &&
           requesterId !== state.currentUser.id &&
-          (session.memberIds || []).includes(requesterId) &&
           window.electronAPI?.sendLanEvent
         ) {
-          window.electronAPI.sendLanEvent([requesterId], {
-            type: 'session:sync_response',
-            data: {
-              sessionId: session.id,
-              sessionMeta: buildGroupSessionMeta(session)
-            }
-          })
+          if (isGroupMemberRemoved(session, requesterId)) {
+            window.electronAPI.sendLanEvent([requesterId], {
+              type: 'session:member_removed',
+              data: {
+                sessionId: session.id,
+                memberId: requesterId,
+                memberIds: toPlainData(session.memberIds || []),
+                removedMembers: toPlainData(session.removedMembers || {}),
+                addedMembers: toPlainData(session.addedMembers || {}),
+                operatorName: getContactDisplayName(session.ownerId || state.currentUser.id)
+              }
+            })
+          } else if ((session.memberIds || []).includes(requesterId)) {
+            window.electronAPI.sendLanEvent([requesterId], {
+              type: 'session:sync_response',
+              data: {
+                sessionId: session.id,
+                sessionMeta: buildGroupSessionMeta(session)
+              }
+            })
+          }
         }
       } else if (payload.type === 'session:sync_response') {
         const { sessionId, sessionMeta } = payload.data || {}
         const session = state.sessions.find((s) => s.id === sessionId)
         if (session && session.type === 'group' && sessionMeta) {
+          const memRes = mergeGroupMembership(session, sessionMeta)
+          if (memRes.selfRemoved) {
+            const removedName = session.name || '群聊'
+            state.sessions = state.sessions.filter((x) => x.id !== sessionId)
+            if (state.activeSessionId === sessionId) {
+              state.activeSessionId = state.sessions[0]?.id || ''
+            }
+            persistAll()
+            showToast(`你已被移出「${removedName}」`)
+            return
+          }
           if (Array.isArray(sessionMeta.groupFiles) || Array.isArray(sessionMeta.deletedGroupFileIds)) {
             mergeGroupFiles(session, sessionMeta.groupFiles || [], sessionMeta.deletedGroupFileIds || [])
           }
@@ -1241,6 +1513,33 @@ function bindClientEvents() {
         if (session && session.type === 'group') {
           session.pinnedMessage = pinnedMessage || null
           persistAll()
+        }
+      } else if (payload.type === 'poll:create') {
+        const poll = payload.data?.poll
+        if (poll && poll.id && !state.lanPolls.some((p) => p.id === poll.id)) {
+          state.lanPolls.unshift({ ...poll, votes: poll.votes || {} })
+          if (state.lanPolls.length > 30) state.lanPolls.length = 30
+          saveLanPolls()
+          showToast(`收到局域网投票：${poll.title}`)
+        }
+      } else if (payload.type === 'poll:vote') {
+        const { pollId, voterId, voterName, optionIds } = payload.data || {}
+        const poll = state.lanPolls.find((p) => p.id === pollId)
+        if (poll && voterId && Array.isArray(optionIds)) {
+          if (!poll.votes || typeof poll.votes !== 'object') poll.votes = {}
+          poll.votes[voterId] = {
+            voterName: voterName || '内网同事',
+            optionIds: [...optionIds],
+            votedAt: Date.now()
+          }
+          saveLanPolls()
+        }
+      } else if (payload.type === 'poll:close') {
+        const { pollId } = payload.data || {}
+        const poll = state.lanPolls.find((p) => p.id === pollId)
+        if (poll) {
+          poll.closed = true
+          saveLanPolls()
         }
       } else if (payload.type === 'session:typing') {
         if (!state.enableTypingIndicator) return
@@ -1319,30 +1618,45 @@ function bindClientEvents() {
           persistAll()
         }
       } else if (payload.type === 'session:member_removed') {
-        const { sessionId, memberId, memberIds, operatorName } = payload.data || {}
+        const { sessionId, memberId, memberIds, removedMembers, addedMembers, operatorName } = payload.data || {}
         const idx = state.sessions.findIndex((s) => s.id === sessionId)
         if (idx !== -1) {
+          const targetSession = state.sessions[idx]
           if (memberId === state.currentUser.id) {
-            const removedName = state.sessions[idx].name || '群聊'
+            const removedName = targetSession.name || '群聊'
             state.sessions.splice(idx, 1)
             if (state.activeSessionId === sessionId) {
               state.activeSessionId = state.sessions[0]?.id || ''
             }
             showToast(`你已被 ${operatorName || '群主'} 移出「${removedName}」`)
-          } else if (Array.isArray(memberIds)) {
-            state.sessions[idx].memberIds = memberIds
+          } else {
+            const nowTs = Date.now()
+            const syntheticRemoved = { ...(removedMembers || {}) }
+            if (memberId) {
+              syntheticRemoved[memberId] = Math.max(nowTs, Number(syntheticRemoved[memberId]) || 0)
+            }
+            mergeGroupMembership(targetSession, {
+              memberIds: Array.isArray(memberIds) ? memberIds : targetSession.memberIds,
+              removedMembers: syntheticRemoved,
+              addedMembers: addedMembers || {}
+            })
           }
           persistAll()
         }
       } else if (payload.type === 'session:member_left') {
-        const { sessionId, memberId, memberIds } = payload.data || {}
+        const { sessionId, memberId, memberIds, removedMembers, addedMembers } = payload.data || {}
         const session = state.sessions.find((s) => s.id === sessionId)
         if (session) {
-          if (Array.isArray(memberIds)) {
-            session.memberIds = memberIds
-          } else if (memberId) {
-            session.memberIds = (session.memberIds || []).filter((id) => id !== memberId)
+          const nowTs = Date.now()
+          const syntheticRemoved = { ...(removedMembers || {}) }
+          if (memberId) {
+            syntheticRemoved[memberId] = Math.max(nowTs, Number(syntheticRemoved[memberId]) || 0)
           }
+          mergeGroupMembership(session, {
+            memberIds: Array.isArray(memberIds) ? memberIds : session.memberIds,
+            removedMembers: syntheticRemoved,
+            addedMembers: addedMembers || {}
+          })
           persistAll()
         }
       } else if (
@@ -1402,11 +1716,20 @@ function bindClientEvents() {
             state.lockPassword = action.desktopFlags.lockPassword || ''
             state.enableTypingIndicator = action.desktopFlags.enableTypingIndicator !== false
             state.autoCheckUpdate = action.desktopFlags.autoCheckUpdate !== false
+            if (action.desktopFlags.autoDeleteInactiveFriends !== undefined) {
+              state.autoDeleteInactiveFriends = Boolean(action.desktopFlags.autoDeleteInactiveFriends)
+            }
+            if (action.desktopFlags.autoDeleteInactiveDays !== undefined) {
+              state.autoDeleteInactiveDays = Math.max(1, Math.min(3650, Number(action.desktopFlags.autoDeleteInactiveDays) || 30))
+            }
             if (Array.isArray(action.desktopFlags.navPanelItems)) {
-              state.navPanelItems = action.desktopFlags.navPanelItems.slice()
+              state.navPanelItems = action.desktopFlags.navPanelItems.slice(0, 3)
             }
             if (!state.enableTypingIndicator) {
               state.typingBySession = {}
+            }
+            if (state.autoDeleteInactiveFriends) {
+              pruneInactiveContacts()
             }
           }
           if (action.server) {
@@ -1414,7 +1737,7 @@ function bindClientEvents() {
           }
           showToast('设置已保存并生效')
         } else if (action.type === 'updateNavPanel' && Array.isArray(action.items)) {
-          state.navPanelItems = action.items.slice()
+          state.navPanelItems = action.items.slice(0, 3)
           try {
             localStorage.setItem('nvv_nav_panel_items', JSON.stringify(state.navPanelItems))
           } catch {}
@@ -1551,8 +1874,14 @@ async function initStore() {
         state.lockPassword = cfg?.lockPassword || ''
         state.ignoredUpdateVersion = cfg?.ignoredUpdateVersion || ''
         state.autoCheckUpdate = cfg?.autoCheckUpdate !== false
+        if (cfg?.autoDeleteInactiveFriends !== undefined) {
+          state.autoDeleteInactiveFriends = Boolean(cfg.autoDeleteInactiveFriends)
+        }
+        if (cfg?.autoDeleteInactiveDays !== undefined) {
+          state.autoDeleteInactiveDays = Math.max(1, Math.min(3650, Number(cfg.autoDeleteInactiveDays) || 30))
+        }
         if (Array.isArray(cfg?.navPanelItems)) {
-          state.navPanelItems = cfg.navPanelItems.slice()
+          state.navPanelItems = cfg.navPanelItems.slice(0, 3)
         }
         if (cfg?.lockEnabled && cfg?.lockPassword) {
           state.isLocked = true
@@ -1574,6 +1903,18 @@ async function initStore() {
       }
       state.mode = savedProfile.mode || (isElectronEnv ? 'lan' : 'mock')
       state.serverUrl = savedProfile.serverUrl || state.serverUrl
+      if (savedProfile.contactRemarks && typeof savedProfile.contactRemarks === 'object') {
+        state.contactRemarks = { ...savedProfile.contactRemarks }
+      }
+      if (Array.isArray(savedProfile.deletedContactIds)) {
+        state.deletedContactIds = savedProfile.deletedContactIds.slice()
+      }
+      if (savedProfile.autoDeleteInactiveFriends !== undefined && !window.electronAPI) {
+        state.autoDeleteInactiveFriends = Boolean(savedProfile.autoDeleteInactiveFriends)
+      }
+      if (savedProfile.autoDeleteInactiveDays !== undefined && !window.electronAPI) {
+        state.autoDeleteInactiveDays = Math.max(1, Math.min(3650, Number(savedProfile.autoDeleteInactiveDays) || 30))
+      }
     } else {
       state.mode = isElectronEnv ? 'lan' : 'mock'
     }
@@ -1735,9 +2076,11 @@ async function initStore() {
       imClient.connectMock(state.currentUser)
       state.connectionStatus = 'mock'
     } else if (state.mode === 'lan' && window.electronAPI) {
+      const initNow = Date.now()
       state.contacts = (Array.isArray(savedContacts) ? savedContacts : []).map((c) => ({
         ...c,
-        online: c.id === state.currentUser.id
+        online: c.id === state.currentUser.id,
+        lastSeenAt: c.lastSeenAt || c.lastSeen || initNow
       }))
       state.sessions = Array.isArray(savedSessions) ? savedSessions : []
       state.messagesBySession = savedMessages && typeof savedMessages === 'object' ? savedMessages : {}
@@ -1800,6 +2143,13 @@ async function initStore() {
     }
     // Keep only tail 60 messages in RAM for initial sessions once persisted
     trimInactiveSessionsInRam(state.activeSessionId)
+  }
+
+  pruneInactiveContacts()
+  if (typeof window !== 'undefined' && !window.__nvvInactivePruneTimer) {
+    window.__nvvInactivePruneTimer = setInterval(() => {
+      pruneInactiveContacts()
+    }, 30 * 60 * 1000)
   }
 
   if (typeof window !== 'undefined' && window.electronAPI?.checkAppUpdate) {
@@ -1893,17 +2243,18 @@ function makeDmId(uidA, uidB) {
 }
 
 function openOrCreateDm(contact) {
-  if (!contact || contact.id === state.currentUser.id) return
+  if (!contact || contact.id === state.currentUser.id) return ''
+  const displayName = getContactDisplayName(contact)
   const existing = findExistingDmSession(contact.id, contact.ip)
   if (existing) {
     existing.hidden = false
-    if (contact.name) existing.name = contact.name
+    if (displayName) existing.name = displayName
     if (contact.ip) existing.peerIp = contact.ip
     if (!(existing.memberIds || []).includes(contact.id) || !(existing.memberIds || []).includes(state.currentUser.id)) {
       existing.memberIds = [state.currentUser.id, contact.id]
     }
     selectSession(existing.id)
-    return
+    return existing.id
   }
 
   if (state.mode === 'live') {
@@ -1913,7 +2264,7 @@ function openOrCreateDm(contact) {
       targetPeer: contact
     })
     state.activeNav = 'messages'
-    return
+    return ''
   }
 
   if (!state.contacts.some((c) => c.id === contact.id)) {
@@ -1923,7 +2274,7 @@ function openOrCreateDm(contact) {
   const newSession = {
     id,
     type: 'dm',
-    name: contact.name || '',
+    name: displayName || '',
     peerIp: contact.ip || '',
     memberIds: [state.currentUser.id, contact.id],
     unreadCount: 0,
@@ -1936,6 +2287,7 @@ function openOrCreateDm(contact) {
   state.sessions.unshift(newSession)
   state.messagesBySession[id] = state.messagesBySession[id] || []
   selectSession(id)
+  return id
 }
 
 function isNativeElinkContact(id) {
@@ -2039,16 +2391,22 @@ function addMembersToActiveSession(memberIds) {
 
   const merged = Array.from(new Set([...session.memberIds, ...freshIds]))
   session.memberIds = merged
-  session.updatedAt = Date.now()
+  const now = Date.now()
+  session.addedMembers = session.addedMembers && typeof session.addedMembers === 'object' ? session.addedMembers : {}
+  for (const id of freshIds) {
+    const removedAt = Number(session.removedMembers?.[id]) || 0
+    session.addedMembers[id] = Math.max(now, removedAt + 1)
+  }
+  session.updatedAt = now
   const names = freshIds.map((id) => getContactById(id)?.name || id).join('、')
   const sysMsg = {
-    id: `sys-${Date.now()}`,
+    id: `sys-${now}`,
     sessionId: session.id,
     senderId: 'system',
     senderName: '系统',
     msgType: 'system',
     content: `${state.currentUser.name} 邀请 ${names} 加入了群聊`,
-    timestamp: Date.now()
+    timestamp: now
   }
   state.messagesBySession[session.id].push(sysMsg)
   recordMsgAppend(session.id, sysMsg, true)
@@ -2079,18 +2437,22 @@ function removeMemberFromGroup(sessionId, memberId) {
 
   const prevMembers = [...session.memberIds]
   const nextMembers = prevMembers.filter((id) => id !== memberId)
+  const now = Date.now()
   session.memberIds = nextMembers
-  session.updatedAt = Date.now()
+  session.removedMembers = session.removedMembers && typeof session.removedMembers === 'object' ? session.removedMembers : {}
+  const prevAdded = Number(session.addedMembers?.[memberId]) || 0
+  session.removedMembers[memberId] = Math.max(now, prevAdded + 1)
+  session.updatedAt = now
 
   const targetName = getContactById(memberId)?.name || memberId
   const sysMsg = {
-    id: `sys-${Date.now()}`,
+    id: `sys-${now}`,
     sessionId: session.id,
     senderId: 'system',
     senderName: '系统',
     msgType: 'system',
     content: `${state.currentUser.name} 将 ${targetName} 移出了群聊`,
-    timestamp: Date.now()
+    timestamp: now
   }
   state.messagesBySession[session.id] = state.messagesBySession[session.id] || []
   state.messagesBySession[session.id].push(sysMsg)
@@ -2103,6 +2465,8 @@ function removeMemberFromGroup(sessionId, memberId) {
         sessionId: session.id,
         memberId,
         memberIds: toPlainData(nextMembers),
+        removedMembers: toPlainData(session.removedMembers),
+        addedMembers: toPlainData(session.addedMembers || {}),
         operatorName: state.currentUser.name
       }
     })
@@ -2157,6 +2521,9 @@ function leaveGroup(sessionId) {
   const remainingMembers = (session.memberIds || []).filter((id) => id !== state.currentUser.id)
   session.memberIds = remainingMembers
   const now = Date.now()
+  session.removedMembers = session.removedMembers && typeof session.removedMembers === 'object' ? session.removedMembers : {}
+  const prevAdded = Number(session.addedMembers?.[state.currentUser.id]) || 0
+  session.removedMembers[state.currentUser.id] = Math.max(now, prevAdded + 1)
   const sysMsg = {
     id: `sys-${now}-${Math.random().toString(36).slice(2, 5)}`,
     sessionId: session.id,
@@ -2183,7 +2550,9 @@ function leaveGroup(sessionId) {
         sessionId,
         memberId: state.currentUser.id,
         memberName: state.currentUser.name,
-        memberIds: toPlainData(remainingMembers)
+        memberIds: toPlainData(remainingMembers),
+        removedMembers: toPlainData(session.removedMembers),
+        addedMembers: toPlainData(session.addedMembers || {})
       }
     })
     window.electronAPI.sendLanEvent(lanTargets, {
@@ -2301,6 +2670,8 @@ async function sendMessage({
   fileName = '',
   fileSize = 0,
   mimeType = '',
+  relativePath = '',
+  folderName = '',
   isSticker = false,
   quote = null,
   mentions = [],
@@ -2355,6 +2726,8 @@ async function sendMessage({
     fileName,
     fileSize,
     mimeType,
+    ...(relativePath ? { relativePath } : {}),
+    ...(folderName ? { folderName } : {}),
     fileUrl: fileUrl || finalContent,
     quote: quote || null,
     mentions: Array.isArray(mentions) ? mentions : [],
@@ -2465,7 +2838,9 @@ async function forwardSingleMessageToSession(sessionId, msg) {
       filePath: msg.savedLocalPath || msg.filePath || '',
       fileName: msg.fileName || '转发文件',
       fileSize: msg.fileSize || 0,
-      mimeType: msg.mimeType || ''
+      mimeType: msg.mimeType || '',
+      relativePath: msg.relativePath || '',
+      folderName: msg.folderName || ''
     })
   } else {
     await sendMessage({
@@ -2830,6 +3205,14 @@ const activeSession = computed(
   () => state.sessions.find((s) => s.id === state.activeSessionId) || null
 )
 
+const selectedContact = computed(
+  () => state.contacts.find((c) => c.id === state.selectedContactId) || null
+)
+
+function selectContact(contactOrId) {
+  state.selectedContactId = typeof contactOrId === 'string' ? contactOrId : (contactOrId?.id || null)
+}
+
 const sortedSessions = computed(() => {
   const q = state.searchQuery.trim().toLowerCase()
   return [...state.sessions]
@@ -2901,14 +3284,16 @@ const filteredContacts = computed(() => {
     .filter((c) => c.id !== state.currentUser.id)
     .filter((c) => {
       if (!q) return true
+      const remark = (state.contactRemarks?.[c.id] || '').toLowerCase()
       return (
+        remark.includes(q) ||
         (c.name || '').toLowerCase().includes(q) ||
         (c.empId || '').toLowerCase().includes(q) ||
         (c.dept || '').toLowerCase().includes(q) ||
         (c.ip || '').toLowerCase().includes(q)
       )
     })
-  return sortContactsByElinkAndAlpha(list)
+  return sortContactsByElinkAndAlpha(list, getContactDisplayName)
 })
 
 const unreadTrayPayload = computed(() => {
@@ -2917,11 +3302,15 @@ const unreadTrayPayload = computed(() => {
     .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
     .map((s) => {
       const last = getLastMessage(s.id)
+      const peer = s.type === 'dm' ? getPeerForDm(s) : null
       return {
         sessionId: s.id,
         title: getSessionTitle(s),
         count: s.unreadCount || 0,
-        preview: last ? getMessagePreview(last, s) : '新消息'
+        preview: last ? getMessagePreview(last, s) : '新消息',
+        avatar: peer?.avatar || '',
+        avatarColor: peer?.avatarColor || s.avatarColor || '#2F7CF6',
+        isGroup: s.type === 'group'
       }
     })
   return {
@@ -2930,9 +3319,11 @@ const unreadTrayPayload = computed(() => {
   }
 })
 
-function openSupportModal() {
+function openSupportModal(tab = 'sponsor') {
+  const targetTab = tab === 'opensource' ? 'opensource' : 'sponsor'
+  state.sponsorModalTab = targetTab
   if (typeof window !== 'undefined' && window.electronAPI?.openSupportWindow) {
-    window.electronAPI.openSupportWindow()
+    window.electronAPI.openSupportWindow(targetTab)
     return
   }
   state.showSponsorModal = true
@@ -3140,7 +3531,8 @@ async function sendNudge(targetUser, targetSessionId = '') {
   }
   lastNudgeSentAt = now
   const suffix = targetUser.nudgeSuffix ? ` ${targetUser.nudgeSuffix}` : ''
-  const text = `${state.currentUser.name} 拍了拍 “${targetUser.name}”${suffix}`
+  const targetDisplayName = getContactDisplayName(targetUser)
+  const text = `${state.currentUser.name} 拍了拍 “${targetDisplayName}”${suffix}`
   await sendMessage({ targetSessionId: sid, msgType: 'system', content: text, nudgeTargetId: targetUser.id })
   return true
 }
@@ -3327,6 +3719,7 @@ async function exportBackupDataAsync() {
           data: {
             profile: full.profile?.currentUser || full.profile || exportBackupData().data.profile,
             contacts: Array.isArray(full.contacts) ? full.contacts : [],
+            contactRemarks: full.profile?.contactRemarks || toPlainData(state.contactRemarks),
             sessions: Array.isArray(full.sessions) ? full.sessions : [],
             messagesBySession: full.messagesBySession || {},
             favoriteStickers: Array.isArray(full.favoriteStickers) ? full.favoriteStickers : []
@@ -3356,6 +3749,7 @@ function exportBackupData() {
         avatarColor: state.currentUser.avatarColor
       },
       contacts: toPlainData(state.contacts),
+      contactRemarks: toPlainData(state.contactRemarks),
       sessions: toPlainData(state.sessions),
       messagesBySession: toPlainData(state.messagesBySession),
       favoriteStickers: toPlainData(state.favoriteStickers)
@@ -3381,14 +3775,22 @@ async function importBackupData(backup, { silent = false } = {}) {
       }
     }
   }
+  if (payload.contactRemarks && typeof payload.contactRemarks === 'object') {
+    state.contactRemarks = { ...state.contactRemarks, ...payload.contactRemarks }
+  }
   const existingSessionMap = new Map(state.sessions.map((s) => [s.id, s]))
   for (const s of payload.sessions) {
     if (!s?.id) continue
     if (!existingSessionMap.has(s.id)) {
+      if (s.type === 'group' && isGroupMemberRemoved(s, state.currentUser.id)) continue
       state.sessions.push(s)
       existingSessionMap.set(s.id, s)
-    } else if (s.type === 'group' && (Array.isArray(s.groupFiles) || Array.isArray(s.deletedGroupFileIds))) {
-      mergeGroupFiles(existingSessionMap.get(s.id), s.groupFiles || [], s.deletedGroupFileIds || [])
+    } else if (s.type === 'group') {
+      const targetGroup = existingSessionMap.get(s.id)
+      mergeGroupMembership(targetGroup, s)
+      if (Array.isArray(s.groupFiles) || Array.isArray(s.deletedGroupFileIds)) {
+        mergeGroupFiles(targetGroup, s.groupFiles || [], s.deletedGroupFileIds || [])
+      }
     }
   }
   for (const [sid, msgs] of Object.entries(payload.messagesBySession || {})) {
@@ -3443,12 +3845,141 @@ async function restoreFromDiskChatStore() {
   return { ok: true, sessionCount, msgCount }
 }
 
+function loadInitialLanPolls() {
+  try {
+    if (typeof localStorage === 'undefined') return []
+    const raw = localStorage.getItem('nvv_lan_polls_v1')
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed.slice(0, 30) : []
+  } catch {
+    return []
+  }
+}
+
+function saveLanPolls() {
+  try {
+    if (typeof localStorage === 'undefined') return
+    localStorage.setItem('nvv_lan_polls_v1', JSON.stringify(state.lanPolls.slice(0, 30)))
+  } catch {
+    // ignore
+  }
+}
+
+function getOnlineNativePeerIds(filterIds = null) {
+  const allowSet = Array.isArray(filterIds) && filterIds.length > 0 ? new Set(filterIds) : null
+  return state.contacts
+    .filter(
+      (c) =>
+        c.id !== state.currentUser.id &&
+        c.online &&
+        !String(c.id).startsWith('ipmsg-') &&
+        (!allowSet || allowSet.has(c.id))
+    )
+    .map((c) => c.id)
+}
+
+function getPollBroadcastTargets(poll) {
+  if (Array.isArray(poll?.targetIds) && poll.targetIds.length > 0) {
+    const ids = new Set(poll.targetIds)
+    if (poll.creatorId) ids.add(poll.creatorId)
+    return getOnlineNativePeerIds(Array.from(ids))
+  }
+  return getOnlineNativePeerIds()
+}
+
+function createLanPoll({ title, options, multiple = false, anonymous = false, targetIds = [] }) {
+  const cleanTitle = String(title || '').trim()
+  const cleanOptions = (Array.isArray(options) ? options : [])
+    .map((o) => String(o || '').trim())
+    .filter(Boolean)
+  if (!cleanTitle || cleanOptions.length < 2) return null
+
+  const cleanTargets = Array.isArray(targetIds) ? targetIds.filter(Boolean) : []
+  const poll = {
+    id: `poll-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    title: cleanTitle,
+    options: cleanOptions.map((text, idx) => ({ id: `opt-${idx}`, text })),
+    multiple: Boolean(multiple),
+    anonymous: Boolean(anonymous),
+    targetIds: cleanTargets,
+    creatorId: state.currentUser.id,
+    creatorName: state.currentUser.name || '本机用户',
+    createdAt: Date.now(),
+    closed: false,
+    votes: {}
+  }
+  state.lanPolls.unshift(poll)
+  if (state.lanPolls.length > 30) state.lanPolls.length = 30
+  saveLanPolls()
+
+  const targets = getPollBroadcastTargets(poll)
+  if (targets.length > 0 && typeof window !== 'undefined' && window.electronAPI?.sendLanEvent) {
+    window.electronAPI.sendLanEvent(targets, {
+      type: 'poll:create',
+      data: { poll: toPlainData(poll) }
+    })
+  }
+  return poll
+}
+
+function submitLanPollVote(pollId, optionIds) {
+  const poll = state.lanPolls.find((p) => p.id === pollId)
+  if (!poll || poll.closed) return false
+  const cleanIds = Array.isArray(optionIds) ? optionIds.filter(Boolean) : []
+  if (cleanIds.length === 0) return false
+
+  if (!poll.votes || typeof poll.votes !== 'object') poll.votes = {}
+  poll.votes[state.currentUser.id] = {
+    voterName: state.currentUser.name || '本机用户',
+    optionIds: cleanIds,
+    votedAt: Date.now()
+  }
+  saveLanPolls()
+
+  const targets = getPollBroadcastTargets(poll)
+  if (targets.length > 0 && typeof window !== 'undefined' && window.electronAPI?.sendLanEvent) {
+    window.electronAPI.sendLanEvent(targets, {
+      type: 'poll:vote',
+      data: {
+        pollId,
+        voterId: state.currentUser.id,
+        voterName: state.currentUser.name || '本机用户',
+        optionIds: cleanIds
+      }
+    })
+  }
+  return true
+}
+
+function closeLanPoll(pollId) {
+  const poll = state.lanPolls.find((p) => p.id === pollId)
+  if (!poll) return false
+  poll.closed = true
+  saveLanPolls()
+
+  const targets = getPollBroadcastTargets(poll)
+  if (targets.length > 0 && typeof window !== 'undefined' && window.electronAPI?.sendLanEvent) {
+    window.electronAPI.sendLanEvent(targets, {
+      type: 'poll:close',
+      data: { pollId, closedBy: state.currentUser.id }
+    })
+  }
+  return true
+}
+
+function deleteLanPoll(pollId) {
+  state.lanPolls = state.lanPolls.filter((p) => p.id !== pollId)
+  saveLanPolls()
+}
+
 export function useImStore() {
   return {
     state,
     totalUnread,
     totalUnreadBadge,
     activeSession,
+    selectedContact,
+    selectContact,
     sortedSessions,
     filteredContacts,
     hasUnreadUpdate,
@@ -3483,6 +4014,10 @@ export function useImStore() {
     unlockScreen,
     resetLocalCache,
     getContactById,
+    getContactDisplayName,
+    setContactRemark,
+    deleteFriend,
+    pruneInactiveContacts,
     getPeerForDm,
     getSessionTitle,
     getSenderDisplayName,
@@ -3506,6 +4041,10 @@ export function useImStore() {
     leaveGroup,
     updateGroupAnnouncement,
     updateGroupName,
+    createLanPoll,
+    submitLanPollVote,
+    closeLanPoll,
+    deleteLanPoll,
     uploadGroupFile,
     downloadGroupFile,
     deleteGroupFile,

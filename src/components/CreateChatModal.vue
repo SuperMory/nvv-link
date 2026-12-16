@@ -85,7 +85,7 @@
                 <Avatar :name="c.name" :color="c.avatarColor" :size="30" />
                 <div class="min-w-0 flex-1">
                   <div class="flex items-center gap-1.5 text-[13px] text-[#1F2329]">
-                    <span class="truncate">{{ c.name }}</span>
+                    <span class="truncate">{{ getContactDisplayName(c) }}</span>
                     <span
                       v-if="!isElinkUser(c)"
                       class="shrink-0 rounded bg-[#F2F3F5] px-1.5 py-0.5 text-[10px] text-[#8F959E]"
@@ -142,6 +142,7 @@ import { isNativeElinkUser, sortContactsByElinkAndAlpha } from '../utils/contact
 const {
   state,
   activeSession,
+  getContactDisplayName,
   openOrCreateDm,
   createGroupChat,
   addMembersToActiveSession
@@ -183,13 +184,14 @@ const selectableContacts = computed(() => {
   if (q) {
     others = others.filter(
       (c) =>
+        (getContactDisplayName(c) || '').toLowerCase().includes(q) ||
         (c.name || '').toLowerCase().includes(q) ||
         (c.empId || '').toLowerCase().includes(q) ||
         (c.dept || '').toLowerCase().includes(q) ||
         (c.ip || '').toLowerCase().includes(q)
     )
   }
-  return sortContactsByElinkAndAlpha(others)
+  return sortContactsByElinkAndAlpha(others, getContactDisplayName)
 })
 
 function closeModal() {

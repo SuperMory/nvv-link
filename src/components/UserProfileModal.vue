@@ -20,7 +20,7 @@
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2">
               <span class="truncate text-[16px] font-semibold text-[#1F2329]">
-                {{ state.profileModalUser.name }}
+                {{ displayName }}
               </span>
               <span
                 class="shrink-0 rounded px-1.5 py-0.5 text-[10.5px]"
@@ -33,6 +33,9 @@
                 {{ state.profileModalUser.online ? '在线' : '离线' }}
               </span>
             </div>
+            <div v-if="hasRemark" class="mt-0.5 text-[11.5px] text-[#8F959E] truncate">
+              昵称：{{ state.profileModalUser.name }}
+            </div>
             <div class="mt-1 text-[12px] text-[#8F959E] truncate">
               {{ state.profileModalUser.dept || '内网同事' }}
             </div>
@@ -40,6 +43,39 @@
         </div>
 
         <div class="rounded-md border border-[#E5E6EB] bg-[#F7F8FA] p-3 space-y-2 text-[12.5px]">
+          <div v-if="!isSelf" class="flex items-center justify-between gap-2 pb-2 border-b border-[#E5E6EB]">
+            <span class="text-[#8F959E] shrink-0">备注名</span>
+            <div v-if="editingRemark" class="flex flex-1 items-center justify-end gap-1.5">
+              <input
+                ref="remarkInputRef"
+                v-model="remarkDraft"
+                type="text"
+                maxlength="24"
+                placeholder="输入备注名（留空清除）"
+                class="w-36 rounded border border-[#2F7CF6] bg-white px-2 py-0.5 text-[12px] text-[#1F2329] focus:outline-none"
+                @keydown.enter.prevent="saveRemark"
+                @keydown.esc.prevent="editingRemark = false"
+              />
+              <button
+                type="button"
+                class="rounded bg-[#2F7CF6] px-2 py-0.5 text-[11.5px] text-white hover:bg-[#246BE0]"
+                @click="saveRemark"
+              >
+                保存
+              </button>
+            </div>
+            <button
+              v-else
+              type="button"
+              class="flex items-center gap-1 hover:text-[#2F7CF6] transition truncate max-w-[190px]"
+              :class="hasRemark ? 'text-[#1F2329] font-medium' : 'text-[#8F959E]'"
+              title="点击设置备注名"
+              @click="startEditRemark"
+            >
+              <span class="truncate">{{ currentRemark || '设置备注名' }}</span>
+              <Pencil class="h-3.5 w-3.5 shrink-0 text-[#8F959E]" />
+            </button>
+          </div>
           <div class="flex justify-between">
             <span class="text-[#8F959E]">工号</span>
             <span class="text-[#1F2329]">{{ state.profileModalUser.empId || '未设置' }}</span>
@@ -101,12 +137,44 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
-import { X } from 'lucide-vue-next'
+import { ref, computed, watch, nextTick } from 'vue'
+import { X, Pencil } from 'lucide-vue-next'
 import Avatar from './Avatar.vue'
 import { useImStore } from '../stores/useImStore'
 
-const { state, openOrCreateDm, showToast } = useImStore()
+const { state, openOrCreateDm, getContactDisplayName, setContactRemark, showToast } = useImStore()
+
+const editingRemark = ref(false)
+const remarkDraft = ref('')
+const remarkInputRef = ref(null)
+
+const currentRemark = computed(() =>
+  state.profileModalUser?.id ? String(state.contactRemarks?.[state.profileModalUser.id] || '').trim() : ''
+)
+const hasRemark = computed(() => Boolean(currentRemark.value))
+const displayName = computed(() => getContactDisplayName(state.profileModalUser))
+
+watch(
+  () => state.profileModalUser,
+  () => {
+    editingRemark.value = false
+  }
+)
+
+function startEditRemark() {
+  remarkDraft.value = currentRemark.value
+  editingRemark.value = true
+  nextTick(() => {
+    remarkInputRef.value?.focus()
+    remarkInputRef.value?.select()
+  })
+}
+
+function saveRemark() {
+  if (!state.profileModalUser?.id) return
+  setContactRemark(state.profileModalUser.id, remarkDraft.value)
+  editingRemark.value = false
+}
 
 async function copyIp(ip) {
   if (!ip || !navigator.clipboard) return

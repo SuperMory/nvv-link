@@ -12,12 +12,36 @@
       class="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-[#2F7CF6]/10 border-2 border-dashed border-[#2F7CF6] m-2 rounded-lg"
     >
       <div class="rounded-lg bg-white px-5 py-3 shadow-md text-[14px] font-medium text-[#2F7CF6]">
-        松开鼠标即可发送图片或本地文件
+        松开鼠标即可发送图片、本地文件或文件夹
       </div>
     </div>
 
+    <!-- Contacts Tab: Third Column Contact Detail View -->
+    <template v-if="state.activeNav === 'contacts'">
+      <div
+        class="flex h-[40px] shrink-0 items-center justify-end px-2 app-drag"
+        :class="selectedContact ? 'bg-white' : 'bg-[#F5F6F7]'"
+      >
+        <WindowControls />
+      </div>
+      <ContactDetailPane
+        v-if="selectedContact"
+        :user="selectedContact"
+        @send-message="openOrCreateDm"
+        @nudge="onContactDetailNudge"
+      />
+      <div v-else class="flex flex-1 items-center justify-center">
+        <img
+          :src="appIconUrl"
+          alt="内网Link"
+          draggable="false"
+          class="h-24 w-24 rounded-[22px] opacity-20 grayscale select-none pointer-events-none"
+        />
+      </div>
+    </template>
+
     <!-- Unselected Empty State -->
-    <template v-if="!activeSession">
+    <template v-else-if="!activeSession">
       <div class="flex h-[40px] shrink-0 items-center justify-end px-2 app-drag">
         <WindowControls />
       </div>
@@ -638,6 +662,24 @@
               @change="onPickFile"
             />
 
+            <!-- Folder -->
+            <button
+              type="button"
+              class="flex h-7 w-7 items-center justify-center rounded text-[#5C6B7F] hover:bg-[#F2F3F5] hover:text-[#1F2329] transition"
+              title="发送文件夹内容 (支持递归发送文件夹内所有文件)"
+              @click="pickFolderToSend"
+            >
+              <FolderUp class="h-[18px] w-[18px]" :stroke-width="1.8" />
+            </button>
+            <input
+              ref="folderInputRef"
+              type="file"
+              webkitdirectory
+              multiple
+              class="hidden"
+              @change="onPickFolderWeb"
+            />
+
             <!-- Screenshot Split Button + Dropdown -->
             <div class="relative flex items-center">
               <button
@@ -787,16 +829,17 @@
             <div
               v-for="f in state.pendingFiles"
               :key="f.id"
-              class="inline-flex shrink-0 items-center gap-1.5 rounded-[5px] border border-[#E5E6EB] bg-[#F7F8FA] px-2.5 py-1.5 text-[12px] text-[#1F2329] max-w-[230px]"
+              class="inline-flex shrink-0 items-center gap-1.5 rounded-[5px] border border-[#E5E6EB] bg-[#F7F8FA] px-2.5 py-1.5 text-[12px] text-[#1F2329] max-w-[260px]"
               @click.stop
             >
-              <FolderOpen class="h-3.5 w-3.5 shrink-0 text-[#2F7CF6]" />
-              <span class="truncate">{{ f.fileName }}</span>
+              <FolderUp v-if="f.isFolder" class="h-3.5 w-3.5 shrink-0 text-[#2F7CF6]" />
+              <FolderOpen v-else class="h-3.5 w-3.5 shrink-0 text-[#2F7CF6]" />
+              <span class="truncate">{{ f.isFolder ? `${f.folderName || f.fileName} (${f.fileCount}个文件)` : f.fileName }}</span>
               <span class="shrink-0 text-[10.5px] text-[#8F959E]">({{ formatFileSize(f.fileSize) }})</span>
               <button
                 type="button"
                 class="ml-0.5 shrink-0 text-[#8F959E] hover:text-[#FA5151]"
-                title="移除文件"
+                :title="f.isFolder ? '移除文件夹' : '移除文件'"
                 @click="removePendingFile(f.id)"
               >
                 ×
@@ -1044,7 +1087,7 @@
                 />
               </div>
               <span class="truncate text-[12.5px] text-[#1F2329] flex-1">
-                {{ member.name }}
+                {{ getContactDisplayName(member) }}
                 <span v-if="member.id === groupOwnerId" class="ml-1 rounded bg-[#EEF5FF] px-1 py-0.5 text-[10px] text-[#2F7CF6]">群主</span>
                 <span v-else-if="member.id === state.currentUser.id" class="text-[11px] text-[#8F959E]">(我)</span>
               </span>
@@ -1340,6 +1383,7 @@ import {
   Smile,
   Image as ImageIcon,
   FolderOpen,
+  FolderUp,
   Scissors,
   ChevronDown,
   MessageSquareText,
@@ -1361,6 +1405,7 @@ import Avatar from './Avatar.vue'
 import WindowControls from './WindowControls.vue'
 import MessageBody from './MessageBody.vue'
 import UserProfileCard from './UserProfileCard.vue'
+import ContactDetailPane from './ContactDetailPane.vue'
 import { useImStore } from '../stores/useImStore'
 import appIconUrl from '../assets/app-icon.png'
 import { formatMessageTime, shouldShowTimestamp, formatFileSize } from '../utils/time'
@@ -1371,12 +1416,14 @@ import { isVersionOlderThan, MIN_FEATURE_COMPAT_VERSION } from '../utils/version
 const {
   state,
   activeSession,
+  selectedContact,
   getPeerForDm,
   getSessionTitle,
   getSenderDisplayName,
   getSessionMessages,
   loadMoreSessionMessages,
   getContactById,
+  getContactDisplayName,
   sendMessage,
   resendMessage,
   sendTypingStatus,
@@ -1407,6 +1454,12 @@ const {
   removePendingFile,
   clearPendingFiles
 } = useImStore()
+
+function onContactDetailNudge(contact) {
+  if (!contact) return
+  const sid = openOrCreateDm(contact)
+  if (sid) sendNudge(contact, sid)
+}
 
 const {
   size: inputHeight,
@@ -1497,6 +1550,7 @@ const messageContainerRef = ref(null)
 const textareaRef = ref(null)
 const imageInputRef = ref(null)
 const fileInputRef = ref(null)
+const folderInputRef = ref(null)
 const stickerInputRef = ref(null)
 
 const contextMenu = ref({
@@ -1647,7 +1701,9 @@ const mentionCandidates = computed(() => {
   const q = mentionQuery.value.trim().toLowerCase()
   const list = [
     { id: 'all', name: '所有人', isAll: true },
-    ...groupMembers.value.filter((m) => m.id !== state.currentUser.id)
+    ...groupMembers.value
+      .filter((m) => m.id !== state.currentUser.id)
+      .map((m) => ({ ...m, name: getContactDisplayName(m) }))
   ]
   if (!q) return list
   return list.filter((m) => (m.name || '').toLowerCase().includes(q))
@@ -1802,7 +1858,8 @@ async function handleSendText() {
   if (content && activeSession.value?.type === 'group') {
     if (content.includes('@所有人')) mentions.push('all')
     for (const m of groupMembers.value) {
-      if (m.id !== state.currentUser.id && content.includes(`@${m.name}`)) {
+      const dName = getContactDisplayName(m)
+      if (m.id !== state.currentUser.id && (content.includes(`@${m.name}`) || content.includes(`@${dName}`))) {
         mentions.push(m.id)
       }
     }
@@ -1827,7 +1884,7 @@ async function handleSendText() {
   showMentionPicker.value = false
 
   // Single pasted file + optional caption -> send as one unified file message
-  if (fileQueue.length === 1 && queue.length === 0) {
+  if (fileQueue.length === 1 && !fileQueue[0].isFolder && queue.length === 0) {
     const f = fileQueue[0]
     await sendMessage({
       msgType: 'file',
@@ -1836,6 +1893,8 @@ async function handleSendText() {
       fileName: f.fileName,
       fileSize: f.fileSize || 0,
       mimeType: f.mimeType || '',
+      relativePath: f.relativePath || '',
+      folderName: f.folderName || '',
       mentions,
       quote: quoteObj
     })
@@ -1874,14 +1933,20 @@ async function handleSendText() {
   }
 
   for (const f of fileQueue) {
-    await sendMessage({
-      msgType: 'file',
-      content: f.dataUrl || '',
-      filePath: f.filePath || '',
-      fileName: f.fileName,
-      fileSize: f.fileSize || 0,
-      mimeType: f.mimeType || ''
-    })
+    if (f.isFolder && Array.isArray(f.folderFiles)) {
+      await sendFolderFilesList(f.folderName, f.folderFiles)
+    } else {
+      await sendMessage({
+        msgType: 'file',
+        content: f.dataUrl || '',
+        filePath: f.filePath || '',
+        fileName: f.fileName,
+        fileSize: f.fileSize || 0,
+        mimeType: f.mimeType || '',
+        relativePath: f.relativePath || '',
+        folderName: f.folderName || ''
+      })
+    }
   }
   scrollToBottom()
 }
@@ -2436,6 +2501,83 @@ async function onPickFile(e) {
   await sendLocalFile(file)
 }
 
+function queueFolderSummary(folder) {
+  if (!folder || !Array.isArray(folder.files) || folder.files.length === 0) {
+    showToast(`文件夹「${folder?.folderName || ''}」内没有可发送的文件`)
+    return
+  }
+  addPendingFile({
+    isFolder: true,
+    filePath: folder.folderPath || '',
+    folderName: folder.folderName || '文件夹',
+    fileName: folder.folderName || '文件夹',
+    fileCount: folder.files.length,
+    fileSize: folder.totalSize || 0,
+    folderFiles: folder.files
+  })
+  if (folder.truncated) {
+    showToast(`文件夹「${folder.folderName}」文件较多，已选取前 ${folder.files.length} 个文件，按 Enter 发送`)
+  } else {
+    showToast(`已添加文件夹「${folder.folderName}」（${folder.files.length} 个文件），按 Enter 发送`)
+  }
+  nextTick(() => textareaRef.value?.focus())
+}
+
+async function sendFolderFilesList(folderName, files) {
+  if (!Array.isArray(files) || files.length === 0) return
+  showToast(`正在发送文件夹「${folderName}」（共 ${files.length} 个文件）...`)
+  for (const item of files) {
+    let dataUrl = item.dataUrl || ''
+    if (!item.filePath && !dataUrl && item.rawFile) {
+      dataUrl = await readFileAsDataUrl(item.rawFile)
+    }
+    await sendMessage({
+      msgType: 'file',
+      content: dataUrl,
+      filePath: item.filePath || '',
+      fileName: item.fileName,
+      fileSize: item.fileSize || 0,
+      mimeType: item.mimeType || '',
+      relativePath: item.relativePath || '',
+      folderName: folderName || ''
+    })
+  }
+  showToast(`已发送文件夹「${folderName}」（${files.length} 个文件）`)
+}
+
+async function pickFolderToSend() {
+  if (window.electronAPI?.selectFolderForSend) {
+    const res = await window.electronAPI.selectFolderForSend()
+    if (!res || res.canceled) return
+    queueFolderSummary(res)
+    return
+  }
+  folderInputRef.value?.click()
+}
+
+async function onPickFolderWeb(e) {
+  const rawList = Array.from(e.target.files || [])
+  e.target.value = ''
+  if (rawList.length === 0) return
+  const firstRel = rawList[0].webkitRelativePath || rawList[0].name || '文件夹'
+  const folderName = firstRel.split('/')[0] || '文件夹'
+  const files = []
+  let totalSize = 0
+  for (const f of rawList.slice(0, 500)) {
+    const diskPath = window.electronAPI?.getFilePath ? window.electronAPI.getFilePath(f) : ''
+    files.push({
+      filePath: diskPath,
+      rawFile: diskPath ? null : f,
+      fileName: f.name,
+      fileSize: f.size || 0,
+      mimeType: f.type || '',
+      relativePath: f.webkitRelativePath || `${folderName}/${f.name}`
+    })
+    totalSize += f.size || 0
+  }
+  queueFolderSummary({ folderName, files, totalSize, truncated: rawList.length > 500 })
+}
+
 async function onPaste(e) {
   const files = Array.from(e.clipboardData?.files || [])
   if (files.length > 0) {
@@ -2502,12 +2644,20 @@ async function onPaste(e) {
       const clipFiles = await window.electronAPI.readClipboardFiles()
       if (Array.isArray(clipFiles) && clipFiles.length > 0) {
         e.preventDefault()
-        for (const f of clipFiles) {
+        const dirPaths = clipFiles.filter((f) => f.isDirectory).map((f) => f.path)
+        const normalFiles = clipFiles.filter((f) => !f.isDirectory)
+        for (const f of normalFiles) {
           addPendingFile({
             filePath: f.path,
             fileName: f.name,
             fileSize: f.size || 0
           })
+        }
+        if (dirPaths.length > 0 && window.electronAPI?.inspectPathsForSend) {
+          const inspected = await window.electronAPI.inspectPathsForSend(dirPaths)
+          for (const folder of inspected?.folders || []) {
+            queueFolderSummary(folder)
+          }
         }
         return
       }
@@ -2552,8 +2702,38 @@ function onDragLeave(e) {
 async function onDropFile(e) {
   isDragging.value = false
   if (!activeSession.value) return
-  const files = Array.from(e.dataTransfer?.files || [])
-  for (const file of files) {
+  const dropped = Array.from(e.dataTransfer?.files || [])
+  if (dropped.length === 0) return
+
+  if (window.electronAPI?.inspectPathsForSend && window.electronAPI?.getFilePath) {
+    const pathPairs = dropped.map((file) => ({ file, diskPath: window.electronAPI.getFilePath(file) }))
+    const diskPaths = pathPairs.map((p) => p.diskPath).filter(Boolean)
+    if (diskPaths.length > 0) {
+      const inspected = await window.electronAPI.inspectPathsForSend(diskPaths)
+      const folderPathSet = new Set((inspected?.folders || []).map((fld) => fld.folderPath))
+      for (const folder of inspected?.folders || []) {
+        queueFolderSummary(folder)
+      }
+      for (const { file, diskPath } of pathPairs) {
+        if (diskPath && folderPathSet.has(diskPath)) continue
+        if (file.type && file.type.startsWith('image/')) {
+          const dataUrl = await readFileAsDataUrl(file)
+          if (dataUrl) {
+            addPendingImage({
+              dataUrl,
+              fileName: file.name || `image-${Date.now()}.png`,
+              mimeType: file.type || 'image/png'
+            })
+          }
+        } else {
+          await sendLocalFile(file)
+        }
+      }
+      return
+    }
+  }
+
+  for (const file of dropped) {
     if (file.type && file.type.startsWith('image/')) {
       const dataUrl = await readFileAsDataUrl(file)
       if (dataUrl) {
