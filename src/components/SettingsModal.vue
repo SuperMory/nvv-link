@@ -921,17 +921,17 @@
                   <div class="flex items-center gap-2 min-w-0">
                     <span class="text-[#8F959E] w-12 shrink-0 font-medium">GitHub</span>
                     <a
-                      href="https://github.com/SuperMory/nvv-link"
+                      href="https://github.com/moryHub/nvv-link"
                       target="_blank"
                       rel="noopener noreferrer"
                       class="text-[#2F7CF6] hover:underline truncate"
                     >
-                      https://github.com/SuperMory/nvv-link
+                      https://github.com/moryHub/nvv-link
                     </a>
                   </div>
                   <div class="flex items-center gap-1.5 shrink-0">
                     <a
-                      href="https://github.com/SuperMory/nvv-link"
+                      href="https://github.com/moryHub/nvv-link"
                       target="_blank"
                       rel="noopener noreferrer"
                       class="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 hover:bg-amber-100 transition"
@@ -939,7 +939,7 @@
                       ⭐ 去 Star
                     </a>
                     <a
-                      href="https://github.com/SuperMory/nvv-link/issues/new"
+                      href="https://github.com/moryHub/nvv-link/issues/new"
                       target="_blank"
                       rel="noopener noreferrer"
                       class="inline-flex items-center gap-1 rounded border border-[#2F7CF6]/30 bg-[#EEF5FF] px-2 py-0.5 text-[11px] font-medium text-[#2F7CF6] hover:bg-[#DFEBFB] transition"
@@ -952,17 +952,17 @@
                   <div class="flex items-center gap-2 min-w-0">
                     <span class="text-[#8F959E] w-12 shrink-0 font-medium">Gitee</span>
                     <a
-                      href="https://gitee.com/mzh5544/nvv-link"
+                      href="https://gitee.com/moryHub/nvv-link"
                       target="_blank"
                       rel="noopener noreferrer"
                       class="text-[#2F7CF6] hover:underline truncate"
                     >
-                      https://gitee.com/mzh5544/nvv-link
+                      https://gitee.com/moryHub/nvv-link
                     </a>
                   </div>
                   <div class="flex items-center gap-1.5 shrink-0">
                     <a
-                      href="https://gitee.com/mzh5544/nvv-link"
+                      href="https://gitee.com/moryHub/nvv-link"
                       target="_blank"
                       rel="noopener noreferrer"
                       class="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 hover:bg-amber-100 transition"
@@ -970,7 +970,7 @@
                       ⭐ 去 Star
                     </a>
                     <a
-                      href="https://gitee.com/mzh5544/nvv-link/issues/new"
+                      href="https://gitee.com/moryHub/nvv-link/issues/new"
                       target="_blank"
                       rel="noopener noreferrer"
                       class="inline-flex items-center gap-1 rounded border border-[#2F7CF6]/30 bg-[#EEF5FF] px-2 py-0.5 text-[11px] font-medium text-[#2F7CF6] hover:bg-[#DFEBFB] transition"

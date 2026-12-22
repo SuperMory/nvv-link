@@ -95,7 +95,7 @@
                   <span class="text-[12.5px] font-semibold text-[#1F2329]">GitHub</span>
                   <span class="rounded bg-[#F1F5F9] px-1.5 py-0.5 text-[10px] text-[#5C6B7F]">主仓库</span>
                 </div>
-                <div class="truncate font-mono text-[11.5px] text-[#646A73]">SuperMory/nvv-link</div>
+                <div class="truncate font-mono text-[11.5px] text-[#646A73]">moryHub/nvv-link</div>
               </div>
             </div>
 
@@ -103,13 +103,13 @@
               <button
                 type="button"
                 class="flex items-center justify-center gap-1 rounded-[6px] border border-[#DCDFE6] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#4E5969] hover:bg-[#F2F3F5] hover:text-[#1F2329] transition-colors"
-                @click="copyRepoUrl('https://github.com/SuperMory/nvv-link', 'GitHub')"
+                @click="copyRepoUrl('https://github.com/moryHub/nvv-link', 'GitHub')"
               >
                 <Copy class="h-3 w-3" />
                 <span>复制地址</span>
               </button>
               <a
-                href="https://github.com/SuperMory/nvv-link"
+                href="https://github.com/moryHub/nvv-link"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="flex flex-1 items-center justify-center gap-1 rounded-[6px] border border-[#FCD34D] bg-[#FEF3C7] px-2.5 py-1 text-[11.5px] font-semibold text-[#B45309] hover:bg-[#FDE68A] transition-colors"
@@ -118,7 +118,7 @@
                 <span>去 Star</span>
               </a>
               <a
-                href="https://github.com/SuperMory/nvv-link/issues/new"
+                href="https://github.com/moryHub/nvv-link/issues/new"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="flex items-center justify-center gap-1 rounded-[6px] border border-[#DCDFE6] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#4E5969] hover:border-[#1677FF] hover:text-[#1677FF] transition-colors"
@@ -146,7 +146,7 @@
                     国内高速镜像
                   </span>
                 </div>
-                <div class="truncate font-mono text-[11.5px] text-[#646A73]">mzh5544/nvv-link</div>
+                <div class="truncate font-mono text-[11.5px] text-[#646A73]">moryHub/nvv-link</div>
               </div>
             </div>
 
@@ -154,13 +154,13 @@
               <button
                 type="button"
                 class="flex items-center justify-center gap-1 rounded-[6px] border border-[#DCDFE6] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#4E5969] hover:bg-[#F2F3F5] hover:text-[#1F2329] transition-colors"
-                @click="copyRepoUrl('https://gitee.com/mzh5544/nvv-link', 'Gitee')"
+                @click="copyRepoUrl('https://gitee.com/moryHub/nvv-link', 'Gitee')"
               >
                 <Copy class="h-3 w-3" />
                 <span>复制地址</span>
               </button>
               <a
-                href="https://gitee.com/mzh5544/nvv-link"
+                href="https://gitee.com/moryHub/nvv-link"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="flex flex-1 items-center justify-center gap-1 rounded-[6px] border border-[#FCD34D] bg-[#FEF3C7] px-2.5 py-1 text-[11.5px] font-semibold text-[#B45309] hover:bg-[#FDE68A] transition-colors"
@@ -169,7 +169,7 @@
                 <span>去 Star</span>
               </a>
               <a
-                href="https://gitee.com/mzh5544/nvv-link/issues/new"
+                href="https://gitee.com/moryHub/nvv-link/issues/new"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="flex items-center justify-center gap-1 rounded-[6px] border border-[#DCDFE6] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#4E5969] hover:border-[#1677FF] hover:text-[#1677FF] transition-colors"

@@ -19,13 +19,13 @@
   </p>
 
   <p>
-    <a href="https://github.com/SuperMory/nvv-link">⭐ GitHub 仓库</a>
+    <a href="https://github.com/moryHub/nvv-link">⭐ GitHub 仓库</a>
     &nbsp;·&nbsp;
-    <a href="https://gitee.com/mzh5544/nvv-link">🚀 Gitee 国内镜像</a>
+    <a href="https://gitee.com/moryHub/nvv-link">🚀 Gitee 国内镜像</a>
     &nbsp;·&nbsp;
-    <a href="https://github.com/SuperMory/nvv-link/releases">📦 下载发行版</a>
+    <a href="https://github.com/moryHub/nvv-link/releases">📦 下载发行版</a>
     &nbsp;·&nbsp;
-    <a href="https://github.com/SuperMory/nvv-link/issues/new">💬 提交反馈 / Issue</a>
+    <a href="https://github.com/moryHub/nvv-link/issues/new">💬 提交反馈 / Issue</a>
   </p>
 </div>
 
@@ -146,7 +146,7 @@
 
 ### 普通用户：下载与运行
 
-1. **下载安装包**：前往 [GitHub Releases](https://github.com/SuperMory/nvv-link/releases) 或 [Gitee Releases](https://gitee.com/mzh5544/nvv-link/releases) 下载对应系统版本。
+1. **下载安装包**：前往 [GitHub Releases](https://github.com/moryHub/nvv-link/releases) 或 [Gitee Releases](https://gitee.com/moryHub/nvv-link/releases) 下载对应系统版本。
 2. **Windows 运行**：
    - 安装版运行 `nvv-link-x.x.x-win-x64-setup.exe`，便携版直接解压/双击 `nvv-link-x.x.x-win-x64-portable.exe`。
    - 首次启动如弹出 Windows 防火墙提示，请**允许访问专用网络/公用网络**；若手动配置防火墙，需放行 **`3001/TCP`**（P2P 通信与文件传输）、**`41234/UDP`**（局域网自动发现）以及 **`2425/UDP & TCP`**（飞鸽兼容协议）。
@@ -172,7 +172,7 @@
 
 #### 1. 克隆仓库并安装依赖
 ```bash
-git clone https://github.com/SuperMory/nvv-link.git
+git clone https://github.com/moryHub/nvv-link.git
 cd nvv-link
 npm install
 ```
@@ -248,7 +248,7 @@ npm run build:web
 
 ## 🐛 Issue 反馈规范与免责声明
 
-- **提交 Issue 前**：请尽量在「设置 → 兼容配置」运行一次端口与防火墙检测，并在提交 [GitHub Issues](https://github.com/SuperMory/nvv-link/issues/new) 或 [Gitee Issues](https://gitee.com/mzh5544/nvv-link/issues/new) 时附上您的**操作系统与架构**（如 Windows 11 x64 / 统信 UOS arm64）、**软件版本号**及**复现步骤**。
+- **提交 Issue 前**：请尽量在「设置 → 兼容配置」运行一次端口与防火墙检测，并在提交 [GitHub Issues](https://github.com/moryHub/nvv-link/issues/new) 或 [Gitee Issues](https://gitee.com/moryHub/nvv-link/issues/new) 时附上您的**操作系统与架构**（如 Windows 11 x64 / 统信 UOS arm64）、**软件版本号**及**复现步骤**。
 - **免责声明**：本软件专为企业/组织内部合法局域网办公沟通设计，请在遵守所在组织网络安全管理规范的前提下使用；软件传输内容仅在您的局域网设备间点对点流转，作者不搭建任何公网中转或数据收集服务器，不对因网络环境或用户误操作导致的数据损失承担法律责任。
 
 ---
@@ -274,5 +274,5 @@ npm run build:web
     如果此项目对您有帮助，欢迎请作者喝一杯奶茶 ~~
   </p>
   <img src="./src/assets/sponsor-qr.jpg" alt="微信扫一扫请作者喝一杯奶茶" width="220" />
-  <p><sub>（内网隔离环境可复制仓库地址用手机打开：GitHub <code>SuperMory/nvv-link</code> · Gitee <code>mzh5544/nvv-link</code>）</sub></p>
+  <p><sub>（内网隔离环境可复制仓库地址用手机打开：GitHub <code>moryHub/nvv-link</code> · Gitee <code>moryHub/nvv-link</code>）</sub></p>
 </div>

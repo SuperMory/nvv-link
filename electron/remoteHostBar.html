@@ -80,6 +80,9 @@
         color: #cbd5e1;
       }
       .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
         border: none;
         border-radius: 999px;
         padding: 4px 10px;
@@ -87,10 +90,29 @@
         cursor: pointer;
         color: #ffffff;
         background: rgba(255, 255, 255, 0.14);
-        transition: background-color 0.15s;
+        transition: background-color 0.15s, border-color 0.15s, color 0.15s;
       }
       .btn:hover {
         background: rgba(255, 255, 255, 0.24);
+      }
+      .btn-pin {
+        padding: 4px 8px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        color: #cbd5e1;
+      }
+      .btn-pin.pinned {
+        background: rgba(59, 130, 246, 0.26);
+        border-color: rgba(96, 165, 250, 0.65);
+        color: #93c5fd;
+      }
+      .kbd {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 10px;
+        padding: 1px 4px;
+        border-radius: 4px;
+        background: rgba(0, 0, 0, 0.28);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        color: rgba(255, 255, 255, 0.85);
       }
       .btn-stop {
         background: #ef4444;
@@ -110,15 +132,29 @@
         <span class="dot"></span>
         <span class="text">正在共享屏幕给 <strong id="peerName">同事</strong></span>
         <span id="modeBadge" class="badge">可控制</span>
-        <button id="toggleBtn" type="button" class="btn">暂停控制</button>
-        <button id="stopBtn" type="button" class="btn btn-stop">结束协助</button>
+        <button id="pinBtn" type="button" class="btn btn-pin" title="钉住控制条（保持展开）">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 17v5" />
+            <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+          </svg>
+        </button>
+        <button id="toggleBtn" type="button" class="btn">
+          <span id="toggleLabel">暂停控制</span>
+          <span class="kbd">Ctrl+Alt+P</span>
+        </button>
+        <button id="stopBtn" type="button" class="btn btn-stop">
+          <span>结束协助</span>
+          <span class="kbd">Ctrl+Alt+Q</span>
+        </button>
       </div>
     </div>
 
     <script>
       const peerNameEl = document.getElementById('peerName')
       const modeBadgeEl = document.getElementById('modeBadge')
+      const pinBtn = document.getElementById('pinBtn')
       const toggleBtn = document.getElementById('toggleBtn')
+      const toggleLabelEl = document.getElementById('toggleLabel')
       const stopBtn = document.getElementById('stopBtn')
 
       window.remoteHostBarAPI?.onState((st) => {
@@ -129,7 +165,14 @@
         }
         const allow = Boolean(st.allowControl)
         modeBadgeEl.textContent = allow ? '可控制' : '仅观看'
-        toggleBtn.textContent = allow ? '暂停控制' : '恢复控制'
+        toggleLabelEl.textContent = allow ? '暂停控制' : '恢复控制'
+        const pinned = Boolean(st.pinned)
+        pinBtn.classList.toggle('pinned', pinned)
+        pinBtn.title = pinned ? '已钉住（点击取消，鼠标移开后自动收起）' : '钉住控制条（保持展开）'
+      })
+
+      pinBtn.addEventListener('click', () => {
+        window.remoteHostBarAPI?.togglePin()
       })
 
       toggleBtn.addEventListener('click', () => {
