@@ -63,6 +63,7 @@
           :key="'sc-' + contact.id"
           class="flex h-[54px] cursor-pointer items-center gap-2.5 px-3 hover:bg-[#EAEBEE] transition-colors"
           @click="openSearchContact(contact)"
+          @dblclick="openContactPopout(contact)"
           @contextmenu.prevent.stop="openContactMenu($event, contact)"
         >
           <div class="relative shrink-0">
@@ -101,6 +102,7 @@
           :key="'sg-' + session.id"
           class="flex h-[54px] cursor-pointer items-center gap-2.5 px-3 hover:bg-[#EAEBEE] transition-colors"
           @click="openSearchSession(session.id)"
+          @dblclick="popoutSearchSession(session.id)"
         >
           <Avatar
             :name="getSessionTitle(session)"
@@ -215,6 +217,7 @@
               : 'bg-[#F5F6F7] hover:bg-[#EAEBEE]'
         "
         @click="selectSession(session.id)"
+        @dblclick="popoutChatSession(session.id)"
         @contextmenu.prevent.stop="openSessionMenu($event, session)"
       >
         <!-- Left Avatar + Unread Badge -->
@@ -351,7 +354,7 @@
             class="flex h-[56px] cursor-pointer items-center gap-2.5 px-3 transition-colors"
             :class="state.selectedContactId === contact.id ? 'bg-[#E3E6EC]' : 'hover:bg-[#EAEBEE]'"
             @click="selectContact(contact)"
-            @dblclick="openOrCreateDm(contact)"
+            @dblclick="openContactPopout(contact)"
             @contextmenu.prevent.stop="openContactMenu($event, contact)"
           >
             <div class="relative shrink-0">
@@ -404,7 +407,7 @@
             class="flex h-[56px] cursor-pointer items-center gap-2.5 px-3 opacity-75 transition-colors"
             :class="state.selectedContactId === contact.id ? 'bg-[#E3E6EC] opacity-100' : 'hover:bg-[#EAEBEE]'"
             @click="selectContact(contact)"
-            @dblclick="openOrCreateDm(contact)"
+            @dblclick="openContactPopout(contact)"
             @contextmenu.prevent.stop="openContactMenu($event, contact)"
           >
             <div class="relative shrink-0">
@@ -439,6 +442,14 @@
       :style="{ left: `${sessionMenu.x}px`, top: `${sessionMenu.y}px` }"
       @click.stop
     >
+      <button
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
+        @click="onPopoutSession"
+      >
+        <ExternalLink class="h-3.5 w-3.5 text-[#5C6B7F]" />
+        独立窗口打开
+      </button>
       <button
         v-if="sessionMenu.session.type === 'dm'"
         type="button"
@@ -657,7 +668,8 @@ import {
   Smile,
   Pencil,
   MessageSquareText,
-  User
+  User,
+  ExternalLink
 } from 'lucide-vue-next'
 import Avatar from './Avatar.vue'
 import { useImStore } from '../stores/useImStore'
@@ -683,6 +695,7 @@ const {
   sortedSessions,
   filteredContacts,
   selectSession,
+  popoutChatSession,
   selectContact,
   openOrCreateDm,
   getContactById,
@@ -832,6 +845,11 @@ function onNudgeSessionPeer() {
   if (peer) sendNudge(peer, s.id)
 }
 
+function onPopoutSession() {
+  if (sessionMenu.value.session) popoutChatSession(sessionMenu.value.session.id)
+  closeSessionMenu()
+}
+
 function onToggleUnread() {
   if (sessionMenu.value.session) toggleSessionUnread(sessionMenu.value.session.id)
   closeSessionMenu()
@@ -916,6 +934,17 @@ function openSearchSession(sessionId) {
   state.searchQuery = ''
   state.activeNav = 'messages'
   selectSession(sessionId)
+}
+
+function openContactPopout(contact) {
+  state.searchQuery = ''
+  const sid = openOrCreateDm(contact)
+  if (sid) popoutChatSession(sid)
+}
+
+function popoutSearchSession(sessionId) {
+  state.searchQuery = ''
+  popoutChatSession(sessionId)
 }
 
 function handleGlobalSearchShortcut(e) {

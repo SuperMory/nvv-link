@@ -305,6 +305,20 @@ export function splitTextWithColorEmojis(text) {
     })
 }
 
+export function getEmojiAnimClass(labelOrToken = '') {
+  const s = String(labelOrToken || '')
+  if (/哭|泪|怒|晕|惊|吐|抓狂|衰|难过|委屈|吓|糗|尴尬|敲打|打脸|裂开/.test(s)) {
+    return 'emoji-anim-shake'
+  }
+  if (/笑|喜|爱|赞|棒|鼓掌|庆祝|比心|烟花|玫瑰|666|给力|强|加油|干杯|耶|开心/.test(s)) {
+    return 'emoji-anim-bounce'
+  }
+  if (/茶|咖啡|抱|握手|敬礼|OK|ok|收到|点头|晚安|睡|拜托|谢谢|玫瑰/.test(s)) {
+    return 'emoji-anim-nod'
+  }
+  return 'emoji-anim-pop'
+}
+
 /**
  * Converts Unicode emoji characters to WeChat-style [/名称] text tokens for previews, notifications, and plain text peers.
  */

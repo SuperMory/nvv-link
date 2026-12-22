@@ -51,3 +51,454 @@
   user-select: text;
   -webkit-user-select: text;
 }
+
+/* Dark Theme Overrides (Linear / Raycast Cool Dark Gray) */
+html.theme-dark {
+  color-scheme: dark;
+}
+
+html.theme-dark body,
+html.theme-dark #app {
+  color: #f1f5f9;
+  background-color: #181a1f;
+}
+
+html.theme-dark .bg-white {
+  background-color: #1f2329 !important;
+}
+
+html.theme-dark .bg-white\/95,
+html.theme-dark .bg-white\/90,
+html.theme-dark .bg-white\/85,
+html.theme-dark .bg-white\/80,
+html.theme-dark .bg-white\/75,
+html.theme-dark .bg-white\/70,
+html.theme-dark .bg-white\/60 {
+  background-color: rgba(31, 35, 41, 0.92) !important;
+}
+
+/* Clear any hardcoded light gradients (e.g. About hero card, Sponsor QR card) */
+html.theme-dark .bg-gradient-to-b,
+html.theme-dark .bg-gradient-to-r,
+html.theme-dark .bg-gradient-to-br {
+  background-image: none !important;
+  background-color: #1f2329 !important;
+}
+
+html.theme-dark .bg-\[linear-gradient\(180deg\,\#FFFDF8_0\%\,\#FFFFFF_100\%\)\] {
+  background-image: none !important;
+  background-color: #262b33 !important;
+}
+
+html.theme-dark .bg-\[\#F5F6F7\],
+html.theme-dark .bg-\[\#F5F6F8\],
+html.theme-dark .bg-\[\#F5F7FA\],
+html.theme-dark .bg-\[\#F7F8FA\],
+html.theme-dark .bg-\[\#F8FAFC\],
+html.theme-dark .bg-\[\#F9FAFB\],
+html.theme-dark .bg-\[\#FAFBFC\],
+html.theme-dark .bg-\[\#FAFBFD\],
+html.theme-dark .bg-\[\#F1F5F9\] {
+  background-color: #181a1f !important;
+}
+
+html.theme-dark .bg-\[\#DFE6EE\],
+html.theme-dark .bg-\[\#EAEEF3\],
+html.theme-dark .bg-\[\#F3F4F6\],
+html.theme-dark .bg-\[\#D4DFEB\] {
+  background-color: #111215 !important;
+}
+
+html.theme-dark aside.bg-\[\#F5F6F7\] {
+  background-color: #141519 !important;
+}
+
+html.theme-dark .bg-\[\#EBECEE\],
+html.theme-dark .bg-\[\#EEF0F3\],
+html.theme-dark .bg-\[\#E2E4E8\],
+html.theme-dark .bg-\[\#E2E5E9\],
+html.theme-dark .bg-\[\#DFE1E5\],
+html.theme-dark .bg-\[\#E5E6EB\],
+html.theme-dark .bg-\[\#E5E7EB\],
+html.theme-dark .bg-\[\#EAEBEE\],
+html.theme-dark .bg-\[\#ECEEF2\],
+html.theme-dark .bg-\[\#F2F3F5\],
+html.theme-dark .bg-\[\#E8ECF2\],
+html.theme-dark .bg-\[\#E5E8EE\],
+html.theme-dark .bg-\[\#E3E6EC\],
+html.theme-dark .bg-\[\#E4E7EC\],
+html.theme-dark .bg-\[\#DCDFE6\],
+html.theme-dark .bg-\[\#DCE1E8\],
+html.theme-dark .bg-slate-100,
+html.theme-dark .bg-slate-200 {
+  background-color: #262b33 !important;
+}
+
+html.theme-dark .bg-\[\#C5E1FF\],
+html.theme-dark .bg-\[\#C9D8E8\] {
+  background-color: #1e3a5f !important;
+}
+
+html.theme-dark .bg-\[\#E8F3FF\],
+html.theme-dark .bg-\[\#E8F1FF\],
+html.theme-dark .bg-\[\#EEF5FF\],
+html.theme-dark .bg-\[\#F0F6FF\],
+html.theme-dark .bg-\[\#F3F8FF\],
+html.theme-dark .bg-\[\#F5F9FF\],
+html.theme-dark .bg-\[\#DFEBFB\],
+html.theme-dark .bg-\[\#D0D7E2\] {
+  background-color: rgba(59, 130, 246, 0.16) !important;
+}
+
+html.theme-dark .bg-amber-50,
+html.theme-dark .bg-\[\#FEF3C7\] {
+  background-color: rgba(245, 158, 11, 0.14) !important;
+}
+
+html.theme-dark .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.14) !important;
+}
+
+html.theme-dark .bg-red-50,
+html.theme-dark .bg-\[\#FFF5F5\] {
+  background-color: rgba(239, 68, 68, 0.14) !important;
+}
+
+html.theme-dark .hover\:bg-\[\#EAEBEE\]:hover,
+html.theme-dark .hover\:bg-\[\#EAECEF\]:hover,
+html.theme-dark .hover\:bg-\[\#F5F6F7\]:hover,
+html.theme-dark .hover\:bg-\[\#F7F8FA\]:hover,
+html.theme-dark .hover\:bg-\[\#FAFBFD\]:hover,
+html.theme-dark .hover\:bg-\[\#F2F3F5\]:hover,
+html.theme-dark .hover\:bg-\[\#F9FAFB\]:hover,
+html.theme-dark .hover\:bg-\[\#ECEEF2\]:hover,
+html.theme-dark .hover\:bg-\[\#D4DFEB\]:hover,
+html.theme-dark .hover\:bg-\[\#E4E7EC\]:hover,
+html.theme-dark .hover\:bg-\[\#EEF5FF\]:hover,
+html.theme-dark .hover\:bg-\[\#DFEBFB\]:hover {
+  background-color: #2c313b !important;
+}
+
+html.theme-dark .hover\:bg-amber-100:hover {
+  background-color: rgba(245, 158, 11, 0.22) !important;
+}
+
+html.theme-dark .hover\:bg-black\/5:hover {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+/* Avatar dark-mode contrast frame */
+.nvv-avatar-frame {
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+
+html.theme-dark .nvv-avatar-root {
+  background-color: #2b313c;
+}
+
+html.theme-dark .nvv-avatar-frame {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+
+/* File & forward message cards inside chat bubbles */
+html.theme-dark .nvv-msg-file-card,
+html.theme-dark .nvv-msg-forward-card {
+  background-color: #2b313c !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+/* QuickNotesTool color themes (light & dark) */
+.nvv-note-bg-white {
+  background-color: #ffffff;
+}
+.nvv-note-bg-amber {
+  background-color: rgba(255, 251, 235, 0.4);
+}
+.nvv-note-bg-blue {
+  background-color: #f5f9ff;
+}
+.nvv-note-bg-green {
+  background-color: rgba(236, 253, 245, 0.4);
+}
+
+html.theme-dark .nvv-note-bg-white {
+  background-color: #1f2329;
+}
+html.theme-dark .nvv-note-bg-amber {
+  background-color: #2a251c;
+}
+html.theme-dark .nvv-note-bg-blue {
+  background-color: #1d2532;
+}
+html.theme-dark .nvv-note-bg-green {
+  background-color: #1b2823;
+}
+
+/* NavRail open-source support button (light & dark): breathing glow + hover bloom */
+@keyframes nvv-star-breathe-light {
+  0%, 100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 2px rgba(245, 158, 11, 0.2));
+  }
+  50% {
+    transform: scale(1.06);
+    filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.5));
+  }
+}
+
+@keyframes nvv-star-breathe-dark {
+  0%, 100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 2px rgba(245, 158, 11, 0.25));
+  }
+  50% {
+    transform: scale(1.06);
+    filter: drop-shadow(0 0 8px rgba(251, 191, 36, 0.75));
+  }
+}
+
+.nvv-support-btn {
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+.nvv-support-btn:hover {
+  background-color: rgba(245, 158, 11, 0.1);
+  color: #d97706;
+}
+
+.nvv-support-star {
+  color: #d97706;
+  fill: #fef3c7;
+  transform-origin: center center;
+  animation: nvv-star-breathe-light 3.2s ease-in-out infinite;
+  transition:
+    transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1),
+    fill 0.25s ease,
+    color 0.25s ease,
+    filter 0.25s ease;
+}
+
+.nvv-support-btn:hover .nvv-support-star {
+  animation: none;
+  transform: scale(1.16) rotate(15deg);
+  color: #d97706;
+  fill: #f59e0b;
+  filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.55));
+}
+
+html.theme-dark .nvv-support-btn:hover {
+  background-color: rgba(245, 158, 11, 0.14) !important;
+  color: #fbbf24 !important;
+}
+
+html.theme-dark .nvv-support-star {
+  color: #f59e0b;
+  fill: rgba(245, 158, 11, 0.22);
+  animation-name: nvv-star-breathe-dark;
+}
+
+html.theme-dark .nvv-support-btn:hover .nvv-support-star {
+  animation: none;
+  transform: scale(1.16) rotate(15deg);
+  color: #fbbf24;
+  fill: #fbbf24;
+  filter: drop-shadow(0 0 8px rgba(251, 191, 36, 0.75));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nvv-support-btn,
+  .nvv-support-star {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .nvv-support-btn:hover .nvv-support-star,
+  html.theme-dark .nvv-support-btn:hover .nvv-support-star {
+    transform: none;
+  }
+}
+
+/* High-contrast readable typography */
+html.theme-dark .text-\[\#1F2329\],
+html.theme-dark .text-\[\#24292F\],
+html.theme-dark .text-\[\#0F172A\] {
+  color: #f1f5f9 !important;
+}
+
+html.theme-dark .text-\[\#334155\],
+html.theme-dark .text-\[\#4E5969\],
+html.theme-dark .text-\[\#5C6B7F\],
+html.theme-dark .text-slate-600 {
+  color: #cbd5e1 !important;
+}
+
+html.theme-dark .text-\[\#646A73\],
+html.theme-dark .text-\[\#8F959E\],
+html.theme-dark .text-slate-500 {
+  color: #94a3b8 !important;
+}
+
+html.theme-dark .text-\[\#BBBFC4\] {
+  color: #64748b !important;
+}
+
+/* Soft sky-blue links & accents in dark mode */
+html.theme-dark .text-\[\#1677FF\],
+html.theme-dark .text-\[\#2F7CF6\],
+html.theme-dark .text-\[\#2B7CD3\] {
+  color: #60a5fa !important;
+}
+
+html.theme-dark a.text-\[\#2F7CF6\]:hover,
+html.theme-dark button.text-\[\#2F7CF6\]:hover {
+  color: #93c5fd !important;
+}
+
+html.theme-dark .text-amber-600,
+html.theme-dark .text-amber-700,
+html.theme-dark .text-amber-900 {
+  color: #fbbf24 !important;
+}
+
+html.theme-dark .text-emerald-600,
+html.theme-dark .text-emerald-700 {
+  color: #34d399 !important;
+}
+
+html.theme-dark .text-red-600,
+html.theme-dark .text-red-700 {
+  color: #f87171 !important;
+}
+
+/* Subtle 1px rgba borders */
+html.theme-dark .border-\[\#C9CDD4\],
+html.theme-dark .border-\[\#D0D7E2\],
+html.theme-dark .border-\[\#D1D5DB\],
+html.theme-dark .border-\[\#D2DCE7\],
+html.theme-dark .border-\[\#DCDFE6\],
+html.theme-dark .border-\[\#DCE1E8\],
+html.theme-dark .border-\[\#DCE6F7\],
+html.theme-dark .border-\[\#DFE6EE\],
+html.theme-dark .border-\[\#E2E8F0\],
+html.theme-dark .border-\[\#E5E6EB\],
+html.theme-dark .border-\[\#EAE6DF\],
+html.theme-dark .border-\[\#EAECEF\],
+html.theme-dark .border-\[\#EBEEF5\],
+html.theme-dark .border-\[\#F0F1F4\],
+html.theme-dark .border-\[\#F0F1F5\],
+html.theme-dark .border-\[\#F2F3F5\],
+html.theme-dark .border-\[\#F5F6F7\],
+html.theme-dark .border-\[\#F7F8FA\],
+html.theme-dark .border-\[\#BFD7FA\],
+html.theme-dark .border-\[\#BFDBFE\],
+html.theme-dark .divide-\[\#EBEEF5\] > :not([hidden]) ~ :not([hidden]),
+html.theme-dark .divide-\[\#F2F3F5\] > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+html.theme-dark .border-amber-200,
+html.theme-dark .border-amber-300 {
+  border-color: rgba(245, 158, 11, 0.35) !important;
+}
+
+html.theme-dark .border-emerald-200 {
+  border-color: rgba(16, 185, 129, 0.35) !important;
+}
+
+html.theme-dark .border-red-200,
+html.theme-dark .border-red-300 {
+  border-color: rgba(239, 68, 68, 0.35) !important;
+}
+
+html.theme-dark .ring-\[\#DFE6EE\] {
+  --tw-ring-color: #14161a !important;
+}
+
+/* Modal backdrop & deep shadow separation */
+html.theme-dark .bg-black\/20,
+html.theme-dark .bg-black\/25,
+html.theme-dark .bg-black\/30,
+html.theme-dark .bg-black\/35 {
+  background-color: rgba(0, 0, 0, 0.45) !important;
+  backdrop-filter: blur(2px);
+}
+
+html.theme-dark .nvv-modal-elevated {
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.6) !important;
+}
+
+html.theme-dark input,
+html.theme-dark textarea,
+html.theme-dark select {
+  color: #f1f5f9;
+}
+
+html.theme-dark .bg-\[\#2F7CF6\],
+html.theme-dark .bg-\[\#1677FF\] {
+  color: #ffffff !important;
+}
+
+/* Clear toggle switch contrast in dark mode */
+html.theme-dark label > .bg-\[\#DCDFE6\] {
+  background-color: #3a414e !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+html.theme-dark label > input.peer:checked + .bg-\[\#DCDFE6\] {
+  background-color: #2563eb !important;
+  box-shadow: none;
+}
+
+/* Lightweight Emoji Micro-Animations (Scheme A: finite 2-cycle play, zero idle overhead) */
+@keyframes nvv-emoji-bounce {
+  0% { transform: scale(0.75) translateY(0); }
+  25% { transform: scale(1.14) translateY(-5px); }
+  50% { transform: scale(0.95) translateY(0); }
+  75% { transform: scale(1.08) translateY(-3px); }
+  100% { transform: scale(1) translateY(0); }
+}
+
+@keyframes nvv-emoji-shake {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  20% { transform: rotate(-11deg) scale(1.08); }
+  40% { transform: rotate(11deg) scale(1.08); }
+  60% { transform: rotate(-8deg) scale(1.05); }
+  80% { transform: rotate(8deg) scale(1.03); }
+}
+
+@keyframes nvv-emoji-nod {
+  0%, 100% { transform: translateY(0) rotate(0deg) scale(1); }
+  30% { transform: translateY(3px) rotate(-4deg) scale(1.06); }
+  60% { transform: translateY(-2px) rotate(3deg) scale(1.04); }
+}
+
+@keyframes nvv-emoji-pop {
+  0% { transform: scale(0.7); }
+  45% { transform: scale(1.16); }
+  75% { transform: scale(0.96); }
+  100% { transform: scale(1); }
+}
+
+.emoji-anim-bounce {
+  animation: nvv-emoji-bounce 0.65s ease-in-out 2;
+  transform-origin: center bottom;
+}
+
+.emoji-anim-shake {
+  animation: nvv-emoji-shake 0.55s ease-in-out 2;
+  transform-origin: center center;
+}
+
+.emoji-anim-nod {
+  animation: nvv-emoji-nod 0.6s ease-in-out 2;
+  transform-origin: center center;
+}
+
+.emoji-anim-pop {
+  animation: nvv-emoji-pop 0.55s cubic-bezier(0.22, 1, 0.36, 1) 1;
+  transform-origin: center center;
+}
+
+.emoji-single-hover:hover {
+  animation-iteration-count: infinite !important;
+}

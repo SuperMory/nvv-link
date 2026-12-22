@@ -23,7 +23,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   toggleMaximize: () => ipcRenderer.send('window:toggle-maximize'),
   close: () => ipcRenderer.send('window:close'),
   quit: () => ipcRenderer.send('window:quit'),
-  shakeWindow: () => ipcRenderer.send('window:shake'),
+  shakeWindow: (sessionId = '') => ipcRenderer.send('window:shake', sessionId ? String(sessionId) : ''),
   triggerScreenCrack: (text) => ipcRenderer.send('window:screen-crack', String(text || '')),
   isMaximized: () => ipcRenderer.invoke('window:is-maximized'),
   expandWindow: (deltaWidth) => ipcRenderer.send('window:expand-right', Number(deltaWidth) || 0),
@@ -99,6 +99,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
   listPlugins: () => ipcRenderer.invoke('tools:list-plugins'),
   openPluginsDir: () => ipcRenderer.invoke('tools:open-plugins-dir'),
   importPlugin: () => ipcRenderer.invoke('tools:import-plugin'),
+  getRemoteScreenSources: () => ipcRenderer.invoke('remote:get-sources'),
+  startRemoteControl: () => ipcRenderer.invoke('remote:start-control'),
+  stopRemoteControl: () => ipcRenderer.invoke('remote:stop-control'),
+  injectRemoteInput: (evt) => ipcRenderer.send('remote:inject-input', toPlain(evt)),
+  showRemoteHostBar: (payload) => ipcRenderer.send('remote:show-host-bar', toPlain(payload)),
+  updateRemoteHostBar: (payload) => ipcRenderer.send('remote:update-host-bar', toPlain(payload)),
+  hideRemoteHostBar: () => ipcRenderer.send('remote:hide-host-bar'),
+  onRemoteHostBarAction: (cb) => {
+    const handler = (_event, action) => cb(action)
+    ipcRenderer.on('remote-host-bar:action', handler)
+    return () => ipcRenderer.removeListener('remote-host-bar:action', handler)
+  },
   closeChatFilesWindow: () => ipcRenderer.invoke('window:close-chat-files'),
   minimizeChatFilesWindow: () => ipcRenderer.invoke('window:minimize-chat-files'),
   toggleMaxChatFilesWindow: () => ipcRenderer.invoke('window:toggle-max-chat-files'),
@@ -111,6 +123,30 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('update:info', handler)
   },
   openSettingsWindow: (payload) => ipcRenderer.invoke('window:open-settings', toPlain(payload)),
+  openChatPopoutWindow: (payload) => ipcRenderer.invoke('chat-popout:open', toPlain(payload)),
+  getChatPopoutInitState: (sessionId) => ipcRenderer.invoke('chat-popout:get-init-state', String(sessionId || '')),
+  syncChatPopoutState: (payload) => ipcRenderer.invoke('chat-popout:sync-state', toPlain(payload)),
+  dispatchChatPopoutAction: (action) => ipcRenderer.invoke('chat-popout:dispatch-action', toPlain(action)),
+  onChatPopoutStateUpdated: (cb) => {
+    const handler = (_event, patch) => cb(patch)
+    ipcRenderer.on('chat-popout:state-updated', handler)
+    return () => ipcRenderer.removeListener('chat-popout:state-updated', handler)
+  },
+  onChatPopoutAction: (cb) => {
+    const handler = (_event, action) => cb(action)
+    ipcRenderer.on('chat-popout:action', handler)
+    return () => ipcRenderer.removeListener('chat-popout:action', handler)
+  },
+  onChatPopoutClosed: (cb) => {
+    const handler = (_event, sessionId) => cb(sessionId)
+    ipcRenderer.on('chat-popout:closed', handler)
+    return () => ipcRenderer.removeListener('chat-popout:closed', handler)
+  },
+  onChatPopoutFocusChange: (cb) => {
+    const handler = (_event, payload) => cb(payload)
+    ipcRenderer.on('chat-popout:focus-change', handler)
+    return () => ipcRenderer.removeListener('chat-popout:focus-change', handler)
+  },
   closeSettingsWindow: () => ipcRenderer.invoke('window:close-settings'),
   getSettingsInitState: () => ipcRenderer.invoke('settings:get-init-state'),
   dispatchSettingsAction: (action) => ipcRenderer.invoke('settings:dispatch-action', toPlain(action)),

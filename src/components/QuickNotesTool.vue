@@ -79,7 +79,7 @@
     <section
       v-if="activeNote"
       class="flex flex-1 flex-col min-w-0 transition-colors"
-      :style="{ backgroundColor: getColorMeta(activeNote.color).bg }"
+      :class="getColorMeta(activeNote.color).bgClass"
     >
       <!-- Editor Toolbar -->
       <div class="flex h-[44px] shrink-0 items-center justify-between border-b border-[#EBEEF5]/80 px-5">
@@ -164,10 +164,10 @@ import { useImStore } from '../stores/useImStore'
 const STORAGE_KEY = 'nvv_quick_notes_v1'
 
 const NOTE_COLORS = [
-  { id: 'white', label: '默认白', dot: '#E2E8F0', bg: '#FFFFFF' },
-  { id: 'amber', label: '暖黄', dot: '#FCD34D', bg: '#FFFDF4' },
-  { id: 'blue', label: '浅蓝', dot: '#93C5FD', bg: '#F7FAFF' },
-  { id: 'green', label: '薄荷绿', dot: '#86EFAC', bg: '#F6FCF8' }
+  { id: 'white', label: '默认白', dot: '#E2E8F0', bgClass: 'nvv-note-bg-white' },
+  { id: 'amber', label: '暖黄', dot: '#FCD34D', bgClass: 'nvv-note-bg-amber' },
+  { id: 'blue', label: '浅蓝', dot: '#93C5FD', bgClass: 'nvv-note-bg-blue' },
+  { id: 'green', label: '薄荷绿', dot: '#86EFAC', bgClass: 'nvv-note-bg-green' }
 ]
 
 const { showToast } = useImStore()

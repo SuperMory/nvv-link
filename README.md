@@ -9,8 +9,8 @@
     <a href="./LICENSE">
       <img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg?style=flat-square" alt="AGPL-3.0 License" />
     </a>
-    <img src="https://img.shields.io/badge/Version-v1.2.0-1677FF?style=flat-square" alt="Version" />
-    <img src="https://img.shields.io/badge/Windows-7%20%2F%2010%20%2F%2011%20(x64)-0078D6?style=flat-square&logo=windows&logoColor=white" alt="Windows" />
+    <img src="https://img.shields.io/badge/Version-v1.2.8-1677FF?style=flat-square" alt="Version" />
+    <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20(x64)-0078D6?style=flat-square&logo=windows&logoColor=white" alt="Windows" />
     <img src="https://img.shields.io/badge/macOS-%E8%A7%84%E5%88%92%E4%B8%AD-999999?style=flat-square&logo=apple&logoColor=white" alt="macOS" />
     <img src="https://img.shields.io/badge/Linux-Ubuntu%20%2F%20Debian-FCC624?style=flat-square&logo=linux&logoColor=black" alt="Linux" />
     <img src="https://img.shields.io/badge/%E7%BB%9F%E4%BF%A1%20UOS-x64%20%2F%20ARM64-E11D48?style=flat-square" alt="统信 UOS" />
@@ -37,12 +37,14 @@
 
 | 平台分类 | 适配系统 | 支持架构 | 发行产物格式 | 对应打包脚本 / 状态 |
 | :--- | :--- | :--- | :--- | :--- |
-| **Windows 桌面端** | Windows 7 / 10 / 11 | `x64` | 安装版（`setup.exe`）<br />绿色便携版（`portable.exe`） | `npm run build:win`（已支持） |
+| **Windows 桌面端** | Windows 10 / 11（暂不支持 Win7） | `x64` | 安装版（`setup.exe`）<br />绿色便携版（`portable.exe`） | `npm run build:win`（已支持） |
 | **国产信创 Linux** | 统信 UOS、银河麒麟 Kylin、深度 Deepin | `x86_64 (amd64)` | `.deb` 安装包 | `npm run build:uos-x64`（已支持） |
 | **国产信创 Linux** | 统信 UOS、银河麒麟 Kylin（飞腾 / 鲲鹏） | `ARM64 (arm64)` | `.deb` 安装包 | `npm run build:uos-arm64`（已支持） |
 | **通用 Linux 桌面** | Ubuntu / Debian / CentOS 等 | `x86_64` | `.AppImage` / `.deb` | `npm run build:uos-x64:appimage`（已支持） |
 | **Web / 中心端模式** | 现代浏览器（Chrome / Edge / Firefox） | 跨平台 | 静态 Web + `ws` 服务端 | `npm run build:web` / `npm run dev:server` |
 | **macOS** | macOS（Intel & Apple Silicon） | `x64` / `arm64` | — | 规划中（可基于源码自行构建） |
+
+> ℹ️ **关于 Windows 7 终端的说明**：桌面端基于 Electron 33 构建（官方已停止支持 Win7/Win8）。如内网仍有 Windows 7 电脑需要接入沟通，推荐使用 **Web 模式**（`Chrome 109` 等浏览器访问）或保留飞鸽/飞秋通过 **`2425` 兼容协议**互通。
 
 > 💡 **无中心服务器跨网段发现机制**
 >
@@ -68,8 +70,11 @@
   - **单聊**：支持实时已读/未读状态回执、窗口抖动提醒（30 秒防骚扰冷却）、对方正在输入实时提示。
   - **群聊**：支持群公告发布与高度拖拽调节、群主移出成员与解散群聊、消息接收人已读/未读明细列表、群消息置顶、`@成员` / `@所有人` 提醒（支持带时间戳墓碑机制，彻底防止离线成员同步时将已踢成员重新拉回）。
 - **富媒体与消息交互**：
-  - 内置跨平台彩色 Emoji 与**收藏表情包**面板，支持右键图片收藏。
+  - 内置跨平台彩色 Emoji 与**收藏表情包**面板，支持右键图片收藏，单个表情消息支持轻量微动效展示。
   - 支持截图直接 `Ctrl+V` 粘贴进入输入框、多图图文混排发送、消息引用回复、逐条/合并转发、2 分钟内撤回与重新编辑。
+- **局域网点对点远程协助**：
+  - 支持在单聊中发起远程控制请求或邀请对方协助自己的屏幕，纯局域网点对点直连传输。
+  - 授权时支持选择「可看可操作」或「仅观看」，被控端随时可暂停控制或一键断开连接。
 - **Snipaste 风格高清截屏**：
   - 支持全局热键（默认 `Alt+A`）或工具栏呼出 1:1 物理像素高清区域截屏，支持矩形、箭头、画笔、文字标注、放大镜取色与桌面置顶贴图。
 - **趣味互动与全局检索**：
@@ -85,6 +90,7 @@
 - **微信式分片增量持久化**：采用 `meta.json` + `sessions/*.jsonl` + `media/`（SHA1 去重）架构与主备双目录容灾，支持自定义持久化目录与 JSON 一键备份导出/导入。
 
 ### 4. 🔒 安全隐私与桌面效率
+- **多主题外观切换**：支持在设置中切换浅色、深色模式或自动跟随系统外观，深色模式下对头像边框、消息卡片及内置效率工具均进行了高对比度适配。
 - **全局快捷键**：支持自定义呼出/隐藏主窗口热键（默认 `Alt+W`）与全局截屏热键（默认 `Alt+A`）。
 - **一键界面密码锁屏**：支持配置锁屏密码、启动自动锁屏及工具栏/菜单一键立即锁定，离开工位保护桌面隐私。
 - **微信风托盘驻留与悬停预览**：支持关闭最小化到系统托盘、未读消息托盘闪烁；鼠标悬停在托盘图标上方可弹出富文本新消息预览浮窗（直观展示头像、名称、消息摘要与未读角标，支持单点直达或一键忽略全部）。
@@ -147,9 +153,9 @@
 3. **统信 UOS / 银河麒麟安装**：
    - 双击 `.deb` 安装包通过系统应用安装器安装，或在终端执行：
      ```bash
-     sudo apt install ./nvv-link_1.2.0_amd64.deb
+     sudo apt install ./nvv-link_1.2.8_amd64.deb
      # 若为 ARM64（飞腾/鲲鹏）架构：
-     sudo apt install ./nvv-link_1.2.0_arm64.deb
+     sudo apt install ./nvv-link_1.2.8_arm64.deb
      ```
    - 若使用 `.AppImage`，请先赋予可执行权限后运行：
      ```bash

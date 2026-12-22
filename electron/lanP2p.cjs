@@ -9,18 +9,44 @@ const { sanitizeFilename, resolveSafeChildPath } = require('./pathSecurity.cjs')
 const DISCOVERY_PORT = 41234
 const MAX_EVENT_BODY_BYTES = 32 * 1024 * 1024
 
-function resolvePeerSaveTarget(baseSaveDir, senderName, remoteIp, fileName, relativePath = '') {
-  const senderTag = sanitizeFilename(senderName || '同事', '同事')
-  const peerFolder = `${senderTag}_${sanitizeFilename(remoteIp || 'unknown', 'unknown')}`
+function ensureUniqueFilePath(targetPath) {
+  if (!fs.existsSync(targetPath)) return targetPath
+  const dir = path.dirname(targetPath)
+  const ext = path.extname(targetPath)
+  const stem = path.basename(targetPath, ext)
+  let idx = 1
+  while (idx < 1000) {
+    const candidate = path.join(dir, `${stem} (${idx})${ext}`)
+    if (!fs.existsSync(candidate)) return candidate
+    idx += 1
+  }
+  return path.join(dir, `${stem}-${Date.now()}${ext}`)
+}
+
+const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg', '.ico', '.heic', '.avif'])
+const VIDEO_EXTS = new Set(['.mp4', '.mov', '.avi', '.mkv', '.webm', '.wmv', '.flv', '.m4v'])
+
+function getFileSaveBucket(fileName) {
+  const ext = path.extname(String(fileName || '')).toLowerCase()
+  if (IMAGE_EXTS.has(ext)) return 'Images'
+  if (VIDEO_EXTS.has(ext)) return 'Videos'
+  return 'Files'
+}
+
+function resolvePeerSaveTarget(baseSaveDir, _senderName, _remoteIp, fileName, relativePath = '', now = new Date()) {
+  const d = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date()
+  const monthFolder = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
   const safeName = sanitizeFilename(fileName, `file-${Date.now()}.bin`)
   const relSegments = String(relativePath || '')
     .split(/[\\/]+/)
     .map((s) => s.trim())
     .filter((s) => s && s !== '.' && s !== '..')
-  if (relSegments.length > 0) {
-    return resolveSafeChildPath(baseSaveDir, peerFolder, ...relSegments)
-  }
-  return resolveSafeChildPath(baseSaveDir, peerFolder, safeName)
+  const bucket = relSegments.length > 0 ? 'Files' : getFileSaveBucket(safeName)
+  const rawTarget =
+    relSegments.length > 0
+      ? resolveSafeChildPath(baseSaveDir, bucket, monthFolder, ...relSegments)
+      : resolveSafeChildPath(baseSaveDir, bucket, monthFolder, safeName)
+  return ensureUniqueFilePath(rawTarget)
 }
 
 function ipToInt(ip) {

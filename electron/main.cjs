@@ -27,6 +27,7 @@ const { LanP2pEngine, getNetworkInterfacesList, isIpInSubnets } = require('./lan
 const { IpmsgCompatEngine } = require('./ipmsgCompat.cjs')
 const chatStorageV2 = require('./chatStorageV2.cjs')
 const { resolveSafeChildPath, sanitizeFilename } = require('./pathSecurity.cjs')
+const remoteControl = require('./remoteControl.cjs')
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -77,6 +78,10 @@ let tray = null
 let trayPopupWindow = null
 let trayPopupWatchTimer = null
 let trayPopupHideTimer = null
+let remoteHostBarWindow = null
+let remoteHostBarTimer = null
+let remoteHostBarState = { peerName: '', allowControl: false, expanded: false }
+let remoteHostBarCollapseAt = 0
 let isQuitting = false
 let flashTimer = null
 let unreadTotal = 0
@@ -743,6 +748,93 @@ function openChatFilesWindow() {
 let updateWindow = null
 let latestUpdateInfo = null
 
+const chatPopoutWindows = new Map()
+const popoutInitStates = new Map()
+let screenshotTargetWebContents = null
+
+function openChatPopoutWindow(payload = {}) {
+  const sessionId = String(payload?.sessionId || '').trim()
+  if (!sessionId) return { ok: false, error: 'missing sessionId' }
+  if (payload.initState) {
+    popoutInitStates.set(sessionId, payload.initState)
+  }
+  const title = String(payload?.title || '聊天窗口').trim()
+  const existing = chatPopoutWindows.get(sessionId)
+  if (existing && !existing.isDestroyed()) {
+    if (existing.isMinimized()) existing.restore()
+    if (title) existing.setTitle(title)
+    existing.show()
+    existing.focus()
+    if (payload.initState) {
+      existing.webContents.send('chat-popout:state-updated', payload.initState)
+    }
+    return { ok: true, reused: true }
+  }
+  const win = new BrowserWindow({
+    width: 820,
+    height: 660,
+    minWidth: 500,
+    minHeight: 420,
+    frame: false,
+    titleBarStyle: 'hidden',
+    resizable: true,
+    maximizable: true,
+    minimizable: true,
+    title,
+    backgroundColor: '#F5F6F7',
+    icon: resolveIconPath(process.platform === 'win32' ? 'icon.ico' : '256x256.png') || getTrayImage(),
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  })
+  win.setMenuBarVisibility(false)
+  chatPopoutWindows.set(sessionId, win)
+
+  const searchStr = `?window=chat&sessionId=${encodeURIComponent(sessionId)}`
+  if (isDev && process.env.VITE_DEV_SERVER_URL) {
+    win.loadURL(`${process.env.VITE_DEV_SERVER_URL}${searchStr}`)
+  } else if (isDev) {
+    win.loadURL(`http://localhost:5173${searchStr}`)
+  } else {
+    win.loadFile(path.join(__dirname, '../dist/index.html'), { search: searchStr })
+  }
+
+  win.once('ready-to-show', () => {
+    if (!win.isDestroyed()) {
+      win.show()
+      win.focus()
+    }
+  })
+  setTimeout(() => {
+    if (!win.isDestroyed() && !win.isVisible()) {
+      win.show()
+    }
+  }, 800)
+
+  win.on('focus', () => {
+    safeSendToRenderer('chat-popout:focus-change', { sessionId, focused: true })
+  })
+  win.on('blur', () => {
+    safeSendToRenderer('chat-popout:focus-change', { sessionId, focused: false })
+  })
+  win.on('maximize', () => {
+    if (!win.isDestroyed()) win.webContents.send('window:maximized-change', true)
+  })
+  win.on('unmaximize', () => {
+    if (!win.isDestroyed()) win.webContents.send('window:maximized-change', false)
+  })
+  win.on('closed', () => {
+    chatPopoutWindows.delete(sessionId)
+    popoutInitStates.delete(sessionId)
+    safeSendToRenderer('chat-popout:closed', sessionId)
+  })
+
+  return { ok: true }
+}
+
 function openUpdateWindow(info = null) {
   if (info && typeof info === 'object') {
     latestUpdateInfo = info
@@ -1103,8 +1195,23 @@ ipcMain.on('screenshot:crop-confirm', (_event, croppedDataUrl) => {
   cropHiddenMainWindow = false
   showMainWindow()
   if (croppedDataUrl) {
+    try {
+      const img = nativeImage.createFromDataURL(croppedDataUrl)
+      if (!img.isEmpty()) {
+        clipboard.writeImage(img)
+      }
+    } catch {
+      // ignore clipboard write errors
+    }
     const storedUrl = chatStorageV2.externalizeDataUrl(croppedDataUrl, getChatStoreScanDirs())
-    mainWindow?.webContents.send('screenshot:captured', storedUrl)
+    const target =
+      screenshotTargetWebContents && !screenshotTargetWebContents.isDestroyed()
+        ? screenshotTargetWebContents
+        : mainWindow?.webContents
+    screenshotTargetWebContents = null
+    if (target && !target.isDestroyed()) {
+      target.send('screenshot:captured', storedUrl)
+    }
   }
 })
 
@@ -1625,13 +1732,20 @@ function showMainWindow() {
   stopTrayFlash()
 }
 
-let isWindowShaking = false
-function shakeMainWindow() {
-  if (!mainWindow || mainWindow.isDestroyed() || isWindowShaking) return
-  showMainWindow()
-  if (mainWindow.isMaximized()) return
-  isWindowShaking = true
-  const [origX, origY] = mainWindow.getPosition()
+const shakingWindows = new WeakSet()
+function shakeTargetWindow(targetWin) {
+  const win = targetWin || mainWindow
+  if (!win || win.isDestroyed() || shakingWindows.has(win)) return
+  if (win === mainWindow) {
+    showMainWindow()
+  } else {
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+  }
+  if (win.isMaximized()) return
+  shakingWindows.add(win)
+  const [origX, origY] = win.getPosition()
   const offsets = [
     [-16, -8],
     [16, 8],
@@ -1651,14 +1765,18 @@ function shakeMainWindow() {
   ]
   offsets.forEach(([dx, dy], idx) => {
     setTimeout(() => {
-      if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isMaximized()) {
-        mainWindow.setPosition(origX + dx, origY + dy)
+      if (win && !win.isDestroyed() && !win.isMaximized()) {
+        win.setPosition(origX + dx, origY + dy)
       }
       if (idx === offsets.length - 1) {
-        isWindowShaking = false
+        shakingWindows.delete(win)
       }
     }, idx * 28)
   })
+}
+
+function shakeMainWindow() {
+  shakeTargetWindow(mainWindow)
 }
 
 let cachedTrayIcon = null
@@ -1884,6 +2002,11 @@ process.on('SIGTERM', () => {
   for (const pw of [...pinWindows]) {
     if (!pw.isDestroyed()) pw.close()
   }
+  for (const cw of chatPopoutWindows.values()) {
+    if (cw && !cw.isDestroyed()) cw.destroy()
+  }
+  chatPopoutWindows.clear()
+  popoutInitStates.clear()
   pinWindows.clear()
   if (latestChatStoreSnapshot) {
     saveChatStoreSync(latestChatStoreSnapshot)
@@ -1894,6 +2017,8 @@ process.on('SIGTERM', () => {
 let cleanupDone = false
 app.on('before-quit', async (event) => {
   isQuitting = true
+  hideRemoteHostBar()
+  remoteControl.stopInputHelper()
   if (cleanupDone) return
   event.preventDefault()
   cleanupDone = true
@@ -1909,6 +2034,11 @@ app.on('before-quit', async (event) => {
   for (const pw of [...pinWindows]) {
     if (!pw.isDestroyed()) pw.close()
   }
+  for (const cw of chatPopoutWindows.values()) {
+    if (cw && !cw.isDestroyed()) cw.destroy()
+  }
+  chatPopoutWindows.clear()
+  popoutInitStates.clear()
   pinWindows.clear()
   if (latestChatStoreSnapshot) {
     saveChatStoreSync(latestChatStoreSnapshot)
@@ -1924,16 +2054,25 @@ app.on('before-quit', async (event) => {
 })
 
 // Window IPC
-ipcMain.on('window:minimize', () => {
-  createTray()
-  mainWindow?.minimize()
+ipcMain.on('window:minimize', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender) || mainWindow
+  if (win === mainWindow) {
+    createTray()
+  }
+  win?.minimize()
 })
-ipcMain.on('window:toggle-maximize', () => {
-  if (!mainWindow) return
-  if (mainWindow.isMaximized()) mainWindow.unmaximize()
-  else mainWindow.maximize()
+ipcMain.on('window:toggle-maximize', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender) || mainWindow
+  if (!win || win.isDestroyed()) return
+  if (win.isMaximized()) win.unmaximize()
+  else win.maximize()
 })
-ipcMain.on('window:close', () => {
+ipcMain.on('window:close', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender) || mainWindow
+  if (win && win !== mainWindow) {
+    if (!win.isDestroyed()) win.close()
+    return
+  }
   if (desktopConfig.minimizeToTray) mainWindow?.hide()
   else {
     isQuitting = true
@@ -1944,15 +2083,24 @@ ipcMain.on('window:quit', () => {
   isQuitting = true
   app.quit()
 })
-ipcMain.on('window:shake', () => {
+ipcMain.on('window:shake', (event, sessionId) => {
   if (desktopConfig.enableWindowShake !== false) {
-    shakeMainWindow()
+    const sid = typeof sessionId === 'string' ? sessionId.trim() : ''
+    const popout = sid ? chatPopoutWindows.get(sid) : null
+    const target =
+      popout && !popout.isDestroyed()
+        ? popout
+        : BrowserWindow.fromWebContents(event.sender) || mainWindow
+    shakeTargetWindow(target)
   }
 })
 ipcMain.on('window:screen-crack', (_event, text) => {
   showScreenCrackOverlay(text)
 })
-ipcMain.handle('window:is-maximized', () => mainWindow?.isMaximized() || false)
+ipcMain.handle('window:is-maximized', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender) || mainWindow
+  return win?.isMaximized() || false
+})
 ipcMain.on('window:expand-right', (_event, deltaWidth) => {
   if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isMaximized()) return
   const delta = Number(deltaWidth) || 0
@@ -2257,7 +2405,10 @@ ipcMain.handle('desktop:get-info', () => ({
   localIps: getLocalIPv4List(),
   nics: getNetworkInterfacesList()
 }))
-ipcMain.handle('desktop:capture-screen', (_event, opts) => captureAndSendScreenshot(opts))
+ipcMain.handle('desktop:capture-screen', (event, opts) => {
+  screenshotTargetWebContents = event.sender
+  return captureAndSendScreenshot(opts)
+})
 ipcMain.handle('desktop:select-save-dir', async () => {
   const res = await dialog.showOpenDialog(mainWindow || undefined, {
     title: '选择文件自动保存目录',
@@ -2603,6 +2754,142 @@ ipcMain.handle('window:toggle-max-chat-files', () => {
   }
   return { ok: true }
 })
+ipcMain.handle('remote:get-sources', () => remoteControl.getDesktopScreenSources())
+ipcMain.handle('remote:start-control', () => remoteControl.startInputHelper())
+ipcMain.handle('remote:stop-control', () => {
+  hideRemoteHostBar()
+  return remoteControl.stopInputHelper()
+})
+ipcMain.on('remote:inject-input', (_event, evt) => remoteControl.injectRemoteInput(evt))
+
+function positionRemoteHostBar(expanded) {
+  if (!remoteHostBarWindow || remoteHostBarWindow.isDestroyed()) return
+  const primary = screen.getPrimaryDisplay()
+  const b = primary.bounds
+  const w = expanded ? 480 : 140
+  const h = expanded ? 52 : 10
+  const x = Math.round(b.x + (b.width - w) / 2)
+  const y = b.y
+  remoteHostBarWindow.setBounds({ x, y, width: w, height: h })
+  if (!remoteHostBarWindow.webContents.isLoading()) {
+    remoteHostBarWindow.webContents.send('remote-host-bar:state', remoteHostBarState)
+  }
+}
+
+function hideRemoteHostBar() {
+  if (remoteHostBarTimer) {
+    clearInterval(remoteHostBarTimer)
+    remoteHostBarTimer = null
+  }
+  remoteHostBarCollapseAt = 0
+  if (remoteHostBarWindow && !remoteHostBarWindow.isDestroyed()) {
+    remoteHostBarWindow.hide()
+  }
+}
+
+function showRemoteHostBar(payload = {}) {
+  remoteHostBarState = {
+    peerName: String(payload.peerName || '同事'),
+    allowControl: Boolean(payload.allowControl),
+    expanded: false
+  }
+  if (!remoteHostBarWindow || remoteHostBarWindow.isDestroyed()) {
+    remoteHostBarWindow = new BrowserWindow({
+      width: 140,
+      height: 10,
+      frame: false,
+      transparent: true,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      focusable: false,
+      show: false,
+      hasShadow: false,
+      webPreferences: {
+        preload: path.join(__dirname, 'remoteHostBarPreload.cjs'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true
+      }
+    })
+    remoteHostBarWindow.setAlwaysOnTop(true, 'screen-saver')
+    remoteHostBarWindow.loadFile(path.join(__dirname, 'remoteHostBar.html'))
+    remoteHostBarWindow.webContents.once('did-finish-load', () => {
+      if (remoteHostBarWindow && !remoteHostBarWindow.isDestroyed()) {
+        remoteHostBarWindow.webContents.send('remote-host-bar:state', remoteHostBarState)
+      }
+    })
+    remoteHostBarWindow.on('closed', () => {
+      if (remoteHostBarTimer) {
+        clearInterval(remoteHostBarTimer)
+        remoteHostBarTimer = null
+      }
+      remoteHostBarWindow = null
+    })
+  }
+  positionRemoteHostBar(false)
+  if (!remoteHostBarWindow.isVisible()) {
+    remoteHostBarWindow.showInactive()
+  }
+  if (!remoteHostBarTimer) {
+    remoteHostBarTimer = setInterval(() => {
+      if (!remoteHostBarWindow || remoteHostBarWindow.isDestroyed() || !remoteHostBarWindow.isVisible()) {
+        return
+      }
+      const pt = screen.getCursorScreenPoint()
+      const primary = screen.getPrimaryDisplay()
+      const b = primary.bounds
+      const centerX = b.x + b.width / 2
+      const hitHalfW = remoteHostBarState.expanded ? 250 : 120
+      const hitMaxY = b.y + (remoteHostBarState.expanded ? 58 : 14)
+      const isHovering = pt.y >= b.y && pt.y <= hitMaxY && Math.abs(pt.x - centerX) <= hitHalfW
+
+      if (isHovering) {
+        remoteHostBarCollapseAt = 0
+        if (!remoteHostBarState.expanded) {
+          remoteHostBarState.expanded = true
+          positionRemoteHostBar(true)
+        }
+      } else if (remoteHostBarState.expanded) {
+        if (!remoteHostBarCollapseAt) {
+          remoteHostBarCollapseAt = Date.now() + 260
+        } else if (Date.now() >= remoteHostBarCollapseAt) {
+          remoteHostBarCollapseAt = 0
+          remoteHostBarState.expanded = false
+          positionRemoteHostBar(false)
+        }
+      }
+    }, 120)
+  }
+}
+
+ipcMain.on('remote:show-host-bar', (_event, payload) => {
+  showRemoteHostBar(payload || {})
+})
+ipcMain.on('remote:update-host-bar', (_event, payload) => {
+  if (!remoteHostBarWindow || remoteHostBarWindow.isDestroyed()) return
+  remoteHostBarState = {
+    ...remoteHostBarState,
+    peerName: payload?.peerName !== undefined ? String(payload.peerName) : remoteHostBarState.peerName,
+    allowControl: payload?.allowControl !== undefined ? Boolean(payload.allowControl) : remoteHostBarState.allowControl
+  }
+  if (!remoteHostBarWindow.webContents.isLoading()) {
+    remoteHostBarWindow.webContents.send('remote-host-bar:state', remoteHostBarState)
+  }
+})
+ipcMain.on('remote:hide-host-bar', () => {
+  hideRemoteHostBar()
+})
+ipcMain.on('remote-host-bar:toggle-control', () => {
+  safeSendToRenderer('remote-host-bar:action', 'toggle-control')
+})
+ipcMain.on('remote-host-bar:stop', () => {
+  hideRemoteHostBar()
+  safeSendToRenderer('remote-host-bar:action', 'stop')
+})
+
 ipcMain.handle('window:open-update', (_event, payload) => openUpdateWindow(payload || null))
 ipcMain.handle('window:close-update', () => {
   if (updateWindow && !updateWindow.isDestroyed()) {
@@ -2621,6 +2908,31 @@ ipcMain.handle('window:close-settings', () => {
 ipcMain.handle('settings:get-init-state', () => latestSettingsInitState)
 ipcMain.handle('settings:dispatch-action', (_event, actionPayload) => {
   safeSendToRenderer('settings:sync-action', actionPayload)
+  return { ok: true }
+})
+ipcMain.handle('chat-popout:open', (_event, payload) => openChatPopoutWindow(payload || {}))
+ipcMain.handle('chat-popout:get-init-state', (_event, sessionId) => {
+  const sid = String(sessionId || '').trim()
+  const data = popoutInitStates.get(sid) || null
+  popoutInitStates.delete(sid)
+  return data
+})
+ipcMain.handle('chat-popout:sync-state', (_event, { sessionId = '', patch = null } = {}) => {
+  const sid = String(sessionId || '').trim()
+  if (!sid || !patch) return { ok: false }
+  if (popoutInitStates.has(sid)) {
+    const prev = popoutInitStates.get(sid) || {}
+    popoutInitStates.set(sid, { ...prev, ...patch })
+  }
+  const win = chatPopoutWindows.get(sid)
+  if (win && !win.isDestroyed()) {
+    win.webContents.send('chat-popout:state-updated', patch)
+    return { ok: true }
+  }
+  return { ok: false }
+})
+ipcMain.handle('chat-popout:dispatch-action', (_event, actionPayload) => {
+  safeSendToRenderer('chat-popout:action', actionPayload)
   return { ok: true }
 })
 ipcMain.handle('lan:get-peers', () => getMergedPeersList())

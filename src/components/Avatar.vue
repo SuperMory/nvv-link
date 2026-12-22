@@ -1,6 +1,6 @@
 <template>
   <div
-    class="relative shrink-0 overflow-hidden select-none"
+    class="nvv-avatar-root relative shrink-0 overflow-hidden select-none"
     :style="{ width: `${size}px`, height: `${size}px`, borderRadius: '4px' }"
   >
     <!-- 3x3 Group Collage Avatar -->
@@ -47,6 +47,7 @@
     >
       {{ getShortName(name) }}
     </div>
+    <span class="nvv-avatar-frame pointer-events-none absolute inset-0 rounded-[4px]" />
   </div>
 </template>
 

@@ -345,7 +345,8 @@ describe('Security boundaries & group file permissions', () => {
     vi.resetModules()
     const { useImStore } = await import('../src/stores/useImStore.js')
     const store = useImStore()
-    await store.initStore()
+    store.state.mode = 'lan'
+    await store.initStore().catch(() => {})
 
     expect(store.state.sessions.some((s) => s.id === 'dm-disk-peer')).toBe(true)
     expect(store.state.messagesBySession['dm-disk-peer']?.length).toBe(1)
@@ -566,15 +567,22 @@ describe('Simple Markdown renderer for release notes', () => {
 })
 
 describe('Folder transfer path resolution, remarks, friend cleanup & group kick tombstones', () => {
-  it('resolves safe relative folder paths for incoming LAN files and blocks traversal', () => {
+  it('resolves safe YYYY-MM archive paths for incoming LAN files and blocks traversal', () => {
     const path = require('path')
     const base = path.resolve('/tmp/nvv-save')
-    const target = resolvePeerSaveTarget(base, '张三', '192.168.1.8', 'spec.pdf', '项目资料/设计文档/spec.pdf')
-    expect(target).toBe(path.join(base, '张三_192.168.1.8', '项目资料', '设计文档', 'spec.pdf'))
+    const fixedDate = new Date(2026, 11, 17)
+    const target = resolvePeerSaveTarget(base, '张三', '192.168.1.8', 'spec.pdf', '项目资料/设计文档/spec.pdf', fixedDate)
+    expect(target).toBe(path.join(base, 'Files', '2026-12', '项目资料', '设计文档', 'spec.pdf'))
 
-    const traversal = resolvePeerSaveTarget(base, '张三', '192.168.1.8', 'evil.txt', '../../etc/evil.txt')
+    const imgTarget = resolvePeerSaveTarget(base, '张三', '192.168.1.8', 'photo.png', '', fixedDate)
+    expect(imgTarget).toBe(path.join(base, 'Images', '2026-12', 'photo.png'))
+
+    const vidTarget = resolvePeerSaveTarget(base, '张三', '192.168.1.8', 'demo.mp4', '', fixedDate)
+    expect(vidTarget).toBe(path.join(base, 'Videos', '2026-12', 'demo.mp4'))
+
+    const traversal = resolvePeerSaveTarget(base, '张三', '192.168.1.8', 'evil.txt', '../../etc/evil.txt', fixedDate)
     expect(traversal.startsWith(base + path.sep)).toBe(true)
-    expect(traversal).toBe(path.join(base, '张三_192.168.1.8', 'etc', 'evil.txt'))
+    expect(traversal).toBe(path.join(base, 'Files', '2026-12', 'etc', 'evil.txt'))
   })
 
   it('supports friend remarks, manual delete, and N-day inactive friend pruning', async () => {
@@ -734,5 +742,205 @@ describe('IPMsg / FeiQ nickname parsing', () => {
     const msgPkt = parseIpmsgPacket(msgBuf)
     expect(msgPkt.nickName).toBe('Administrator')
     expect(msgPkt.body).toBe('你好，请查收')
+  })
+})
+
+describe('Enterprise read receipt watermark & stale-ID fallback', () => {
+  it('respects readUpToTs watermark, resolves DM by readerIp, and marks prior msgs read on reply', async () => {
+    vi.resetModules()
+    let incomingHandler = null
+    globalThis.window = {
+      addEventListener: vi.fn(),
+      electronAPI: {
+        isElectron: true,
+        platform: 'win32',
+        arch: 'x64',
+        isMaximized: async () => false,
+        getDesktopConfig: async () => ({}),
+        getDesktopInfo: async () => ({ localIps: ['192.168.1.5'] }),
+        getLanStatus: async () => ({ localIp: '192.168.1.5' }),
+        getLanPeers: async () => [],
+        seedLanPeerIps: async () => {},
+        loadChatStoreV2: async () => ({ ok: true, meta: {}, recentMessagesBySession: {}, sessionHistoryMeta: {} }),
+        loadChatStore: async () => null,
+        persistChatDelta: async () => ({ ok: true }),
+        onMaximizedChange: () => () => {},
+        onOpenSession: () => () => {},
+        onTrayIgnoreAll: () => () => {},
+        onLanPeersUpdate: () => () => {},
+        onLanIncomingEvent: (cb) => {
+          incomingHandler = cb
+          return () => {}
+        },
+        onIpmsgIncomingMessage: () => () => {},
+        onIpmsgPeersUpdate: () => () => {},
+        onScreenshotCaptured: () => () => {},
+        onSettingsTabSwitch: () => () => {},
+        sendLanEvent: vi.fn(async () => ({ ok: true })),
+        setUnreadCount: () => {},
+        updateLanUser: async () => {}
+      }
+    }
+
+    const { useImStore } = await import('../src/stores/useImStore.js')
+    const store = useImStore()
+    store.state.mode = 'lan'
+    await store.initStore().catch(() => {})
+    const selfId = store.state.currentUser.id
+    const peerId = 'u-peer-read-1'
+    const peerIp = '192.168.1.88'
+    store.state.contacts = [
+      { ...store.state.currentUser, online: true },
+      { id: peerId, name: '李工', ip: peerIp, online: true }
+    ]
+    const sid = `dm-${[selfId, peerId].sort().join('__')}`
+    store.state.sessions = [
+      { id: sid, type: 'dm', name: '李工', peerIp, memberIds: [selfId, peerId], unreadCount: 0, updatedAt: 1000 }
+    ]
+    store.state.messagesBySession[sid] = [
+      { id: 'm-old', sessionId: sid, senderId: selfId, msgType: 'text', content: '早', timestamp: 1000, status: 'sent', recalled: false },
+      { id: 'm-new', sessionId: sid, senderId: selfId, msgType: 'text', content: '刚发', timestamp: 2000, status: 'sent', recalled: false }
+    ]
+
+    // Stale sessionId from peer with readerIp fallback + readUpToTs watermark = 1500
+    incomingHandler({
+      type: 'message:read_ack',
+      data: {
+        sessionId: 'dm-stale-id',
+        readerId: peerId,
+        readerIp: peerIp,
+        readUpToTs: 1500
+      }
+    })
+    expect(store.state.messagesBySession[sid][0].status).toBe('read')
+    expect(store.state.messagesBySession[sid][1].status).toBe('sent')
+
+    // Peer replies at timestamp 2500 -> marks m-new as read automatically
+    incomingHandler({
+      type: 'message:new',
+      data: {
+        id: 'm-reply',
+        sessionId: sid,
+        senderId: peerId,
+        senderIp: peerIp,
+        msgType: 'text',
+        content: '收到',
+        timestamp: 2500,
+        status: 'sent',
+        recalled: false
+      }
+    })
+    expect(store.state.messagesBySession[sid].find((m) => m.id === 'm-new').status).toBe('read')
+
+    delete globalThis.window
+  })
+})
+
+describe('Efficiency tools backup & theme mode helpers', () => {
+  it('exports and merges efficiencyTools backup and normalizes theme modes', async () => {
+    const storeMap = new Map()
+    globalThis.localStorage = {
+      getItem: (k) => (storeMap.has(k) ? storeMap.get(k) : null),
+      setItem: (k, v) => storeMap.set(k, String(v))
+    }
+    globalThis.localStorage.setItem('nvv_quick_notes_v1', JSON.stringify([{ id: 'n1', title: '备忘1', content: 'A' }]))
+    globalThis.localStorage.setItem('nvv_todo_items_v1', JSON.stringify([{ id: 't1', text: '待办1', done: false }]))
+    globalThis.localStorage.setItem('nvv_favorite_tools_v1', JSON.stringify(['builtin-notes']))
+
+    vi.resetModules()
+    const { useImStore } = await import('../src/stores/useImStore.js')
+    const { normalizeThemeMode } = await import('../src/utils/theme.js')
+    expect(normalizeThemeMode('dark')).toBe('dark')
+    expect(normalizeThemeMode('system')).toBe('system')
+    expect(normalizeThemeMode('invalid')).toBe('light')
+
+    const store = useImStore()
+    const snap = store.exportBackupData()
+    expect(snap.data.efficiencyTools.quickNotes).toHaveLength(1)
+    expect(snap.data.efficiencyTools.todoItems).toHaveLength(1)
+    expect(snap.data.efficiencyTools.favoriteTools).toEqual(['builtin-notes'])
+
+    await store.importBackupData({
+      data: {
+        sessions: [],
+        messagesBySession: {},
+        efficiencyTools: {
+          quickNotes: [{ id: 'n1', title: 'dup' }, { id: 'n2', title: '备忘2', content: 'B' }],
+          todoItems: [{ id: 't2', text: '待办2', done: true }],
+          favoriteTools: ['builtin-notes', 'builtin-todo-report']
+        }
+      }
+    })
+
+    const mergedNotes = JSON.parse(globalThis.localStorage.getItem('nvv_quick_notes_v1'))
+    const mergedTodos = JSON.parse(globalThis.localStorage.getItem('nvv_todo_items_v1'))
+    const mergedFavs = JSON.parse(globalThis.localStorage.getItem('nvv_favorite_tools_v1'))
+    expect(mergedNotes.map((n) => n.id)).toEqual(['n1', 'n2'])
+    expect(mergedTodos.map((t) => t.id)).toEqual(['t1', 't2'])
+    expect(mergedFavs).toEqual(['builtin-notes', 'builtin-todo-report'])
+
+    delete globalThis.localStorage
+  })
+})
+
+describe('IpmsgCompatEngine _downloadIpmsgFile', () => {
+  it('finalizes incoming file immediately when expected fileSize is received without waiting for TCP EOF', async () => {
+    const net = await import('node:net')
+    const fs = await import('node:fs')
+    const os = await import('node:os')
+    const path = await import('node:path')
+    const { IpmsgCompatEngine } = await import('../electron/ipmsgCompat.cjs')
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nvv-ipmsg-dl-'))
+    const payload = Buffer.from('hello-feiq-file-content-1234567890')
+    let serverSocketRef = null
+
+    const server = net.createServer((socket) => {
+      serverSocketRef = socket
+      socket.once('data', () => {
+        // 模拟飞秋：发送完文件字节后保持 TCP 连接不主动关闭（不发 FIN）
+        socket.write(payload)
+      })
+    })
+
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address()
+
+    try {
+      const received = []
+      const engine = new IpmsgCompatEngine()
+      engine.selfUser = { id: 'u-self', name: 'Me' }
+      engine.config = { ...engine.config, enabled: true, port, autoAcceptFiles: true, autoSaveDir: tmpDir }
+
+      const startedAt = Date.now()
+      const msgPromise = new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Timed out waiting for onIncomingMessage')), 1000)
+        engine.onIncomingMessage = (msg) => {
+          received.push(msg)
+          clearTimeout(timer)
+          resolve(msg)
+        }
+      })
+
+      engine._downloadIpmsgFile(
+        '127.0.0.1',
+        1001,
+        { fileId: 1, fileName: 'report.txt', fileSize: payload.length },
+        'ipmsg-127.0.0.1',
+        'FeiQUser',
+        'dm-ipmsg-127.0.0.1'
+      )
+
+      const msg = await msgPromise
+      expect(Date.now() - startedAt).toBeLessThan(1000)
+      expect(received).toHaveLength(1)
+      expect(msg.fileName).toBe('report.txt')
+      expect(msg.fileSize).toBe(payload.length)
+      expect(fs.readFileSync(msg.savedLocalPath)).toEqual(payload)
+    } finally {
+      try { serverSocketRef?.destroy() } catch {}
+      await new Promise((resolve) => server.close(resolve))
+      fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
   })
 })
