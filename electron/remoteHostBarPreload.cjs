@@ -7,5 +7,6 @@ contextBridge.exposeInMainWorld('remoteHostBarAPI', {
     return () => ipcRenderer.removeListener('remote-host-bar:state', handler)
   },
   toggleControl: () => ipcRenderer.send('remote-host-bar:toggle-control'),
+  togglePin: () => ipcRenderer.send('remote-host-bar:toggle-pin'),
   stopSession: () => ipcRenderer.send('remote-host-bar:stop')
 })

@@ -1,13 +1,13 @@
 {
   "name": "nvv-link",
-  "version": "1.2.8",
+  "version": "1.2.9",
   "description": "轻量级企业内网即时通讯桌面客户端（适配统信 UOS x86_64 / arm64 与 Windows）",
-  "homepage": "https://github.com/SuperMory/nvv-link",
+  "homepage": "https://github.com/moryHub/nvv-link",
   "author": "Mory <mory88@126.com>",
   "license": "AGPL-3.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/SuperMory/nvv-link.git"
+    "url": "https://github.com/moryHub/nvv-link.git"
   },
   "main": "electron/main.cjs",
   "scripts": {

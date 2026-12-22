@@ -548,7 +548,7 @@ describe('Simple Markdown renderer for release notes', () => {
       '### ✨ 新增功能',
       '- **独立「聊天文件」管理窗口** (`ChatFilesModal` & `chatStorageV2`)：',
       '  - 支持聚合全部会话文件；',
-      '  - 查看 [GitHub](https://github.com/SuperMory/nvv-link)',
+      '  - 查看 [GitHub](https://github.com/moryHub/nvv-link)',
       '',
       '<script>alert(1)</script>'
     ].join('\n')
@@ -560,7 +560,7 @@ describe('Simple Markdown renderer for release notes', () => {
     expect(html).toContain('<code>ChatFilesModal</code>')
     expect(html).toContain('<ul><li><strong>独立「聊天文件」管理窗口</strong>')
     expect(html).toContain('<ul><li>支持聚合全部会话文件；</li>')
-    expect(html).toContain('<a href="https://github.com/SuperMory/nvv-link" target="_blank" rel="noopener noreferrer">GitHub</a>')
+    expect(html).toContain('<a href="https://github.com/moryHub/nvv-link" target="_blank" rel="noopener noreferrer">GitHub</a>')
     expect(html).not.toContain('<script>')
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
   })

@@ -80,7 +80,7 @@ let trayPopupWatchTimer = null
 let trayPopupHideTimer = null
 let remoteHostBarWindow = null
 let remoteHostBarTimer = null
-let remoteHostBarState = { peerName: '', allowControl: false, expanded: false }
+let remoteHostBarState = { peerName: '', allowControl: false, expanded: false, pinned: false }
 let remoteHostBarCollapseAt = 0
 let isQuitting = false
 let flashTimer = null
@@ -473,6 +473,35 @@ function registerGlobalHotkeys() {
       console.warn('[Hotkey] Failed to register screenshotHotkey:', accel, err.message)
     }
   }
+
+  if (remoteHostBarWindow && !remoteHostBarWindow.isDestroyed() && remoteHostBarWindow.isVisible()) {
+    registerRemoteHostHotkeys()
+  }
+}
+
+function registerRemoteHostHotkeys() {
+  try {
+    globalShortcut.register('CommandOrControl+Alt+P', () => {
+      safeSendToRenderer('remote-host-bar:action', 'toggle-control')
+    })
+  } catch (err) {
+    console.warn('[Hotkey] Failed to register remote pause shortcut:', err.message)
+  }
+  try {
+    globalShortcut.register('CommandOrControl+Alt+Q', () => {
+      hideRemoteHostBar()
+      safeSendToRenderer('remote-host-bar:action', 'stop')
+    })
+  } catch (err) {
+    console.warn('[Hotkey] Failed to register remote stop shortcut:', err.message)
+  }
+}
+
+function unregisterRemoteHostHotkeys() {
+  try {
+    globalShortcut.unregister('CommandOrControl+Alt+P')
+    globalShortcut.unregister('CommandOrControl+Alt+Q')
+  } catch {}
 }
 
 let cropWindow = null
@@ -2756,18 +2785,15 @@ ipcMain.handle('window:toggle-max-chat-files', () => {
 })
 ipcMain.handle('remote:get-sources', () => remoteControl.getDesktopScreenSources())
 ipcMain.handle('remote:start-control', () => remoteControl.startInputHelper())
-ipcMain.handle('remote:stop-control', () => {
-  hideRemoteHostBar()
-  return remoteControl.stopInputHelper()
-})
+ipcMain.handle('remote:stop-control', () => remoteControl.stopInputHelper())
 ipcMain.on('remote:inject-input', (_event, evt) => remoteControl.injectRemoteInput(evt))
 
 function positionRemoteHostBar(expanded) {
   if (!remoteHostBarWindow || remoteHostBarWindow.isDestroyed()) return
   const primary = screen.getPrimaryDisplay()
   const b = primary.bounds
-  const w = expanded ? 480 : 140
-  const h = expanded ? 52 : 10
+  const w = expanded ? Math.min(620, Math.max(360, b.width - 16)) : 140
+  const h = expanded ? 54 : 10
   const x = Math.round(b.x + (b.width - w) / 2)
   const y = b.y
   remoteHostBarWindow.setBounds({ x, y, width: w, height: h })
@@ -2777,11 +2803,14 @@ function positionRemoteHostBar(expanded) {
 }
 
 function hideRemoteHostBar() {
+  unregisterRemoteHostHotkeys()
   if (remoteHostBarTimer) {
     clearInterval(remoteHostBarTimer)
     remoteHostBarTimer = null
   }
   remoteHostBarCollapseAt = 0
+  remoteHostBarState.pinned = false
+  remoteHostBarState.expanded = false
   if (remoteHostBarWindow && !remoteHostBarWindow.isDestroyed()) {
     remoteHostBarWindow.hide()
   }
@@ -2791,8 +2820,10 @@ function showRemoteHostBar(payload = {}) {
   remoteHostBarState = {
     peerName: String(payload.peerName || '同事'),
     allowControl: Boolean(payload.allowControl),
-    expanded: false
+    expanded: false,
+    pinned: false
   }
+  registerRemoteHostHotkeys()
   if (!remoteHostBarWindow || remoteHostBarWindow.isDestroyed()) {
     remoteHostBarWindow = new BrowserWindow({
       width: 140,
@@ -2842,11 +2873,11 @@ function showRemoteHostBar(payload = {}) {
       const primary = screen.getPrimaryDisplay()
       const b = primary.bounds
       const centerX = b.x + b.width / 2
-      const hitHalfW = remoteHostBarState.expanded ? 250 : 120
-      const hitMaxY = b.y + (remoteHostBarState.expanded ? 58 : 14)
+      const hitHalfW = remoteHostBarState.expanded ? 320 : 120
+      const hitMaxY = b.y + (remoteHostBarState.expanded ? 60 : 14)
       const isHovering = pt.y >= b.y && pt.y <= hitMaxY && Math.abs(pt.x - centerX) <= hitHalfW
 
-      if (isHovering) {
+      if (isHovering || remoteHostBarState.pinned) {
         remoteHostBarCollapseAt = 0
         if (!remoteHostBarState.expanded) {
           remoteHostBarState.expanded = true
@@ -2881,6 +2912,18 @@ ipcMain.on('remote:update-host-bar', (_event, payload) => {
 })
 ipcMain.on('remote:hide-host-bar', () => {
   hideRemoteHostBar()
+})
+ipcMain.on('remote-host-bar:toggle-pin', () => {
+  if (!remoteHostBarWindow || remoteHostBarWindow.isDestroyed()) return
+  const nextPinned = !remoteHostBarState.pinned
+  remoteHostBarState.pinned = nextPinned
+  if (nextPinned) {
+    remoteHostBarCollapseAt = 0
+    remoteHostBarState.expanded = true
+    positionRemoteHostBar(true)
+  } else if (!remoteHostBarWindow.webContents.isLoading()) {
+    remoteHostBarWindow.webContents.send('remote-host-bar:state', remoteHostBarState)
+  }
 })
 ipcMain.on('remote-host-bar:toggle-control', () => {
   safeSendToRenderer('remote-host-bar:action', 'toggle-control')
@@ -3310,13 +3353,13 @@ async function checkLatestRelease({ force = false } = {}) {
   const sources = [
     {
       name: 'gitee',
-      url: 'https://gitee.com/api/v5/repos/mzh5544/nvv-link/releases/latest',
-      fallbackPage: 'https://gitee.com/mzh5544/nvv-link/releases'
+      url: 'https://gitee.com/api/v5/repos/moryHub/nvv-link/releases/latest',
+      fallbackPage: 'https://gitee.com/moryHub/nvv-link/releases'
     },
     {
       name: 'github',
-      url: 'https://api.github.com/repos/SuperMory/nvv-link/releases/latest',
-      fallbackPage: 'https://github.com/SuperMory/nvv-link/releases'
+      url: 'https://api.github.com/repos/moryHub/nvv-link/releases/latest',
+      fallbackPage: 'https://github.com/moryHub/nvv-link/releases'
     }
   ]
 
