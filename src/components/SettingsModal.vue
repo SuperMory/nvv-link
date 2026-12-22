@@ -9,7 +9,7 @@
       :class="
         props.standalone
           ? 'flex h-full w-full bg-[#F7F8FA] overflow-hidden'
-          : 'fixed flex h-[590px] w-[760px] max-w-[94vw] max-h-[90vh] rounded-[10px] bg-[#F7F8FA] shadow-[0_12px_40px_rgba(0,0,0,0.16)] border border-[#EBEEF5] overflow-hidden'
+          : 'nvv-modal-elevated fixed flex h-[590px] w-[760px] max-w-[94vw] max-h-[90vh] rounded-[10px] bg-[#F7F8FA] shadow-[0_12px_40px_rgba(0,0,0,0.16)] border border-[#EBEEF5] overflow-hidden'
       "
       :style="props.standalone ? undefined : { left: `${modalPos.x}px`, top: `${modalPos.y}px` }"
     >
@@ -169,6 +169,35 @@
               </div>
             </section>
 
+            <!-- Group: 外观与主题 -->
+            <section>
+              <div class="mb-2 px-1 text-[12px] font-medium text-[#8F959E]">外观与主题</div>
+              <div class="rounded-[8px] border border-[#EBEEF5] bg-white divide-y divide-[#F2F3F5]">
+                <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+                  <div class="min-w-0">
+                    <div class="text-[13px] font-medium text-[#1F2329]">界面主题</div>
+                    <div class="mt-0.5 text-[12px] text-[#8F959E]">支持浅色、深色模式，或自动跟随系统外观</div>
+                  </div>
+                  <div class="flex items-center gap-1 rounded-[7px] bg-[#ECEEF2] p-1 shrink-0">
+                    <button
+                      v-for="opt in themeOptions"
+                      :key="opt.value"
+                      type="button"
+                      class="rounded-[5px] px-3 py-1 text-[12px] font-medium transition-colors"
+                      :class="
+                        desktopCfg.themeMode === opt.value
+                          ? 'bg-white text-[#1677FF] shadow-sm'
+                          : 'text-[#5C6B7F] hover:text-[#1F2329]'
+                      "
+                      @click="onSelectThemeMode(opt.value)"
+                    >
+                      {{ opt.label }}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
             <!-- Group 2: 安全与锁定 -->
             <section>
               <div class="mb-2 px-1 text-[12px] font-medium text-[#8F959E]">安全与锁定</div>
@@ -240,6 +269,17 @@
                     class="w-[132px] shrink-0 cursor-pointer rounded-[6px] border border-[#DCDFE6] bg-[#F5F6F8] px-3 py-1 text-center font-mono text-[12px] font-medium text-[#1F2329] shadow-[0_1px_0_#D0D5DD] focus:border-[#1677FF] focus:bg-[#E8F3FF] focus:text-[#1677FF] focus:outline-none transition-colors"
                     @keydown.prevent="recordHotkey($event, 'screenshotHotkey')"
                   />
+                </div>
+
+                <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+                  <div class="min-w-0">
+                    <div class="text-[13px] font-medium text-[#1F2329]">点击截图按钮时保留当前窗口</div>
+                    <div class="mt-0.5 text-[12px] text-[#8F959E]">关闭后点击截图图标将自动隐藏主窗口再截屏</div>
+                  </div>
+                  <label class="relative inline-flex cursor-pointer items-center shrink-0">
+                    <input v-model="desktopCfg.keepWindowOnScreenshot" type="checkbox" class="sr-only peer" />
+                    <div class="h-5 w-9 rounded-full bg-[#DCDFE6] transition-colors peer-checked:bg-[#1677FF] after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-sm after:transition-transform peer-checked:translate-x-4" />
+                  </label>
                 </div>
               </div>
             </section>
@@ -681,7 +721,7 @@
               <div class="flex items-center justify-between gap-3">
                 <div>
                   <div class="font-medium text-[#1F2329]">记录与配置迁移（导出 / 导入）</div>
-                  <div class="text-[11.5px] text-[#8F959E]">导出全部会话、聊天记录、联系人及收藏表情为 JSON 文件，方便跨设备迁移恢复</div>
+                  <div class="text-[11.5px] text-[#8F959E]">导出全部会话、聊天记录、联系人、收藏表情及效率工具（便签/待办/常用）为 JSON 文件</div>
                 </div>
               </div>
               <div class="flex gap-2 pt-0.5">
@@ -859,6 +899,8 @@
                 <li>单聊与群聊（群公告、群主管理、逐条/合并转发、引用、撤回重编、@提醒、已读回执）</li>
                 <li>兼容飞鸽传书 / 飞秋 / 内网通（2425 端口）双向文字与文件互通</li>
                 <li>Snipaste 风格 1:1 高清截屏标注、放大镜取色与桌面置顶贴图</li>
+                <li>局域网点对点远程协助（支持请求控制或邀请协助，可选「可看可操作」或「仅观看」，随时暂停或断开）</li>
+                <li>支持浅色 / 深色模式与跟随系统外观切换，单个彩色 Emoji 消息支持轻量微动效展示</li>
                 <li>趣味互动（拍一拍碎屏特效、整窗抖动）、锁屏保护与多图独立预览窗口</li>
               </ul>
             </div>
@@ -1160,6 +1202,7 @@ import AvatarPickerModal from './AvatarPickerModal.vue'
 import ReleaseNotesView from './ReleaseNotesView.vue'
 import { useImStore } from '../stores/useImStore'
 import { formatHMS as formatTimeShort, formatBackupStamp } from '../utils/time'
+import { applyThemeMode, getStoredThemeMode, normalizeThemeMode } from '../utils/theme'
 import appIconUrl from '../assets/app-icon.png'
 
 const props = defineProps({
@@ -1363,6 +1406,12 @@ const compatMatrix = [
   }
 ]
 
+const themeOptions = [
+  { value: 'light', label: '浅色' },
+  { value: 'dark', label: '深色' },
+  { value: 'system', label: '跟随系统' }
+]
+
 const statusChoices = [
   { value: 'online', label: '在线', dot: 'bg-emerald-500' },
   { value: 'busy', label: '忙碌', dot: 'bg-amber-500' },
@@ -1404,8 +1453,16 @@ const desktopCfg = reactive({
   autoDeleteInactiveFriends: false,
   autoDeleteInactiveDays: 30,
   whitelistSubnets: ['192.168.0.0/16', '10.0.0.0/8', '172.16.0.0/12'],
-  navPanelItems: ['status', 'refresh', 'lock']
+  navPanelItems: ['status', 'refresh', 'lock'],
+  themeMode: getStoredThemeMode(),
+  keepWindowOnScreenshot: true
 })
+
+function onSelectThemeMode(mode) {
+  const normalized = normalizeThemeMode(mode)
+  desktopCfg.themeMode = normalized
+  applyThemeMode(normalized, { persist: false })
+}
 
 const allowedNavPanelIds = new Set(navPanelOptions.map((o) => o.id))
 
@@ -1475,6 +1532,11 @@ async function refreshDesktopSettings() {
       desktopCfg.whitelistSubnets = ['192.168.0.0/16']
     }
     desktopCfg.navPanelItems = normalizeNavPanelList(desktopCfg.navPanelItems)
+    desktopCfg.themeMode = normalizeThemeMode(cfg?.themeMode || state.themeMode || getStoredThemeMode())
+    applyThemeMode(desktopCfg.themeMode, { persist: false })
+    if (cfg?.keepWindowOnScreenshot !== undefined) {
+      desktopCfg.keepWindowOnScreenshot = Boolean(cfg.keepWindowOnScreenshot)
+    }
     desktopInfo.platform = info.platform
     desktopInfo.arch = info.arch
     desktopInfo.version = info.version || '1.0.0'
@@ -1633,6 +1695,8 @@ watch(
       centerModalPosition()
       syncFormFromState()
       refreshDesktopSettings()
+    } else if (!visible && !props.standalone) {
+      applyThemeMode(state.themeMode, { persist: false })
     }
   }
 )
@@ -1781,7 +1845,9 @@ async function saveAll() {
           autoCheckUpdate: desktopCfg.autoCheckUpdate !== false,
           autoDeleteInactiveFriends: Boolean(desktopCfg.autoDeleteInactiveFriends),
           autoDeleteInactiveDays: desktopCfg.autoDeleteInactiveDays,
-          navPanelItems: normalizeNavPanelList(desktopCfg.navPanelItems)
+          navPanelItems: normalizeNavPanelList(desktopCfg.navPanelItems),
+          themeMode: normalizeThemeMode(desktopCfg.themeMode),
+          keepWindowOnScreenshot: Boolean(desktopCfg.keepWindowOnScreenshot)
         },
         server: {
           mode: form.mode,
@@ -1799,6 +1865,9 @@ async function saveAll() {
     if (Array.isArray(desktopCfg.navPanelItems)) {
       state.navPanelItems = normalizeNavPanelList(desktopCfg.navPanelItems)
     }
+    state.themeMode = normalizeThemeMode(desktopCfg.themeMode)
+    applyThemeMode(state.themeMode)
+    state.keepWindowOnScreenshot = Boolean(desktopCfg.keepWindowOnScreenshot)
     if (!state.enableTypingIndicator) {
       state.typingBySession = {}
     }

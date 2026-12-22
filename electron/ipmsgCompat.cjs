@@ -4,7 +4,7 @@ const os = require('os')
 const fs = require('fs')
 const path = require('path')
 const iconv = require('iconv-lite')
-const { isIpInSubnets, getNetworkInterfacesList } = require('./lanP2p.cjs')
+const { isIpInSubnets, getNetworkInterfacesList, resolvePeerSaveTarget } = require('./lanP2p.cjs')
 const { sanitizeFilename, resolveSafeChildPath } = require('./pathSecurity.cjs')
 
 const IPMSG_PORT = 2425
@@ -492,8 +492,6 @@ class IpmsgCompatEngine {
     }
     const isImage = Boolean(imageMimeMap[ext])
     const baseSaveDir = this.config.autoSaveDir || path.join(os.tmpdir(), 'NVV-Link')
-    const senderTag = sanitizeFilename(senderName || '飞鸽用户', '飞鸽用户')
-    const peerFolder = `${senderTag}_${sanitizeFilename(peerIp || 'unknown', 'unknown')}`
     const safeFileName = sanitizeFilename(att.fileName, `file-${Date.now()}.bin`)
     const streamToDisk = !isImage || att.fileSize > 10 * 1024 * 1024
     let savedLocalPath = ''
@@ -501,9 +499,18 @@ class IpmsgCompatEngine {
     const chunks = []
 
     if (streamToDisk) {
-      savedLocalPath = resolveSafeChildPath(baseSaveDir, peerFolder, safeFileName)
+      savedLocalPath = resolvePeerSaveTarget(baseSaveDir, senderName, peerIp, safeFileName)
       fs.mkdirSync(path.dirname(savedLocalPath), { recursive: true })
       writeStream = fs.createWriteStream(savedLocalPath)
+    }
+
+    const expectedSize = Math.max(0, Number(att.fileSize) || 0)
+    let socketClosed = false
+    const closeSocket = () => {
+      if (socketClosed) return
+      socketClosed = true
+      try { client.end() } catch {}
+      try { client.destroy() } catch {}
     }
 
     client.setTimeout(30000)
@@ -523,11 +530,11 @@ class IpmsgCompatEngine {
 
     if (writeStream) {
       let receivedBytes = 0
-      client.on('data', (d) => {
-        receivedBytes += d.length
-      })
-      client.pipe(writeStream)
-      writeStream.on('finish', () => {
+      let completed = false
+      let finalized = false
+      const finalizeDiskFile = () => {
+        if (finalized) return
+        finalized = true
         if (!receivedBytes) return
         this.onIncomingMessage({
           id: `ipmsg-file-${packetNo}-${att.fileId}`,
@@ -550,14 +557,54 @@ class IpmsgCompatEngine {
             updatedAt: Date.now()
           }
         })
+      }
+      const finishStream = () => {
+        if (completed) return
+        completed = true
+        closeSocket()
+        writeStream.end()
+      }
+
+      client.on('data', (d) => {
+        if (completed || !d?.length) return
+        let chunk = d
+        if (expectedSize > 0) {
+          const remaining = expectedSize - receivedBytes
+          if (remaining <= 0) {
+            finishStream()
+            return
+          }
+          if (chunk.length > remaining) {
+            chunk = chunk.subarray(0, remaining)
+          }
+        }
+        receivedBytes += chunk.length
+        const ok = writeStream.write(chunk)
+        if (expectedSize > 0 && receivedBytes >= expectedSize) {
+          finishStream()
+        } else if (!ok) {
+          client.pause()
+        }
       })
+      writeStream.on('drain', () => {
+        if (!completed) client.resume()
+      })
+      client.on('end', finishStream)
+      client.on('close', finishStream)
+      client.on('timeout', finishStream)
+      client.on('error', finishStream)
+      writeStream.on('finish', finalizeDiskFile)
     } else {
-      client.on('data', (d) => chunks.push(d))
-      client.on('end', () => {
+      let receivedBytes = 0
+      let completed = false
+      const finalizeInMemory = () => {
+        if (completed) return
+        completed = true
+        closeSocket()
         const buf = Buffer.concat(chunks)
         if (!buf.length) return
         if (this.config.autoAcceptFiles && this.config.autoSaveDir) {
-          savedLocalPath = resolveSafeChildPath(baseSaveDir, peerFolder, safeFileName)
+          savedLocalPath = resolvePeerSaveTarget(baseSaveDir, senderName, peerIp, safeFileName)
           fs.mkdirSync(path.dirname(savedLocalPath), { recursive: true })
           fs.writeFileSync(savedLocalPath, buf)
         }
@@ -584,9 +631,32 @@ class IpmsgCompatEngine {
             updatedAt: Date.now()
           }
         })
+      }
+
+      client.on('data', (d) => {
+        if (completed || !d?.length) return
+        let chunk = d
+        if (expectedSize > 0) {
+          const remaining = expectedSize - receivedBytes
+          if (remaining <= 0) {
+            finalizeInMemory()
+            return
+          }
+          if (chunk.length > remaining) {
+            chunk = chunk.subarray(0, remaining)
+          }
+        }
+        receivedBytes += chunk.length
+        chunks.push(chunk)
+        if (expectedSize > 0 && receivedBytes >= expectedSize) {
+          finalizeInMemory()
+        }
       })
+      client.on('end', finalizeInMemory)
+      client.on('close', finalizeInMemory)
+      client.on('timeout', finalizeInMemory)
+      client.on('error', finalizeInMemory)
     }
-    client.on('error', () => {})
   }
 
   sendMessageToPeer(peerIp, msg) {

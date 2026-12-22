@@ -398,6 +398,8 @@ import {
   Archive,
   Music,
   AppWindow,
+  Image as ImageIcon,
+  Film,
   ChevronRight,
   ChevronDown,
   Search,
@@ -432,6 +434,8 @@ const typeCategories = [
   { id: 'doc', label: '文稿', icon: FileText },
   { id: 'sheet', label: '表格', icon: Table },
   { id: 'slide', label: '幻灯片', icon: Presentation },
+  { id: 'image', label: '图片', icon: ImageIcon },
+  { id: 'video', label: '视频', icon: Film },
   { id: 'archive', label: '压缩文件', icon: Archive },
   { id: 'audio', label: '音频', icon: Music },
   { id: 'app', label: '应用程序', icon: AppWindow }
@@ -578,6 +582,8 @@ function getFileCategory(name = '') {
   if (['doc', 'docx', 'pdf', 'txt', 'md', 'rtf', 'wps', 'ofd'].includes(ext)) return 'doc'
   if (['xls', 'xlsx', 'csv', 'et'].includes(ext)) return 'sheet'
   if (['ppt', 'pptx', 'dps'].includes(ext)) return 'slide'
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'ico', 'heic', 'avif'].includes(ext)) return 'image'
+  if (['mp4', 'mov', 'avi', 'mkv', 'webm', 'wmv', 'flv', 'm4v'].includes(ext)) return 'video'
   if (['zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz'].includes(ext)) return 'archive'
   if (['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'wma'].includes(ext)) return 'audio'
   if (['exe', 'msi', 'deb', 'rpm', 'appimage', 'dmg', 'bat', 'sh', 'apk'].includes(ext)) return 'app'
@@ -590,6 +596,8 @@ function getFileBadge(name = '') {
   if (['doc', 'docx', 'wps'].includes(ext)) return { label: 'W', bg: '#2563EB' }
   if (['ppt', 'pptx', 'dps'].includes(ext)) return { label: 'P', bg: '#EA580C' }
   if (ext === 'pdf') return { label: 'PDF', bg: '#DC2626' }
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'ico', 'heic', 'avif'].includes(ext)) return { label: 'IMG', bg: '#0EA5E9' }
+  if (['mp4', 'mov', 'avi', 'mkv', 'webm', 'wmv', 'flv', 'm4v'].includes(ext)) return { label: 'VID', bg: '#EC4899' }
   if (['zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz'].includes(ext)) return { label: 'ZIP', bg: '#D97706' }
   if (['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'wma'].includes(ext)) return { label: '♪', bg: '#7C3AED' }
   if (['exe', 'msi', 'deb', 'rpm', 'appimage', 'dmg', 'bat', 'sh', 'apk'].includes(ext)) return { label: 'APP', bg: '#475569' }

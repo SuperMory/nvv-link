@@ -509,10 +509,28 @@
         <!-- WeChat-Style Emoji & Favorite Stickers Popover -->
         <div
           v-if="showEmojiPicker"
-          class="absolute bottom-[calc(100%+4px)] left-3 z-30 w-[392px] rounded-lg border border-[#E5E6EB] bg-white shadow-xl overflow-hidden"
+          ref="emojiPickerRef"
+          class="absolute bottom-[calc(100%+4px)] left-3 z-30 w-[392px] rounded-lg border border-[#E5E6EB] bg-white shadow-xl"
           @click.stop
         >
-          <div class="h-[268px] overflow-y-auto p-3">
+          <!-- Hovered Emoji Large Preview Card -->
+          <div
+            v-if="hoveredEmoji"
+            class="pointer-events-none absolute z-40 flex w-[100px] flex-col items-center justify-center gap-1.5 rounded-[10px] border border-[#E5E6EB] bg-white px-3 py-3 shadow-xl"
+            :style="{ left: `${hoveredEmojiPos.left}px`, top: `${hoveredEmojiPos.top}px` }"
+          >
+            <img
+              :key="hoveredEmoji.token"
+              :src="hoveredEmoji.src"
+              :alt="hoveredEmoji.label"
+              class="h-12 w-12 pointer-events-none"
+              :class="getEmojiAnimClass(hoveredEmoji.label)"
+              draggable="false"
+            />
+            <span class="text-[12px] text-[#5C6B7F] truncate max-w-full">{{ hoveredEmoji.label }}</span>
+          </div>
+
+          <div class="h-[268px] overflow-y-auto p-3 rounded-t-lg">
             <template v-if="emojiTab === 'basic'">
               <div class="mb-2 flex items-center gap-1.5 flex-wrap">
                 <button
@@ -526,13 +544,38 @@
                   {{ cat.label }}
                 </button>
               </div>
+              <!-- Recently Used Emojis -->
+              <div v-if="recentEmojiItems.length > 0" class="mb-2.5">
+                <div class="mb-1 text-[11px] font-medium text-[#8F959E]">最近使用</div>
+                <div class="grid grid-cols-8 gap-1">
+                  <button
+                    v-for="item in recentEmojiItems"
+                    :key="`recent-${item.token}`"
+                    type="button"
+                    class="flex h-9 w-9 items-center justify-center rounded hover:bg-[#F5F6F7] transition"
+                    @mouseenter="onEmojiHover($event, item)"
+                    @mouseleave="hoveredEmoji = null"
+                    @click="insertEmoji(item)"
+                  >
+                    <img
+                      :src="item.src"
+                      :alt="item.token"
+                      class="h-[24px] w-[24px] pointer-events-none"
+                      draggable="false"
+                    />
+                  </button>
+                </div>
+              </div>
+
+              <div v-if="recentEmojiItems.length > 0" class="mb-1 text-[11px] font-medium text-[#8F959E]">所有表情</div>
               <div class="grid grid-cols-8 gap-1">
                 <button
                   v-for="item in filteredBasicEmojis"
                   :key="item.token"
                   type="button"
                   class="flex h-9 w-9 items-center justify-center rounded hover:bg-[#F5F6F7] transition"
-                  :title="`${item.label} ${item.token}`"
+                  @mouseenter="onEmojiHover($event, item)"
+                  @mouseleave="hoveredEmoji = null"
                   @click="insertEmoji(item)"
                 >
                   <img
@@ -680,13 +723,13 @@
               @change="onPickFolderWeb"
             />
 
-            <!-- Screenshot Split Button + Dropdown -->
+            <!-- Screenshot Split Button + Downward Dropdown -->
             <div class="relative flex items-center">
               <button
                 type="button"
                 class="flex h-7 w-7 items-center justify-center rounded-l text-[#5C6B7F] hover:bg-[#F2F3F5] hover:text-[#1F2329] transition"
                 title="屏幕截图"
-                @click="takeScreenshot(false)"
+                @click="takeScreenshot(!state.keepWindowOnScreenshot)"
               >
                 <Scissors class="h-[17px] w-[17px]" :stroke-width="1.8" />
               </button>
@@ -694,28 +737,30 @@
                 type="button"
                 class="flex h-7 w-4 items-center justify-center rounded-r text-[#5C6B7F] hover:bg-[#F2F3F5] hover:text-[#1F2329] transition"
                 title="更多截图选项"
-                @click.stop="showScreenshotMenu = !showScreenshotMenu"
+                @click.stop="showScreenshotMenu = !showScreenshotMenu; showRemoteMenu = false"
               >
                 <ChevronDown class="h-3 w-3" :stroke-width="2" />
               </button>
 
               <div
                 v-if="showScreenshotMenu"
-                class="absolute bottom-8 left-0 z-30 w-36 rounded-md border border-[#E5E6EB] bg-white py-1 shadow-lg text-[12.5px]"
+                class="absolute top-8 left-0 z-40 w-36 rounded-md border border-[#E5E6EB] bg-white py-1 shadow-lg text-[12.5px]"
+                @click.stop
               >
-                <button
-                  type="button"
-                  class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
-                  @click="takeScreenshot(false)"
-                >
-                  屏幕截图
-                </button>
                 <button
                   type="button"
                   class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
                   @click="takeScreenshot(true)"
                 >
-                  隐藏聊天窗口截图
+                  隐藏窗口截图
+                </button>
+                <div class="my-1 border-t border-[#F2F3F5]" />
+                <button
+                  type="button"
+                  class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
+                  @click="showScreenshotMenu = false; openSettings('system')"
+                >
+                  设置
                 </button>
               </div>
             </div>
@@ -730,6 +775,53 @@
             >
               <Zap class="h-[17px] w-[17px]" :stroke-width="1.8" />
             </button>
+
+            <!-- DM Remote Assistance Split Button + Downward Dropdown -->
+            <div
+              v-if="activeSession.type === 'dm' && peerContact && peerContact.online && !String(peerContact.id || '').startsWith('ipmsg-')"
+              class="relative flex items-center"
+            >
+              <button
+                type="button"
+                class="flex h-7 w-7 items-center justify-center rounded-l text-[#5C6B7F] hover:bg-[#F2F3F5] hover:text-[#2F7CF6] transition"
+                title="请求远程控制对方"
+                @click="requestRemoteControl(peerContact)"
+              >
+                <MonitorUp class="h-[17px] w-[17px]" :stroke-width="1.8" />
+              </button>
+              <button
+                type="button"
+                class="flex h-7 w-4 items-center justify-center rounded-r text-[#5C6B7F] hover:bg-[#F2F3F5] hover:text-[#2F7CF6] transition"
+                title="更多远程协助方式"
+                @click.stop="showRemoteMenu = !showRemoteMenu; showScreenshotMenu = false"
+              >
+                <ChevronDown class="h-3 w-3" :stroke-width="2" />
+              </button>
+
+              <div
+                v-if="showRemoteMenu"
+                class="absolute top-8 left-0 z-40 w-44 rounded-md border border-[#E5E6EB] bg-white py-1 shadow-lg text-[12.5px]"
+                @click.stop
+              >
+                <button
+                  type="button"
+                  class="flex w-full flex-col items-start px-3 py-1.5 text-left hover:bg-[#F5F6F7]"
+                  @click="showRemoteMenu = false; requestRemoteControl(peerContact)"
+                >
+                  <span class="text-[#1F2329] font-medium">请求控制对方</span>
+                  <span class="text-[11px] text-[#8F959E]">由我远程协助操作 TA 的电脑</span>
+                </button>
+                <div class="my-1 border-t border-[#F2F3F5]" />
+                <button
+                  type="button"
+                  class="flex w-full flex-col items-start px-3 py-1.5 text-left hover:bg-[#F5F6F7]"
+                  @click="showRemoteMenu = false; inviteRemoteAssist(peerContact)"
+                >
+                  <span class="text-[#1F2329] font-medium">邀请协助本机</span>
+                  <span class="text-[11px] text-[#8F959E]">共享屏幕并邀请 TA 帮我操作</span>
+                </button>
+              </div>
+            </div>
           </div>
 
           <!-- Right: Chat History Search -->
@@ -1374,6 +1466,7 @@
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import {
   Monitor,
+  MonitorUp,
   Building2,
   UserPlus,
   UserMinus,
@@ -1410,7 +1503,7 @@ import { useImStore } from '../stores/useImStore'
 import appIconUrl from '../assets/app-icon.png'
 import { formatMessageTime, shouldShowTimestamp, formatFileSize } from '../utils/time'
 import { useResizable } from '../utils/resizable'
-import { EMOJI_CATALOG, EMOJI_CATEGORIES, COLOR_EMOJI_MAP, splitTextWithColorEmojis } from '../utils/colorEmojis'
+import { EMOJI_CATALOG, EMOJI_CATEGORIES, COLOR_EMOJI_MAP, splitTextWithColorEmojis, getEmojiAnimClass } from '../utils/colorEmojis'
 import { isVersionOlderThan, MIN_FEATURE_COMPAT_VERSION } from '../utils/version'
 
 const {
@@ -1433,6 +1526,9 @@ const {
   openOrCreateDm,
   clearSessionMention,
   sendNudge,
+  requestRemoteControl,
+  inviteRemoteAssist,
+  openSettings,
   removeMemberFromGroup,
   dissolveGroup,
   leaveGroup,
@@ -1517,8 +1613,57 @@ const contextMenuRef = ref(null)
 
 const draftText = ref('')
 const showEmojiPicker = ref(false)
+const emojiPickerRef = ref(null)
+const hoveredEmoji = ref(null)
+const hoveredEmojiPos = ref({ left: 0, top: 0 })
 const emojiTab = ref('basic')
+const RECENT_EMOJI_KEY = 'nvv_recent_emojis_v1'
+
+function loadRecentEmojiKeys() {
+  try {
+    const raw = localStorage.getItem(RECENT_EMOJI_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed.slice(0, 16) : []
+  } catch {
+    return []
+  }
+}
+
+const recentEmojiKeys = ref(loadRecentEmojiKeys())
+const recentEmojiItems = computed(() =>
+  recentEmojiKeys.value
+    .map((k) => EMOJI_CATALOG.find((e) => e.token === k || e.char === k))
+    .filter(Boolean)
+)
+
+function recordRecentEmoji(item) {
+  const key = typeof item === 'object' ? item?.token || item?.char : item
+  if (!key) return
+  recentEmojiKeys.value = [key, ...recentEmojiKeys.value.filter((x) => x !== key)].slice(0, 16)
+  try {
+    localStorage.setItem(RECENT_EMOJI_KEY, JSON.stringify(recentEmojiKeys.value))
+  } catch {
+    // ignore
+  }
+}
 const showScreenshotMenu = ref(false)
+const showRemoteMenu = ref(false)
+
+function onEmojiHover(event, item) {
+  hoveredEmoji.value = item
+  const pickerEl = emojiPickerRef.value
+  const btnEl = event?.currentTarget
+  if (!pickerEl || !btnEl) return
+  const pickerRect = pickerEl.getBoundingClientRect()
+  const btnRect = btnEl.getBoundingClientRect()
+  const cardW = 100
+  const cardH = 106
+  const rawLeft = btnRect.left - pickerRect.left + btnRect.width / 2 - cardW / 2
+  const left = Math.max(8, Math.min(pickerRect.width - cardW - 8, rawLeft))
+  const aboveTop = btnRect.top - pickerRect.top - cardH - 6
+  const top = aboveTop >= -36 ? aboveTop : btnRect.bottom - pickerRect.top + 6
+  hoveredEmojiPos.value = { left: Math.round(left), top: Math.round(top) }
+}
 const showGroupMoreMenu = ref(false)
 const editingAnnouncement = ref(false)
 const announcementDraft = ref('')
@@ -1714,6 +1859,11 @@ function scrollToBottom() {
     const el = messageContainerRef.value
     if (el) {
       el.scrollTop = el.scrollHeight
+      requestAnimationFrame(() => {
+        if (messageContainerRef.value) {
+          messageContainerRef.value.scrollTop = messageContainerRef.value.scrollHeight
+        }
+      })
     }
   })
 }
@@ -1753,9 +1903,11 @@ function jumpToMessage(msgId) {
 }
 
 watch(
-  () => [state.activeSessionId, activeMessages.value.length],
-  () => {
-    scrollToBottom()
+  () => [state.activeSessionId, activeMessages.value.length, state.activeNav],
+  ([, , nav]) => {
+    if (nav === 'messages' && activeSession.value) {
+      scrollToBottom()
+    }
   }
 )
 
@@ -2427,6 +2579,7 @@ const filteredBasicEmojis = computed(() =>
 function insertEmoji(item) {
   const value = typeof item === 'string' ? item : item?.char || item?.token || ''
   if (!value) return
+  recordRecentEmoji(item)
   const el = textareaRef.value
   if (!el) {
     draftText.value += value
@@ -2882,7 +3035,9 @@ function addContextImageToStickers() {
 
 function closeOverlays() {
   showEmojiPicker.value = false
+  hoveredEmoji.value = null
   showScreenshotMenu.value = false
+  showRemoteMenu.value = false
   showMentionPicker.value = false
   showGroupMoreMenu.value = false
   showDmProfileCard.value = false
@@ -2972,6 +3127,9 @@ onMounted(() => {
   window.addEventListener('keydown', handleGlobalKeydown)
   nextTick(() => {
     if (draftText.value) setEditorFromText(draftText.value)
+    if (state.activeNav === 'messages' && activeSession.value) {
+      scrollToBottom()
+    }
   })
 })
 

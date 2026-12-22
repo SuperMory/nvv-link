@@ -212,11 +212,11 @@
       <!-- Middle Section: Single Entry for Open Source & Support -->
       <button
         type="button"
-        class="relative flex w-full flex-col items-center justify-center rounded-[8px] py-2 text-[#5C6B7F] hover:bg-[#FEF3C7]/75 hover:text-[#B45309] transition-colors"
+        class="nvv-support-btn relative flex w-full flex-col items-center justify-center rounded-[8px] py-2 text-[#5C6B7F]"
         title="开源支持 · 点亮 Star、提 Issue 与赞赏支持"
         @click="openSupportModal('opensource')"
       >
-        <Star class="h-[18px] w-[18px] text-[#F59E0B] fill-[#FEF3C7]" :stroke-width="1.75" />
+        <Star class="nvv-support-star h-[18px] w-[18px]" :stroke-width="1.75" />
         <span class="mt-0.5 text-[11px] leading-tight font-medium">开源支持</span>
       </button>
 

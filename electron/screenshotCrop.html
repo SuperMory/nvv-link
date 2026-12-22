@@ -359,9 +359,8 @@
         <div class="divider"></div>
         <button class="tool-btn pin" id="btnPin" title="贴图到桌面 (T)">贴图</button>
         <button class="tool-btn" id="btnSave" title="保存 PNG (Ctrl+S)">保存</button>
-        <button class="tool-btn" id="btnCopy" title="复制截图 (Ctrl+C)">复制</button>
         <button class="tool-btn cancel" id="btnCancel" title="取消 (Esc)">✕</button>
-        <button class="tool-btn confirm" id="btnConfirm" title="发送到聊天 (Enter)">✓ 完成</button>
+        <button class="tool-btn confirm" id="btnConfirm" title="完成并复制到剪贴板 (Enter)">✓ 完成</button>
       </div>
 
       <div class="subbar" id="subbar">
@@ -408,7 +407,6 @@
       const btnRedo = document.getElementById('btnRedo')
       const btnPin = document.getElementById('btnPin')
       const btnSave = document.getElementById('btnSave')
-      const btnCopy = document.getElementById('btnCopy')
       const btnCancel = document.getElementById('btnCancel')
       const btnConfirm = document.getElementById('btnConfirm')
       const textInput = document.getElementById('textInput')
@@ -1276,7 +1274,6 @@
       btnRedo.addEventListener('click', redoLast)
       btnPin.addEventListener('click', pinCropToScreen)
       btnSave.addEventListener('click', saveCropToFile)
-      btnCopy.addEventListener('click', copyCropToClipboard)
       btnCancel.addEventListener('click', () => window.cropAPI.cancelCrop())
       btnConfirm.addEventListener('click', confirmSend)
 

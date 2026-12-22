@@ -52,7 +52,13 @@
           :alt="seg.value"
           :title="seg.label || seg.value"
           draggable="false"
-          :class="isPureEmojiMessage ? 'inline-block h-[34px] w-[34px] align-text-bottom mx-[2px] select-text' : 'inline-block h-[26px] w-[26px] align-text-bottom mx-[1.5px] select-text'"
+          :class="[
+            isSingleEmojiMessage
+              ? ['inline-block h-[46px] w-[46px] align-text-bottom mx-[2px] select-text emoji-single-hover', getEmojiAnimClass(seg.label || seg.value)]
+              : isPureEmojiMessage
+                ? 'inline-block h-[34px] w-[34px] align-text-bottom mx-[2px] select-text'
+                : 'inline-block h-[26px] w-[26px] align-text-bottom mx-[1.5px] select-text'
+          ]"
         />
         <template v-else>{{ seg.value }}</template>
       </template>
@@ -94,7 +100,13 @@
           :alt="seg.value"
           :title="seg.label || seg.value"
           draggable="false"
-          :class="isPureEmojiMessage ? 'inline-block h-[34px] w-[34px] align-text-bottom mx-[2px] select-text' : 'inline-block h-[26px] w-[26px] align-text-bottom mx-[1.5px] select-text'"
+          :class="[
+            isSingleEmojiMessage
+              ? ['inline-block h-[46px] w-[46px] align-text-bottom mx-[2px] select-text emoji-single-hover', getEmojiAnimClass(seg.label || seg.value)]
+              : isPureEmojiMessage
+                ? 'inline-block h-[34px] w-[34px] align-text-bottom mx-[2px] select-text'
+                : 'inline-block h-[26px] w-[26px] align-text-bottom mx-[1.5px] select-text'
+          ]"
         />
         <template v-else>{{ seg.value }}</template>
       </template>
@@ -104,7 +116,7 @@
   <!-- Merged Forward Chat History Card (WeChat Style) -->
   <div
     v-else-if="msg.msgType === 'forward'"
-    class="min-w-[230px] max-w-[280px] rounded-[5px] border border-black/10 bg-white/95 px-3 py-2.5 cursor-pointer hover:bg-white transition"
+    class="nvv-msg-forward-card min-w-[230px] max-w-[280px] rounded-[5px] border border-black/10 bg-white/95 px-3 py-2.5 cursor-pointer hover:bg-white transition"
     @click.stop="state.viewingForwardMsg = msg"
   >
     <div class="truncate text-[13.5px] font-medium text-[#1F2329]">
@@ -126,7 +138,7 @@
 
   <!-- File Card Message -->
   <div v-else-if="msg.msgType === 'file'" class="space-y-1.5">
-    <div class="flex min-w-[220px] max-w-[280px] items-center gap-3 rounded-[4px] bg-white/85 p-2.5 border border-black/5">
+    <div class="nvv-msg-file-card flex min-w-[220px] max-w-[280px] items-center gap-3 rounded-[4px] bg-white/85 p-2.5 border border-black/5">
       <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-[#EEF5FF] text-[#2F7CF6]">
         <FileText class="h-5 w-5" />
       </div>
@@ -186,7 +198,7 @@
 import { computed } from 'vue'
 import { FileText, Download, FolderCheck } from 'lucide-vue-next'
 import { formatFileSize } from '../utils/time'
-import { splitTextWithColorEmojis, formatEmojiPreviewText } from '../utils/colorEmojis'
+import { splitTextWithColorEmojis, formatEmojiPreviewText, getEmojiAnimClass } from '../utils/colorEmojis'
 import { isVersionOlderThan } from '../utils/version'
 import { useImStore } from '../stores/useImStore'
 
@@ -209,6 +221,13 @@ const isUnsupportedVersion = computed(() => {
 })
 
 const textSegments = computed(() => splitTextWithColorEmojis(props.msg?.content || ''))
+
+const isSingleEmojiMessage = computed(() => {
+  const segs = textSegments.value
+  const emojiCount = segs.filter((s) => s.type === 'emoji').length
+  if (emojiCount !== 1) return false
+  return segs.every((s) => s.type === 'emoji' || (s.type === 'text' && !s.value.trim()))
+})
 
 const isPureEmojiMessage = computed(() => {
   const segs = textSegments.value

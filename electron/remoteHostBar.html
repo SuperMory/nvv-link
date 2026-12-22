@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>远程协助控制条</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        user-select: none;
+      }
+      html, body {
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+        overflow: hidden;
+      }
+      .root {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+      /* Collapsed top-edge indicator handle */
+      .handle {
+        width: 120px;
+        height: 6px;
+        border-radius: 0 0 6px 6px;
+        background: rgba(24, 26, 31, 0.82);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-top: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+      }
+      .handle-dot {
+        width: 28px;
+        height: 2px;
+        border-radius: 2px;
+        background: #34d399;
+      }
+      /* Expanded floating control bar */
+      .bar {
+        display: none;
+        margin-top: 2px;
+        padding: 6px 14px;
+        border-radius: 999px;
+        background: rgba(24, 26, 31, 0.94);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+        color: #f1f5f9;
+        align-items: center;
+        gap: 10px;
+        white-space: nowrap;
+      }
+      body.expanded .handle {
+        display: none;
+      }
+      body.expanded .bar {
+        display: flex;
+      }
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #34d399;
+        flex-shrink: 0;
+      }
+      .text {
+        font-size: 12.5px;
+      }
+      .badge {
+        font-size: 10.5px;
+        padding: 2px 7px;
+        border-radius: 4px;
+        background: rgba(255, 255, 255, 0.12);
+        color: #cbd5e1;
+      }
+      .btn {
+        border: none;
+        border-radius: 999px;
+        padding: 4px 10px;
+        font-size: 11.5px;
+        cursor: pointer;
+        color: #ffffff;
+        background: rgba(255, 255, 255, 0.14);
+        transition: background-color 0.15s;
+      }
+      .btn:hover {
+        background: rgba(255, 255, 255, 0.24);
+      }
+      .btn-stop {
+        background: #ef4444;
+        font-weight: 500;
+      }
+      .btn-stop:hover {
+        background: #dc2626;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="root">
+      <div class="handle" title="鼠标移到此处展开远程协助控制条">
+        <div class="handle-dot"></div>
+      </div>
+      <div class="bar">
+        <span class="dot"></span>
+        <span class="text">正在共享屏幕给 <strong id="peerName">同事</strong></span>
+        <span id="modeBadge" class="badge">可控制</span>
+        <button id="toggleBtn" type="button" class="btn">暂停控制</button>
+        <button id="stopBtn" type="button" class="btn btn-stop">结束协助</button>
+      </div>
+    </div>
+
+    <script>
+      const peerNameEl = document.getElementById('peerName')
+      const modeBadgeEl = document.getElementById('modeBadge')
+      const toggleBtn = document.getElementById('toggleBtn')
+      const stopBtn = document.getElementById('stopBtn')
+
+      window.remoteHostBarAPI?.onState((st) => {
+        if (!st) return
+        document.body.classList.toggle('expanded', Boolean(st.expanded))
+        if (st.peerName !== undefined) {
+          peerNameEl.textContent = st.peerName || '同事'
+        }
+        const allow = Boolean(st.allowControl)
+        modeBadgeEl.textContent = allow ? '可控制' : '仅观看'
+        toggleBtn.textContent = allow ? '暂停控制' : '恢复控制'
+      })
+
+      toggleBtn.addEventListener('click', () => {
+        window.remoteHostBarAPI?.toggleControl()
+      })
+
+      stopBtn.addEventListener('click', () => {
+        window.remoteHostBarAPI?.stopSession()
+      })
+    </script>
+  </body>
+</html>

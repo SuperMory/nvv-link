@@ -4,6 +4,7 @@ import { createMockState } from '../services/mockData'
 import { imClient } from '../services/imClient'
 import { isNativeElinkUser, sortContactsByElinkAndAlpha } from '../utils/contacts'
 import { isVersionOlderThan } from '../utils/version'
+import { applyThemeMode, getStoredThemeMode, normalizeThemeMode } from '../utils/theme'
 import { formatEmojiPreviewText } from '../utils/colorEmojis'
 import { formatBackupStamp } from '../utils/time'
 
@@ -18,6 +19,10 @@ const STORAGE_KEYS = {
 }
 
 const isElectronEnv = typeof window !== 'undefined' && !!window.electronAPI?.isElectron
+const isChatPopoutWindow =
+  typeof window !== 'undefined' &&
+  typeof window.location?.search === 'string' &&
+  new URLSearchParams(window.location.search).get('window') === 'chat'
 
 const defaultHost =
   typeof window !== 'undefined' && window.location?.hostname && window.location.protocol !== 'file:'
@@ -71,6 +76,7 @@ const state = reactive({
   autoDeleteInactiveFriends: false,
   autoDeleteInactiveDays: 30,
   sessions: [],
+  popoutSessionIds: [],
   messagesBySession: {},
   sessionHistoryMeta: {},
   draftsBySession: {},
@@ -86,6 +92,17 @@ const state = reactive({
   sponsorModalTab: 'sponsor', // 'opensource' | 'sponsor'
   showChatFilesModal: false,
   navPanelItems: ['status', 'refresh', 'lock'],
+  themeMode: getStoredThemeMode(),
+  keepWindowOnScreenshot: true,
+  remoteSession: {
+    status: 'idle',
+    role: null,
+    sessionId: '',
+    peerId: '',
+    peerName: '',
+    allowControl: false,
+    incomingRequest: null
+  },
   profileModalUser: null,
   forwardTargetMsg: null,
   forwardTargetMsgs: [],
@@ -114,7 +131,16 @@ const state = reactive({
 let toastTimer = null
 let listenersBound = false
 
+let currentPopoutActionSessionId = ''
+
 function showToast(msg) {
+  if (!isChatPopoutWindow && currentPopoutActionSessionId && activePopoutSessions.has(currentPopoutActionSessionId)) {
+    window.electronAPI?.syncChatPopoutState?.({
+      sessionId: currentPopoutActionSessionId,
+      patch: { toast: { message: msg, ts: Date.now() } }
+    })
+    return
+  }
   state.toastMessage = msg
   if (toastTimer) clearTimeout(toastTimer)
   toastTimer = setTimeout(() => {
@@ -1054,9 +1080,19 @@ function handleIncomingMessage(msg) {
     session.updatedAt = msg.timestamp
     const isIncoming = msg.senderId !== state.currentUser.id && msg.msgType !== 'system'
     if (msg.msgType === 'shake' && msg.senderId !== state.currentUser.id) {
-      state.lastShakenAt = Date.now()
-      if (typeof window !== 'undefined' && window.electronAPI?.shakeWindow) {
-        window.electronAPI.shakeWindow()
+      if (activePopoutSessions.has(msg.sessionId)) {
+        window.electronAPI?.syncChatPopoutState?.({
+          sessionId: msg.sessionId,
+          patch: { lastShakenAt: Date.now() }
+        })
+        if (typeof window !== 'undefined' && window.electronAPI?.shakeWindow) {
+          window.electronAPI.shakeWindow(msg.sessionId)
+        }
+      } else {
+        state.lastShakenAt = Date.now()
+        if (typeof window !== 'undefined' && window.electronAPI?.shakeWindow) {
+          window.electronAPI.shakeWindow()
+        }
       }
     }
     if (msg.msgType === 'system' && typeof msg.content === 'string' && msg.content.includes('拍了拍')) {
@@ -1070,24 +1106,36 @@ function handleIncomingMessage(msg) {
         window.electronAPI.triggerScreenCrack(msg.content)
       }
     }
+    const isPopoutOpen = activePopoutSessions.has(msg.sessionId)
+    const isPopoutFocused = isPopoutOpen && focusedPopoutSessions.has(msg.sessionId)
     const windowFocused = typeof document !== 'undefined' ? document.hasFocus() : true
-    if (isIncoming && (state.activeSessionId !== msg.sessionId || !windowFocused)) {
-      session.unreadCount = (session.unreadCount || 0) + 1
+    const isViewedAndFocused = isPopoutOpen
+      ? isPopoutFocused
+      : state.activeSessionId === msg.sessionId && windowFocused
+    if (isIncoming && !isViewedAndFocused) {
+      if (!isPopoutOpen) {
+        session.unreadCount = (session.unreadCount || 0) + 1
+      }
       const mentionedAll =
         (Array.isArray(msg.mentions) && msg.mentions.includes('all')) ||
         (typeof msg.content === 'string' && (msg.content.includes('@所有人') || /(^|\s)@all(\s|$)/i.test(msg.content)))
       const mentionedMe =
         (Array.isArray(msg.mentions) && msg.mentions.includes(state.currentUser.id)) ||
         (typeof msg.content === 'string' && msg.content.includes(`@${state.currentUser.name}`))
-      if (mentionedAll || mentionedMe) {
+      if (!isPopoutOpen && (mentionedAll || mentionedMe)) {
         session.hasMention = true
         session.mentionLabel = mentionedAll && !mentionedMe ? '[@所有人]' : '[有人@我]'
         session.mentionMessageId = msg.id
       }
       const preview = getMessagePreview(msg, session)
       triggerDesktopNotification(getSessionTitle(session), preview, session.id)
-    } else if (isIncoming && state.activeSessionId === msg.sessionId && windowFocused) {
+    } else if (isIncoming && isViewedAndFocused) {
       sendReadReceipt(session)
+    }
+    if (isIncoming && session.type === 'dm' && msg.msgType !== 'system') {
+      // Peer replied in DM -> they have seen our earlier sent messages in this DM
+      const peerId = msg.senderId || getPeerForDm(session)?.id
+      handleReadAck({ sessionId: session.id, readerId: peerId, readerIp: msg.senderIp || '' })
     }
   }
   if (isNewMsg) {
@@ -1128,17 +1176,18 @@ function handleIncomingRecall({ sessionId, messageId, recalledBy }) {
   }
 }
 
-function handleReadAck({ sessionId, readerId, messageIds }) {
+function handleReadAck({ sessionId, readerId, readerIp, messageIds, readUpToTs }) {
   let list = state.messagesBySession[sessionId]
   let resolvedSid = sessionId
-  if (!list && readerId) {
-    const dmSession = findExistingDmSession(readerId)
+  if (!list && (readerId || readerIp)) {
+    const dmSession = findExistingDmSession(readerId, readerIp)
     if (dmSession) {
       list = state.messagesBySession[dmSession.id]
       resolvedSid = dmSession.id
     }
   }
   if (!Array.isArray(list)) return
+  const watermarkTs = Number(readUpToTs) || 0
   let changed = false
   for (const m of list) {
     if (
@@ -1148,7 +1197,9 @@ function handleReadAck({ sessionId, readerId, messageIds }) {
       m.status !== 'failed' &&
       !m.pendingOffline
     ) {
-      if (Array.isArray(messageIds) && messageIds.length > 0 && !messageIds.includes(m.id)) {
+      if (Array.isArray(messageIds) && messageIds.length > 0) {
+        if (!messageIds.includes(m.id)) continue
+      } else if (watermarkTs > 0 && Number(m.timestamp) > watermarkTs) {
         continue
       }
       if (!Array.isArray(m.readBy)) m.readBy = []
@@ -1384,6 +1435,10 @@ function bindClientEvents() {
       state.isMaximized = v
     })
     window.electronAPI.onOpenSession((sid) => {
+      if (activePopoutSessions.has(sid)) {
+        popoutChatSession(sid)
+        return
+      }
       state.activeNav = 'messages'
       selectSession(sid)
     })
@@ -1391,9 +1446,18 @@ function bindClientEvents() {
       for (const s of state.sessions) {
         if ((s.unreadCount || 0) > 0) {
           s.unreadCount = 0
+          s.hasMention = false
+          sendReadReceipt(s)
         }
       }
       persistAll()
+    })
+    window.electronAPI.onRemoteHostBarAction?.((action) => {
+      if (action === 'toggle-control') {
+        toggleHostRemoteControl()
+      } else if (action === 'stop') {
+        stopRemoteSession(true)
+      }
     })
 
     // Serverless LAN P2P events
@@ -1540,6 +1604,100 @@ function bindClientEvents() {
         if (poll) {
           poll.closed = true
           saveLanPolls()
+        }
+      } else if (payload.type === 'remote:request') {
+        const req = payload.data || {}
+        if (!req.sessionId || !req.fromId) return
+        if (state.remoteSession.status !== 'idle') {
+          window.electronAPI?.sendLanEvent?.([req.fromId], {
+            type: 'remote:reject',
+            data: { sessionId: req.sessionId, reason: '对方正在忙或已处于远程协助中' }
+          })
+          return
+        }
+        state.remoteSession = {
+          status: 'incoming',
+          role: 'host',
+          sessionId: req.sessionId,
+          peerId: req.fromId,
+          peerName: req.fromName || '内网同事',
+          allowControl: Boolean(req.requestControl),
+          incomingRequest: {
+            sessionId: req.sessionId,
+            fromId: req.fromId,
+            fromName: req.fromName || '内网同事',
+            mode: 'request',
+            requestControl: Boolean(req.requestControl)
+          }
+        }
+      } else if (payload.type === 'remote:invite') {
+        const req = payload.data || {}
+        if (!req.sessionId || !req.fromId) return
+        if (state.remoteSession.status !== 'idle') {
+          window.electronAPI?.sendLanEvent?.([req.fromId], {
+            type: 'remote:reject',
+            data: { sessionId: req.sessionId, reason: '对方正在忙或已处于远程协助中' }
+          })
+          return
+        }
+        state.remoteSession = {
+          status: 'incoming',
+          role: 'controller',
+          sessionId: req.sessionId,
+          peerId: req.fromId,
+          peerName: req.fromName || '内网同事',
+          allowControl: true,
+          incomingRequest: {
+            sessionId: req.sessionId,
+            fromId: req.fromId,
+            fromName: req.fromName || '内网同事',
+            mode: 'invite',
+            requestControl: true
+          }
+        }
+      } else if (payload.type === 'remote:invite_accept') {
+        const { sessionId, allowControl } = payload.data || {}
+        if (state.remoteSession.sessionId === sessionId && state.remoteSession.role === 'host') {
+          state.remoteSession.status = 'connecting'
+          state.remoteSession.allowControl = Boolean(allowControl)
+          if (allowControl) {
+            window.electronAPI?.startRemoteControl?.()
+          }
+          window.electronAPI?.showRemoteHostBar?.({
+            peerName: state.remoteSession.peerName || '同事',
+            allowControl: Boolean(allowControl)
+          })
+        }
+      } else if (payload.type === 'remote:accept') {
+        const { sessionId, allowControl } = payload.data || {}
+        if (state.remoteSession.sessionId === sessionId && state.remoteSession.role === 'controller') {
+          state.remoteSession.status = 'connecting'
+          state.remoteSession.allowControl = Boolean(allowControl)
+        }
+      } else if (payload.type === 'remote:reject') {
+        const { sessionId, reason } = payload.data || {}
+        if (state.remoteSession.sessionId === sessionId) {
+          resetRemoteSessionState()
+          showToast(reason || '对方已拒绝远程协助请求')
+        }
+      } else if (payload.type === 'remote:toggle_control') {
+        const { sessionId, allowControl } = payload.data || {}
+        if (state.remoteSession.sessionId === sessionId) {
+          state.remoteSession.allowControl = Boolean(allowControl)
+          showToast(allowControl ? '对方已开启远程控制权限' : '对方已切换为仅观看模式')
+        }
+      } else if (payload.type === 'remote:stop') {
+        const { sessionId } = payload.data || {}
+        if (state.remoteSession.sessionId === sessionId) {
+          window.electronAPI?.stopRemoteControl?.()
+          remoteSignalListener?.({ type: 'remote:stop', data: payload.data })
+          resetRemoteSessionState()
+          showToast('远程协助已结束')
+        }
+      } else if (payload.type === 'remote:offer' || payload.type === 'remote:answer' || payload.type === 'remote:ice') {
+        const { sessionId } = payload.data || {}
+        if (state.remoteSession.sessionId === sessionId) {
+          remoteSignalListener?.(payload)
         }
       } else if (payload.type === 'session:typing') {
         if (!state.enableTypingIndicator) return
@@ -1725,6 +1883,13 @@ function bindClientEvents() {
             if (Array.isArray(action.desktopFlags.navPanelItems)) {
               state.navPanelItems = action.desktopFlags.navPanelItems.slice(0, 3)
             }
+            if (action.desktopFlags.themeMode !== undefined) {
+              state.themeMode = normalizeThemeMode(action.desktopFlags.themeMode)
+              applyThemeMode(state.themeMode)
+            }
+            if (action.desktopFlags.keepWindowOnScreenshot !== undefined) {
+              state.keepWindowOnScreenshot = Boolean(action.desktopFlags.keepWindowOnScreenshot)
+            }
             if (!state.enableTypingIndicator) {
               state.typingBySession = {}
             }
@@ -1790,6 +1955,97 @@ function bindClientEvents() {
           }
         } else if (action.type === 'resetCache') {
           await resetLocalCache()
+        }
+      })
+    }
+
+    if (window.electronAPI.onChatPopoutClosed) {
+      window.electronAPI.onChatPopoutClosed((sid) => {
+        if (sid) {
+          activePopoutSessions.delete(sid)
+          focusedPopoutSessions.delete(sid)
+          popoutStaticVersionBySession.delete(sid)
+          state.popoutSessionIds = state.popoutSessionIds.filter((id) => id !== sid)
+          if (activePopoutSessions.size === 0) {
+            stopPopoutWatcher()
+          }
+        }
+      })
+    }
+
+    if (window.electronAPI.onChatPopoutFocusChange) {
+      window.electronAPI.onChatPopoutFocusChange(({ sessionId: sid, focused }) => {
+        if (!sid) return
+        if (focused) {
+          focusedPopoutSessions.add(sid)
+          const sess = state.sessions.find((s) => s.id === sid)
+          if (sess) {
+            const hadUnread = (sess.unreadCount || 0) > 0 || Boolean(sess.hasMention)
+            sess.unreadCount = 0
+            sess.hasMention = false
+            sendReadReceipt(sess)
+            if (hadUnread) persistAll()
+          }
+        } else {
+          focusedPopoutSessions.delete(sid)
+        }
+      })
+    }
+
+    if (window.electronAPI.onChatPopoutAction) {
+      const popoutHandlers = {
+        sendMessage: (payload = {}, fallbackSessionId = '') =>
+          sendMessage({
+            ...payload,
+            targetSessionId: payload?.targetSessionId || fallbackSessionId || state.activeSessionId
+          }),
+        resendMessage,
+        sendTypingStatus,
+        recallMessage,
+        deleteMessage,
+        togglePinGroupMessage,
+        clearSessionMention,
+        sendNudge,
+        requestRemoteControl,
+        inviteRemoteAssist,
+        openSettings,
+        removeMemberFromGroup,
+        dissolveGroup,
+        leaveGroup,
+        updateGroupAnnouncement,
+        updateGroupName,
+        uploadGroupFile,
+        downloadGroupFile,
+        deleteGroupFile,
+        requestGroupSync,
+        loadMoreSessionMessages,
+        addFavoriteSticker,
+        removeFavoriteSticker,
+        setContactRemark,
+        forwardMessageToTargets,
+        forwardMessagesToTargets,
+        addMembersToActiveSession: (memberIds, targetSessionId) => {
+          const prev = state.activeSessionId
+          if (targetSessionId) state.activeSessionId = targetSessionId
+          try {
+            return addMembersToActiveSession(memberIds)
+          } finally {
+            if (targetSessionId && prev !== targetSessionId) state.activeSessionId = prev
+          }
+        }
+      }
+      window.electronAPI.onChatPopoutAction(async (action) => {
+        if (!action?.type) return
+        const handler = popoutHandlers[action.type]
+        if (typeof handler === 'function') {
+          const args = Array.isArray(action.args) ? action.args : []
+          currentPopoutActionSessionId = action.sourceSessionId || ''
+          try {
+            await handler(...args)
+          } finally {
+            currentPopoutActionSessionId = ''
+          }
+          schedulePopoutSync()
         }
       })
     }
@@ -1882,6 +2138,13 @@ async function initStore() {
         }
         if (Array.isArray(cfg?.navPanelItems)) {
           state.navPanelItems = cfg.navPanelItems.slice(0, 3)
+        }
+        if (cfg?.themeMode !== undefined) {
+          state.themeMode = normalizeThemeMode(cfg.themeMode)
+          applyThemeMode(state.themeMode)
+        }
+        if (cfg?.keepWindowOnScreenshot !== undefined) {
+          state.keepWindowOnScreenshot = Boolean(cfg.keepWindowOnScreenshot)
         }
         if (cfg?.lockEnabled && cfg?.lockPassword) {
           state.isLocked = true
@@ -2166,16 +2429,74 @@ function completeOnboarding(profileData = {}) {
   persistAll()
 }
 
-function sendReadReceipt(session) {
+const readReceiptTimers = new Map()
+
+function getSessionIncomingWatermark(sessionId) {
+  const list = state.messagesBySession[sessionId]
+  if (!Array.isArray(list) || list.length === 0) return Date.now()
+  let maxTs = 0
+  for (const m of list) {
+    if (m && m.senderId !== state.currentUser.id && Number(m.timestamp) > maxTs) {
+      maxTs = Number(m.timestamp)
+    }
+  }
+  return maxTs || Date.now()
+}
+
+function flushReadReceipt(session) {
   if (!session) return
   if (state.mode === 'live') {
     imClient.send('message:read', { sessionId: session.id })
-  } else if (state.mode === 'lan' && window.electronAPI) {
-    window.electronAPI.sendLanEvent(toPlainData(session.memberIds), {
+    return
+  }
+  if (state.mode === 'lan' && window.electronAPI) {
+    let targets = []
+    if (session.type === 'dm') {
+      const resolvedPeer = getPeerForDm(session)
+      if (resolvedPeer?.id && !String(resolvedPeer.id).startsWith('ipmsg-')) {
+        targets = [resolvedPeer.id]
+      } else {
+        targets = toPlainData(
+          (session.memberIds || []).filter(
+            (id) => id !== state.currentUser.id && !String(id).startsWith('ipmsg-')
+          )
+        )
+      }
+    } else {
+      targets = toPlainData(
+        (session.memberIds || []).filter(
+          (id) => id !== state.currentUser.id && !String(id).startsWith('ipmsg-')
+        )
+      )
+    }
+    if (targets.length === 0) return
+    const readUpToTs = getSessionIncomingWatermark(session.id)
+    window.electronAPI.sendLanEvent(targets, {
       type: 'message:read_ack',
-      data: { sessionId: session.id, readerId: state.currentUser.id }
+      data: {
+        sessionId: session.id,
+        readerId: state.currentUser.id,
+        readerIp: state.currentUser.ip || '',
+        readUpToTs
+      }
     })
   }
+}
+
+function sendReadReceipt(session) {
+  if (!session) return
+  if (state.mode === 'live') {
+    flushReadReceipt(session)
+    return
+  }
+  if (state.mode !== 'lan' || typeof window === 'undefined' || !window.electronAPI) return
+  const existing = readReceiptTimers.get(session.id)
+  if (existing) clearTimeout(existing)
+  const timer = setTimeout(() => {
+    readReceiptTimers.delete(session.id)
+    flushReadReceipt(session)
+  }, 250)
+  readReceiptTimers.set(session.id, timer)
 }
 
 const lastTypingSentAt = new Map()
@@ -3216,7 +3537,7 @@ function selectContact(contactOrId) {
 const sortedSessions = computed(() => {
   const q = state.searchQuery.trim().toLowerCase()
   return [...state.sessions]
-    .filter((s) => (q ? true : !s.hidden))
+    .filter((s) => (q ? true : !s.hidden && !state.popoutSessionIds.includes(s.id)))
     .sort((a, b) => {
       const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0)
       if (pinDiff !== 0) return pinDiff
@@ -3457,6 +3778,7 @@ function toggleSessionUnread(sessionId) {
   if ((s.unreadCount || 0) > 0) {
     s.unreadCount = 0
     s.hasMention = false
+    sendReadReceipt(s)
   } else {
     s.unreadCount = 1
   }
@@ -3707,6 +4029,79 @@ async function deleteGroupFile(sessionId, fileId) {
   showToast(`已删除群文件：${target.fileName}`)
 }
 
+function readLocalJsonArray(key) {
+  try {
+    if (typeof localStorage === 'undefined') return []
+    const raw = localStorage.getItem(key)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function writeLocalJsonArray(key, list) {
+  try {
+    if (typeof localStorage === 'undefined') return
+    localStorage.setItem(key, JSON.stringify(Array.isArray(list) ? list : []))
+  } catch {
+    // ignore
+  }
+}
+
+function exportEfficiencyToolsSnapshot() {
+  return {
+    quickNotes: readLocalJsonArray('nvv_quick_notes_v1'),
+    todoItems: readLocalJsonArray('nvv_todo_items_v1'),
+    lanPolls: toPlainData(state.lanPolls),
+    favoriteTools: readLocalJsonArray('nvv_favorite_tools_v1')
+  }
+}
+
+function mergeEfficiencyToolsBackup(eff) {
+  if (!eff || typeof eff !== 'object') return
+  if (Array.isArray(eff.quickNotes) && eff.quickNotes.length > 0) {
+    const existing = readLocalJsonArray('nvv_quick_notes_v1')
+    const seen = new Set(existing.map((x) => x?.id).filter(Boolean))
+    const merged = [...existing]
+    for (const item of eff.quickNotes) {
+      if (item && item.id && !seen.has(item.id)) {
+        merged.push(item)
+        seen.add(item.id)
+      }
+    }
+    writeLocalJsonArray('nvv_quick_notes_v1', merged)
+  }
+  if (Array.isArray(eff.todoItems) && eff.todoItems.length > 0) {
+    const existing = readLocalJsonArray('nvv_todo_items_v1')
+    const seen = new Set(existing.map((x) => x?.id).filter(Boolean))
+    const merged = [...existing]
+    for (const item of eff.todoItems) {
+      if (item && item.id && !seen.has(item.id)) {
+        merged.push(item)
+        seen.add(item.id)
+      }
+    }
+    writeLocalJsonArray('nvv_todo_items_v1', merged)
+  }
+  if (Array.isArray(eff.lanPolls) && eff.lanPolls.length > 0) {
+    const seen = new Set(state.lanPolls.map((p) => p?.id).filter(Boolean))
+    for (const p of eff.lanPolls) {
+      if (p && p.id && !seen.has(p.id)) {
+        state.lanPolls.push(p)
+        seen.add(p.id)
+      }
+    }
+    if (state.lanPolls.length > 30) state.lanPolls.length = 30
+    saveLanPolls()
+  }
+  if (Array.isArray(eff.favoriteTools) && eff.favoriteTools.length > 0) {
+    const existing = readLocalJsonArray('nvv_favorite_tools_v1')
+    const merged = Array.from(new Set([...existing, ...eff.favoriteTools].filter(Boolean)))
+    writeLocalJsonArray('nvv_favorite_tools_v1', merged)
+  }
+}
+
 async function exportBackupDataAsync() {
   if (typeof window !== 'undefined' && window.electronAPI?.exportChatStore && state.mode !== 'mock') {
     try {
@@ -3722,7 +4117,8 @@ async function exportBackupDataAsync() {
             contactRemarks: full.profile?.contactRemarks || toPlainData(state.contactRemarks),
             sessions: Array.isArray(full.sessions) ? full.sessions : [],
             messagesBySession: full.messagesBySession || {},
-            favoriteStickers: Array.isArray(full.favoriteStickers) ? full.favoriteStickers : []
+            favoriteStickers: Array.isArray(full.favoriteStickers) ? full.favoriteStickers : [],
+            efficiencyTools: exportEfficiencyToolsSnapshot()
           }
         }
       }
@@ -3752,7 +4148,8 @@ function exportBackupData() {
       contactRemarks: toPlainData(state.contactRemarks),
       sessions: toPlainData(state.sessions),
       messagesBySession: toPlainData(state.messagesBySession),
-      favoriteStickers: toPlainData(state.favoriteStickers)
+      favoriteStickers: toPlainData(state.favoriteStickers),
+      efficiencyTools: exportEfficiencyToolsSnapshot()
     }
   }
 }
@@ -3777,6 +4174,9 @@ async function importBackupData(backup, { silent = false } = {}) {
   }
   if (payload.contactRemarks && typeof payload.contactRemarks === 'object') {
     state.contactRemarks = { ...state.contactRemarks, ...payload.contactRemarks }
+  }
+  if (payload.efficiencyTools && typeof payload.efficiencyTools === 'object') {
+    mergeEfficiencyToolsBackup(payload.efficiencyTools)
   }
   const existingSessionMap = new Map(state.sessions.map((s) => [s.id, s]))
   for (const s of payload.sessions) {
@@ -3972,6 +4372,383 @@ function deleteLanPoll(pollId) {
   saveLanPolls()
 }
 
+let remoteSignalListener = null
+
+function setRemoteSignalListener(fn) {
+  remoteSignalListener = typeof fn === 'function' ? fn : null
+}
+
+function resetRemoteSessionState() {
+  window.electronAPI?.hideRemoteHostBar?.()
+  state.remoteSession = {
+    status: 'idle',
+    role: null,
+    sessionId: '',
+    peerId: '',
+    peerName: '',
+    allowControl: false,
+    incomingRequest: null
+  }
+}
+
+function requestRemoteControl(peer) {
+  if (!peer || !peer.id || String(peer.id).startsWith('ipmsg-')) {
+    showToast('仅支持向在线的内网Link同事发起远程协助')
+    return false
+  }
+  if (!peer.online) {
+    showToast('对方当前不在线')
+    return false
+  }
+  if (state.remoteSession.status !== 'idle') {
+    showToast('当前已有进行中的远程协助会话')
+    return false
+  }
+  const sessionId = `rc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+  state.remoteSession = {
+    status: 'requesting',
+    role: 'controller',
+    sessionId,
+    peerId: peer.id,
+    peerName: getContactDisplayName(peer),
+    allowControl: false,
+    incomingRequest: null
+  }
+  window.electronAPI?.sendLanEvent?.([peer.id], {
+    type: 'remote:request',
+    data: {
+      sessionId,
+      fromId: state.currentUser.id,
+      fromName: state.currentUser.name || '内网同事',
+      requestControl: true
+    }
+  })
+  showToast(`已向「${getContactDisplayName(peer)}」发送远程协助请求，等待对方确认...`)
+  return true
+}
+
+function inviteRemoteAssist(peer) {
+  if (!peer || !peer.id || String(peer.id).startsWith('ipmsg-')) {
+    showToast('仅支持邀请在线的内网Link同事协助本机')
+    return false
+  }
+  if (!peer.online) {
+    showToast('对方当前不在线')
+    return false
+  }
+  if (state.remoteSession.status !== 'idle') {
+    showToast('当前已有进行中的远程协助会话')
+    return false
+  }
+  const sessionId = `rc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+  state.remoteSession = {
+    status: 'requesting',
+    role: 'host',
+    sessionId,
+    peerId: peer.id,
+    peerName: getContactDisplayName(peer),
+    allowControl: true,
+    incomingRequest: null
+  }
+  window.electronAPI?.sendLanEvent?.([peer.id], {
+    type: 'remote:invite',
+    data: {
+      sessionId,
+      fromId: state.currentUser.id,
+      fromName: state.currentUser.name || '内网同事'
+    }
+  })
+  showToast(`已邀请「${getContactDisplayName(peer)}」协助操作本机，等待对方接受...`)
+  return true
+}
+
+async function acceptRemoteRequest({ allowControl = true } = {}) {
+  const req = state.remoteSession.incomingRequest
+  if (!req) return false
+  state.remoteSession.status = 'connecting'
+  state.remoteSession.allowControl = Boolean(allowControl)
+  state.remoteSession.incomingRequest = null
+  if (req.mode === 'invite') {
+    window.electronAPI?.sendLanEvent?.([req.fromId], {
+      type: 'remote:invite_accept',
+      data: { sessionId: req.sessionId, allowControl: Boolean(allowControl) }
+    })
+    return true
+  }
+  if (allowControl && window.electronAPI?.startRemoteControl) {
+    await window.electronAPI.startRemoteControl()
+  }
+  window.electronAPI?.showRemoteHostBar?.({
+    peerName: req.fromName || state.remoteSession.peerName || '同事',
+    allowControl: Boolean(allowControl)
+  })
+  window.electronAPI?.sendLanEvent?.([req.fromId], {
+    type: 'remote:accept',
+    data: { sessionId: req.sessionId, allowControl: Boolean(allowControl) }
+  })
+  return true
+}
+
+function rejectRemoteRequest() {
+  const req = state.remoteSession.incomingRequest
+  if (!req) return
+  window.electronAPI?.sendLanEvent?.([req.fromId], {
+    type: 'remote:reject',
+    data: { sessionId: req.sessionId, reason: '对方拒绝了远程协助请求' }
+  })
+  resetRemoteSessionState()
+}
+
+function sendRemoteSignal(type, data = {}) {
+  if (!state.remoteSession.peerId || !state.remoteSession.sessionId) return
+  window.electronAPI?.sendLanEvent?.([state.remoteSession.peerId], {
+    type,
+    data: { sessionId: state.remoteSession.sessionId, ...data }
+  })
+}
+
+async function toggleHostRemoteControl() {
+  if (state.remoteSession.role !== 'host' || !state.remoteSession.sessionId) return
+  const next = !state.remoteSession.allowControl
+  state.remoteSession.allowControl = next
+  if (next) {
+    await window.electronAPI?.startRemoteControl?.()
+  } else {
+    await window.electronAPI?.stopRemoteControl?.()
+  }
+  window.electronAPI?.updateRemoteHostBar?.({
+    peerName: state.remoteSession.peerName,
+    allowControl: next
+  })
+  sendRemoteSignal('remote:toggle_control', { allowControl: next })
+}
+
+function stopRemoteSession(notifyPeer = true) {
+  const sid = state.remoteSession.sessionId
+  const peerId = state.remoteSession.peerId
+  window.electronAPI?.stopRemoteControl?.()
+  remoteSignalListener?.({ type: 'remote:stop', data: { sessionId: sid } })
+  resetRemoteSessionState()
+  if (notifyPeer && sid && peerId) {
+    window.electronAPI?.sendLanEvent?.([peerId], {
+      type: 'remote:stop',
+      data: { sessionId: sid }
+    })
+  }
+}
+
+const activePopoutSessions = new Set()
+const focusedPopoutSessions = new Set()
+const popoutStaticVersionBySession = new Map()
+let popoutSyncTimer = null
+let popoutWatchStop = null
+let lastPopoutToastTs = 0
+
+function ensurePopoutWatcher() {
+  if (popoutWatchStop || isChatPopoutWindow || !isElectronEnv) return
+  popoutWatchStop = watch(
+    () => {
+      const sids = state.popoutSessionIds
+      return [
+        sids.length,
+        state.themeMode,
+        state.contacts.length,
+        state.favoriteStickers.length,
+        ...sids.map((sid) => {
+          const s = state.sessions.find((x) => x.id === sid)
+          const msgs = state.messagesBySession[sid]
+          const lastMsg = msgs && msgs.length ? msgs[msgs.length - 1] : null
+          return `${sid}:${msgs?.length || 0}:${lastMsg?.id || ''}:${lastMsg?.status || ''}:${lastMsg?.recalled ? 1 : 0}:${s?.updatedAt || 0}:${s?.announcement || ''}:${s?.name || ''}:${(s?.memberIds || []).length}:${(s?.groupFiles || []).length}:${Object.keys(state.typingBySession[sid] || {}).length}`
+        })
+      ]
+    },
+    () => {
+      schedulePopoutSync()
+    }
+  )
+}
+
+function stopPopoutWatcher() {
+  if (popoutWatchStop) {
+    popoutWatchStop()
+    popoutWatchStop = null
+  }
+}
+
+function buildPopoutStatePayload(sessionId, { forceFull = false } = {}) {
+  const session = state.sessions.find((s) => s.id === sessionId) || null
+  const payload = {
+    session: session ? toPlainData(session) : null,
+    messages: toPlainData(state.messagesBySession?.[sessionId] || []),
+    sessionHistoryMeta: toPlainData(state.sessionHistoryMeta?.[sessionId] || null),
+    typingUsers: toPlainData(state.typingBySession?.[sessionId] || null),
+    lastNudgeTs: state.lastNudgeTs,
+    lastNudgeTargetName: state.lastNudgeTargetName,
+    themeMode: state.themeMode
+  }
+  const staticKey = `${state.contacts.length}:${state.favoriteStickers.length}:${Object.keys(state.contactRemarks || {}).length}:${state.currentUser.name}:${state.currentUser.avatar}`
+  if (forceFull || popoutStaticVersionBySession.get(sessionId) !== staticKey) {
+    popoutStaticVersionBySession.set(sessionId, staticKey)
+    payload.contacts = toPlainData(state.contacts || [])
+    payload.currentUser = toPlainData(state.currentUser)
+    payload.contactRemarks = toPlainData(state.contactRemarks || {})
+    payload.favoriteStickers = toPlainData(state.favoriteStickers || [])
+  }
+  return payload
+}
+
+function schedulePopoutSync(targetSessionId = null) {
+  if (isChatPopoutWindow || !isElectronEnv || activePopoutSessions.size === 0) return
+  if (popoutSyncTimer) clearTimeout(popoutSyncTimer)
+  popoutSyncTimer = setTimeout(() => {
+    popoutSyncTimer = null
+    const ids = targetSessionId ? [targetSessionId] : Array.from(activePopoutSessions)
+    for (const sid of ids) {
+      if (!activePopoutSessions.has(sid)) continue
+      window.electronAPI?.syncChatPopoutState?.({
+        sessionId: sid,
+        patch: buildPopoutStatePayload(sid)
+      })
+    }
+  }, 50)
+}
+
+function applyPopoutStatePatch(sessionId, patch) {
+  if (!patch || !sessionId) return
+  if (patch.session) {
+    const idx = state.sessions.findIndex((s) => s.id === sessionId)
+    if (idx !== -1) {
+      state.sessions[idx] = patch.session
+    } else {
+      state.sessions = [patch.session]
+    }
+  }
+  if (Array.isArray(patch.messages)) {
+    state.messagesBySession[sessionId] = patch.messages
+  }
+  if (Array.isArray(patch.contacts)) {
+    state.contacts = patch.contacts
+  }
+  if (patch.currentUser) {
+    state.currentUser = { ...state.currentUser, ...patch.currentUser }
+  }
+  if (patch.contactRemarks) {
+    state.contactRemarks = patch.contactRemarks
+  }
+  if (Array.isArray(patch.favoriteStickers)) {
+    state.favoriteStickers = patch.favoriteStickers
+  }
+  if (patch.sessionHistoryMeta !== undefined && patch.sessionHistoryMeta !== null) {
+    state.sessionHistoryMeta[sessionId] = patch.sessionHistoryMeta
+  }
+  if (patch.typingUsers !== undefined) {
+    if (patch.typingUsers) {
+      state.typingBySession[sessionId] = patch.typingUsers
+    } else {
+      delete state.typingBySession[sessionId]
+    }
+  }
+  if (patch.themeMode !== undefined) {
+    state.themeMode = normalizeThemeMode(patch.themeMode)
+    applyThemeMode(state.themeMode, { persist: false })
+  }
+  if (patch.lastShakenAt) {
+    state.lastShakenAt = patch.lastShakenAt
+  }
+  if (patch.lastNudgeTs !== undefined) {
+    state.lastNudgeTs = patch.lastNudgeTs
+    state.lastNudgeTargetName = patch.lastNudgeTargetName || ''
+  }
+  if (patch.toast?.message && patch.toast.ts && patch.toast.ts > lastPopoutToastTs) {
+    lastPopoutToastTs = patch.toast.ts
+    showToast(patch.toast.message)
+  }
+  const active = state.sessions.find((s) => s.id === sessionId)
+  if (active && typeof document !== 'undefined') {
+    const title = getSessionTitle(active)
+    if (title) document.title = title
+  }
+}
+
+async function popoutChatSession(sessionId) {
+  if (!sessionId) return
+  try {
+    await selectSession(sessionId)
+    if (!isElectronEnv || !window.electronAPI?.openChatPopoutWindow) {
+      return
+    }
+    activePopoutSessions.add(sessionId)
+    ensurePopoutWatcher()
+    if (!state.popoutSessionIds.includes(sessionId)) {
+      state.popoutSessionIds = [...state.popoutSessionIds, sessionId]
+    }
+    if (state.activeSessionId === sessionId) {
+      state.activeSessionId = null
+    }
+    const session = state.sessions.find((s) => s.id === sessionId)
+    const title = session ? getSessionTitle(session) : '聊天窗口'
+    const res = await window.electronAPI.openChatPopoutWindow({
+      sessionId,
+      title,
+      initState: buildPopoutStatePayload(sessionId, { forceFull: true })
+    })
+    if (res && res.ok === false) {
+      activePopoutSessions.delete(sessionId)
+      state.popoutSessionIds = state.popoutSessionIds.filter((id) => id !== sessionId)
+      showToast(`打开独立窗口失败: ${res.error || '未知错误'}`)
+    }
+  } catch (err) {
+    activePopoutSessions.delete(sessionId)
+    state.popoutSessionIds = state.popoutSessionIds.filter((id) => id !== sessionId)
+    showToast(`打开独立窗口失败: ${err?.message || '未知错误'}`)
+  }
+}
+
+async function initChatPopoutWindowState(sessionId) {
+  if (!sessionId) return
+  state.activeNav = 'messages'
+  state.activeSessionId = sessionId
+  state.initialized = true
+  try {
+    const init = await window.electronAPI?.getChatPopoutInitState?.(sessionId)
+    if (init) {
+      applyPopoutStatePatch(sessionId, init)
+    }
+    window.electronAPI?.onChatPopoutStateUpdated?.((patch) => {
+      applyPopoutStatePatch(sessionId, patch)
+    })
+  } catch {
+    // ignore
+  }
+}
+
+function popoutAction(type, fn) {
+  if (!isChatPopoutWindow) return fn
+  return (...args) => {
+    const sourceSessionId = state.activeSessionId || ''
+    if (type === 'sendMessage') {
+      const payload = args[0] && typeof args[0] === 'object' ? args[0] : {}
+      return window.electronAPI?.dispatchChatPopoutAction?.({
+        type,
+        sourceSessionId,
+        args: toPlainData([payload, sourceSessionId])
+      })
+    }
+    if (type === 'addMembersToActiveSession') {
+      return window.electronAPI?.dispatchChatPopoutAction?.({
+        type,
+        sourceSessionId,
+        args: toPlainData([args[0], sourceSessionId])
+      })
+    }
+    return window.electronAPI?.dispatchChatPopoutAction?.({
+      type,
+      sourceSessionId,
+      args: toPlainData(args)
+    })
+  }
+}
+
 export function useImStore() {
   return {
     state,
@@ -3988,26 +4765,28 @@ export function useImStore() {
     dismissUpdateModal,
     initStore,
     initSettingsWindowState,
-    openSettings,
+    initChatPopoutWindowState,
+    popoutChatSession,
+    openSettings: popoutAction('openSettings', openSettings),
     openSupportModal,
     openChatFilesModal,
-    resendMessage,
+    resendMessage: popoutAction('resendMessage', resendMessage),
     retryInitStore,
     skipInitAndEnter,
     completeOnboarding,
     selectSession,
-    sendTypingStatus,
+    sendTypingStatus: popoutAction('sendTypingStatus', sendTypingStatus),
     setSessionDraft,
     getSessionDraft,
     openOrCreateDm,
     createGroupChat,
-    addMembersToActiveSession,
-    sendMessage,
-    forwardMessageToTargets,
-    forwardMessagesToTargets,
-    recallMessage,
-    deleteMessage,
-    togglePinGroupMessage,
+    addMembersToActiveSession: popoutAction('addMembersToActiveSession', addMembersToActiveSession),
+    sendMessage: popoutAction('sendMessage', sendMessage),
+    forwardMessageToTargets: popoutAction('forwardMessageToTargets', forwardMessageToTargets),
+    forwardMessagesToTargets: popoutAction('forwardMessagesToTargets', forwardMessagesToTargets),
+    recallMessage: popoutAction('recallMessage', recallMessage),
+    deleteMessage: popoutAction('deleteMessage', deleteMessage),
+    togglePinGroupMessage: popoutAction('togglePinGroupMessage', togglePinGroupMessage),
     updateProfile,
     applyServerSettings,
     lockScreen,
@@ -4015,7 +4794,7 @@ export function useImStore() {
     resetLocalCache,
     getContactById,
     getContactDisplayName,
-    setContactRemark,
+    setContactRemark: popoutAction('setContactRemark', setContactRemark),
     deleteFriend,
     pruneInactiveContacts,
     getPeerForDm,
@@ -4025,35 +4804,43 @@ export function useImStore() {
     getLastMessage,
     getMessagePreview,
     showToast,
-    addFavoriteSticker,
-    removeFavoriteSticker,
+    addFavoriteSticker: popoutAction('addFavoriteSticker', addFavoriteSticker),
+    removeFavoriteSticker: popoutAction('removeFavoriteSticker', removeFavoriteSticker),
     toggleMuteSession,
     toggleSessionUnread,
     toggleSessionPin,
     hideSession,
     clearSessionMessages,
     deleteSession,
-    clearSessionMention,
+    clearSessionMention: popoutAction('clearSessionMention', clearSessionMention),
     refreshNetworkAndPeers,
-    sendNudge,
-    removeMemberFromGroup,
-    dissolveGroup,
-    leaveGroup,
-    updateGroupAnnouncement,
-    updateGroupName,
+    sendNudge: popoutAction('sendNudge', sendNudge),
+    removeMemberFromGroup: popoutAction('removeMemberFromGroup', removeMemberFromGroup),
+    dissolveGroup: popoutAction('dissolveGroup', dissolveGroup),
+    leaveGroup: popoutAction('leaveGroup', leaveGroup),
+    updateGroupAnnouncement: popoutAction('updateGroupAnnouncement', updateGroupAnnouncement),
+    updateGroupName: popoutAction('updateGroupName', updateGroupName),
     createLanPoll,
     submitLanPollVote,
     closeLanPoll,
     deleteLanPoll,
-    uploadGroupFile,
-    downloadGroupFile,
-    deleteGroupFile,
-    requestGroupSync,
+    setRemoteSignalListener,
+    requestRemoteControl: popoutAction('requestRemoteControl', requestRemoteControl),
+    inviteRemoteAssist: popoutAction('inviteRemoteAssist', inviteRemoteAssist),
+    acceptRemoteRequest,
+    rejectRemoteRequest,
+    sendRemoteSignal,
+    toggleHostRemoteControl,
+    stopRemoteSession,
+    uploadGroupFile: popoutAction('uploadGroupFile', uploadGroupFile),
+    downloadGroupFile: popoutAction('downloadGroupFile', downloadGroupFile),
+    deleteGroupFile: popoutAction('deleteGroupFile', deleteGroupFile),
+    requestGroupSync: popoutAction('requestGroupSync', requestGroupSync),
     exportBackupData,
     exportBackupDataAsync,
     importBackupData,
     restoreFromDiskChatStore,
-    loadMoreSessionMessages,
+    loadMoreSessionMessages: popoutAction('loadMoreSessionMessages', loadMoreSessionMessages),
     addPendingImage,
     removePendingImage,
     clearPendingImages,
