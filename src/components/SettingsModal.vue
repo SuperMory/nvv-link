@@ -616,6 +616,14 @@
                 </div>
                 <input v-model="desktopCfg.enableTypingIndicator" type="checkbox" class="h-4 w-4 rounded text-[#2F7CF6]" />
               </label>
+
+              <label class="flex items-center justify-between border-t border-[#E5E6EB] pt-3 cursor-pointer">
+                <div>
+                  <div class="font-medium text-[#1F2329]">允许接收远程协助邀请</div>
+                  <div class="text-[11.5px] text-[#8F959E]">关闭后将自动拒收同事发来的远程控制或协助观看请求，保护桌面隐私</div>
+                </div>
+                <input v-model="desktopCfg.enableRemoteAssistReceive" type="checkbox" class="h-4 w-4 rounded text-[#2F7CF6]" />
+              </label>
             </div>
           </template>
 
@@ -817,173 +825,288 @@
 
           <!-- Tab: 关于 -->
           <template v-else-if="activeTab === 'about'">
-            <!-- Centered Brand Hero Section -->
-            <div class="flex flex-col items-center text-center rounded-[8px] border border-[#E5E6EB] bg-gradient-to-b from-[#F7FAFF] to-[#FFFFFF] px-5 py-6 space-y-2.5">
-              <img
-                :src="appIconUrl"
-                alt="内网Link"
-                class="h-16 w-16 drop-shadow-md"
-              />
-              <div class="flex items-center gap-2 pt-1">
-                <span class="text-[17px] font-semibold text-[#1F2329]">内网Link (nvv-link)</span>
-                <span class="rounded bg-[#EEF5FF] px-2 py-0.5 font-mono text-[11.5px] font-medium text-[#2F7CF6]">
-                  v{{ desktopInfo.version || '1.0.0' }}
-                </span>
-              </div>
-              <div class="text-[12px] text-[#5C6B7F]">轻量级企业内网即时通讯桌面客户端</div>
-              <p class="max-w-[440px] text-[12px] leading-[1.65] text-[#8F959E]">
-                专为企业局域网与国产统信 UOS / Windows 桌面环境打造，开箱即用、无需部署中心服务器，支持点对点高效沟通、Snipaste 风格高清截图与飞鸽传书互通。
-              </p>
-              <div class="flex items-center gap-2.5 pt-1">
-                <button
-                  type="button"
-                  :disabled="checkingUpdate"
-                  class="rounded-[5px] bg-[#2F7CF6] px-3.5 py-1.5 text-[12px] text-white hover:bg-[#246BE0] disabled:opacity-50 transition shadow-sm"
-                  @click="handleCheckUpdate"
-                >
-                  {{ checkingUpdate ? '检查中...' : '检查更新' }}
-                </button>
-                <button
-                  type="button"
-                  class="rounded-[5px] border border-[#E5E6EB] bg-white px-3.5 py-1.5 text-[12px] text-[#5C6B7F] hover:bg-[#F5F6F7] transition"
-                  @click="openGuide"
-                >
-                  查看功能引导
-                </button>
-              </div>
-              <label v-if="isElectron" class="flex items-center gap-2 pt-1 text-[11.5px] text-[#5C6B7F] cursor-pointer">
-                <input v-model="desktopCfg.autoCheckUpdate" type="checkbox" class="h-3.5 w-3.5 rounded text-[#2F7CF6]" />
-                <span>自动低频检查更新（每日最多一次，纯内网环境静默跳过）</span>
-              </label>
-            </div>
+            <div class="space-y-3.5">
+              <!-- Section 1: Compact Horizontal Brand & Actions Card -->
+              <div class="rounded-[8px] border border-[#EBEEF5] bg-white p-4 space-y-3">
+                <div class="flex items-center gap-3.5">
+                  <img
+                    :src="appIconUrl"
+                    alt="内网Link"
+                    class="h-14 w-14 shrink-0 rounded-[12px] border border-[#EBEEF5] object-cover"
+                  />
+                  <div class="min-w-0 space-y-1">
+                    <div class="flex items-center gap-2">
+                      <span class="text-[15.5px] font-semibold text-[#1F2329]">内网Link</span>
+                      <span class="rounded bg-[#E8F3FF] px-2 py-0.5 font-mono text-[11px] font-medium text-[#1677FF]">
+                        v{{ desktopInfo.version || '1.2.11' }}
+                      </span>
+                    </div>
+                    <div class="text-[12px] text-[#8F959E]">轻量级纯局域网直连即时通讯客户端</div>
+                  </div>
+                </div>
 
-            <!-- Update Banner if new version found -->
-            <div
-              v-if="state.updateInfo?.hasUpdate"
-              class="rounded-[6px] border border-amber-200 bg-amber-50 p-3.5 text-[12px] space-y-2"
-            >
-              <div class="flex items-center justify-between gap-2">
-                <span class="font-semibold text-amber-900">
-                  发现新版本 v{{ state.updateInfo.latestVersion }}（{{ state.updateInfo.source === 'gitee' ? 'Gitee' : 'GitHub' }}）
-                </span>
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
                   <button
-                    v-if="hasUnreadUpdate"
                     type="button"
-                    class="text-[11px] text-amber-700 hover:underline"
-                    @click="handleIgnoreUpdate(state.updateInfo.latestVersion)"
+                    :disabled="checkingUpdate"
+                    class="rounded-[5px] bg-[#2F7CF6] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[#246BE0] disabled:opacity-50 transition"
+                    @click="handleCheckUpdate"
                   >
-                    忽略此版本
+                    {{ checkingUpdate ? '检查中...' : '检查更新' }}
                   </button>
-                  <a
-                    :href="state.updateInfo.url"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="rounded bg-[#2F7CF6] px-2.5 py-1 text-[11.5px] text-white hover:bg-[#246BE0] transition"
+                  <button
+                    v-if="isElectron"
+                    type="button"
+                    class="rounded-[5px] border border-[#E5E6EB] bg-[#F7F8FA] px-3 py-1.5 text-[12px] text-[#4E5969] hover:bg-[#EEF0F4] transition"
+                    @click="openWhatsNew"
                   >
-                    前往下载
-                  </a>
+                    版本更新说明
+                  </button>
+                  <button
+                    type="button"
+                    class="rounded-[5px] border border-[#E5E6EB] bg-[#F7F8FA] px-3 py-1.5 text-[12px] text-[#4E5969] hover:bg-[#EEF0F4] transition"
+                    @click="openGuide"
+                  >
+                    查看功能引导
+                  </button>
+                  <button
+                    v-if="isElectron"
+                    type="button"
+                    class="rounded-[5px] border border-[#E5E6EB] bg-[#F7F8FA] px-3 py-1.5 text-[12px] text-[#4E5969] hover:bg-[#EEF0F4] transition"
+                    @click="openLogExportModal"
+                  >
+                    导出日志
+                  </button>
+                </div>
+
+                <label v-if="isElectron" class="flex items-center gap-2 text-[11.5px] text-[#8F959E] cursor-pointer">
+                  <input v-model="desktopCfg.autoCheckUpdate" type="checkbox" class="h-3.5 w-3.5 rounded text-[#2F7CF6]" />
+                  <span>自动低频检查更新（纯内网静默跳过）</span>
+                </label>
+              </div>
+
+              <!-- Update Banner if new version found -->
+              <div
+                v-if="state.updateInfo?.hasUpdate"
+                class="rounded-[8px] border border-amber-200 bg-amber-50 p-3 text-[12px] space-y-1.5"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-semibold text-amber-900">
+                    发现新版本 v{{ state.updateInfo.latestVersion }}（{{ state.updateInfo.source === 'gitee' ? 'Gitee' : 'GitHub' }}）
+                  </span>
+                  <div class="flex items-center gap-2">
+                    <button
+                      v-if="hasUnreadUpdate"
+                      type="button"
+                      class="text-[11px] text-amber-700 hover:underline"
+                      @click="handleIgnoreUpdate(state.updateInfo.latestVersion)"
+                    >
+                      忽略此版本
+                    </button>
+                    <a
+                      :href="state.updateInfo.url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="rounded bg-[#2F7CF6] px-2.5 py-1 text-[11.5px] text-white hover:bg-[#246BE0] transition"
+                    >
+                      前往下载
+                    </a>
+                  </div>
+                </div>
+                <div v-if="state.updateInfo.notes" class="max-h-24 overflow-y-auto pr-1">
+                  <ReleaseNotesView :notes="state.updateInfo.notes" compact />
                 </div>
               </div>
-              <div v-if="state.updateInfo.notes" class="max-h-32 overflow-y-auto pr-1">
-                <ReleaseNotesView :notes="state.updateInfo.notes" compact />
+
+              <!-- Section 2: Minimal Open Source & Feedback Card -->
+              <div class="rounded-[8px] border border-[#EBEEF5] bg-white p-4 space-y-2.5 text-[12px]">
+                <div class="flex items-center justify-between">
+                  <div class="text-[12.5px] font-semibold text-[#1F2329]">开源仓库与反馈</div>
+                  <span class="rounded bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10.5px] font-medium text-amber-700">
+                    ⭐ 欢迎 Star 与提 Issues
+                  </span>
+                </div>
+
+                <div class="divide-y divide-[#F2F3F5] rounded-[6px] border border-[#EBEEF5] bg-[#F7F8FA]">
+                  <div class="flex items-center justify-between gap-3 px-3 py-2.5">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <svg class="h-4 w-4 shrink-0 text-[#1F2329]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
+                      </svg>
+                      <span class="font-medium text-[#1F2329]">GitHub</span>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <a
+                        href="https://github.com/moryHub/nvv-link"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-700 hover:bg-amber-100 transition"
+                      >
+                        ⭐ 去 Star
+                      </a>
+                      <a
+                        href="https://github.com/moryHub/nvv-link/issues/new"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="inline-flex items-center gap-1 rounded border border-[#2F7CF6]/30 bg-[#EEF5FF] px-2.5 py-1 text-[11px] font-medium text-[#2F7CF6] hover:bg-[#DFEBFB] transition"
+                      >
+                        💬 提 Issue
+                      </a>
+                    </div>
+                  </div>
+
+                  <div class="flex items-center justify-between gap-3 px-3 py-2.5">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <svg class="h-4 w-4 shrink-0 text-[#C71D23]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M11.984 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.016 0zm6.09 5.333c.328 0 .593.266.592.593v1.482a.594.594 0 0 1-.593.592H9.777c-.982 0-1.778.796-1.778 1.778v5.63c0 .327.266.592.593.592h5.63c.982 0 1.778-.796 1.778-1.778v-.296a.593.593 0 0 0-.592-.593h-4.15a.592.592 0 0 1-.592-.592v-1.482a.593.593 0 0 1 .593-.592h6.815c.327 0 .593.265.593.592v3.408a4 4 0 0 1-4 4H5.926a.593.593 0 0 1-.593-.593V9.778a4.444 4.444 0 0 1 4.445-4.444h8.296z" />
+                      </svg>
+                      <span class="font-medium text-[#1F2329]">Gitee</span>
+                      <span class="rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] text-emerald-700">
+                        国内镜像
+                      </span>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <a
+                        href="https://gitee.com/moryHub/nvv-link"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-700 hover:bg-amber-100 transition"
+                      >
+                        ⭐ 去 Star
+                      </a>
+                      <a
+                        href="https://gitee.com/moryHub/nvv-link/issues/new"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="inline-flex items-center gap-1 rounded border border-[#2F7CF6]/30 bg-[#EEF5FF] px-2.5 py-1 text-[11px] font-medium text-[#2F7CF6] hover:bg-[#DFEBFB] transition"
+                      >
+                        💬 提 Issue
+                      </a>
+                    </div>
+                  </div>
+
+                  <div class="flex items-center justify-between gap-3 px-3 py-2.5">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <svg class="h-4 w-4 shrink-0 text-[#2F7CF6]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="10" />
+                        <path d="M2 12h20" />
+                        <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+                      </svg>
+                      <span class="font-medium text-[#1F2329]">官方网站</span>
+                      <span class="font-mono text-[11.5px] text-[#8F959E]">moryhub.com</span>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <a
+                        href="https://moryhub.com"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="inline-flex items-center gap-1 rounded border border-[#2F7CF6]/30 bg-[#EEF5FF] px-2.5 py-1 text-[11px] font-medium text-[#2F7CF6] hover:bg-[#DFEBFB] transition"
+                      >
+                        访问官网
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Section 3: Minimal Single-line Footer -->
+              <div class="pt-0.5 text-center text-[11.5px] text-[#8F959E]">
+                作者：Mory &lt;mory88@126.com&gt; · 开源协议：AGPL-3.0
               </div>
             </div>
 
-            <!-- Core Features -->
-            <div class="rounded-[6px] border border-[#E5E6EB] bg-[#F7F8FA] p-4 space-y-2">
-              <div class="text-[12.5px] font-semibold text-[#1F2329]">核心功能</div>
-              <ul class="list-disc pl-4 text-[12px] leading-[1.65] text-[#4E5969] space-y-1">
-                <li>免服务器局域网自动发现与直连通讯（UDP 广播 + 单播扫段 + 简化白名单网段）</li>
-                <li>微信式分片增量本地存储，独立媒体目录与按需加载，长时运行低内存占用</li>
-                <li>单聊与群聊（群公告、群主管理、逐条/合并转发、引用、撤回重编、@提醒、已读回执）</li>
-                <li>兼容飞鸽传书 / 飞秋 / 内网通（2425 端口）双向文字与文件互通</li>
-                <li>Snipaste 风格 1:1 高清截屏标注、放大镜取色与桌面置顶贴图</li>
-                <li>局域网点对点远程协助（支持请求控制或邀请协助，可选「可看可操作」或「仅观看」，随时暂停或断开）</li>
-                <li>支持浅色 / 深色模式与跟随系统外观切换，单个彩色 Emoji 消息支持轻量微动效展示</li>
-                <li>趣味互动（拍一拍碎屏特效、整窗抖动）、锁屏保护与多图独立预览窗口</li>
-              </ul>
-            </div>
+            <!-- Log Export Modal -->
+            <div
+              v-if="showLogExportModal"
+              class="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 p-4"
+              @click.self="showLogExportModal = false"
+            >
+              <div class="w-full max-w-[420px] rounded-[10px] border border-[#E5E6EB] bg-white shadow-2xl overflow-hidden text-[12px]">
+                <div class="flex items-center justify-between border-b border-[#E5E6EB] px-4 py-3">
+                  <div class="flex items-center gap-2">
+                    <span class="text-[14px] font-semibold text-[#1F2329]">导出日志</span>
+                    <span class="rounded bg-[#F7F8FA] border border-[#E5E6EB] px-2 py-0.5 text-[10.5px] text-[#8F959E]">
+                      <template v-if="logSummary && logSummary.fileCount > 0">
+                        共 {{ logSummary.fileCount }} 天 · {{ formatBytes(logSummary.totalBytes) }}
+                      </template>
+                      <template v-else>暂无日志</template>
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    class="rounded p-1 text-[#8F959E] hover:bg-[#F5F6F7] hover:text-[#1F2329]"
+                    @click="showLogExportModal = false"
+                  >
+                    <X class="h-4 w-4" />
+                  </button>
+                </div>
 
-            <!-- Open Source Repositories -->
-            <div class="rounded-[6px] border border-[#E5E6EB] bg-[#F7F8FA] p-4 space-y-3 text-[12px]">
-              <div class="flex items-center justify-between">
-                <div class="text-[12.5px] font-semibold text-[#1F2329]">开源地址与反馈</div>
-                <span class="rounded bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10.5px] font-medium text-amber-700">
-                  ⭐ 欢迎 Star 与提 Issues
-                </span>
-              </div>
-              <div class="rounded-[5px] border border-[#DCE6F7] bg-[#F3F8FF] px-3 py-2 text-[11.5px] leading-[1.6] text-[#334155]">
-                如果 <strong class="text-[#1F2329]">内网Link</strong> 提升了您的内网沟通效率，欢迎前往仓库点亮一颗 <strong class="text-amber-600">Star ⭐</strong> 支持持续更新；若遇到异常或有新功能想法，欢迎随时提交 <strong class="text-[#2F7CF6]">Issue 意见反馈</strong>！
-              </div>
-              <div class="flex flex-col gap-2">
-                <div class="flex items-center justify-between gap-2 rounded bg-white border border-[#E5E6EB] px-3 py-2">
-                  <div class="flex items-center gap-2 min-w-0">
-                    <span class="text-[#8F959E] w-12 shrink-0 font-medium">GitHub</span>
-                    <a
-                      href="https://github.com/moryHub/nvv-link"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="text-[#2F7CF6] hover:underline truncate"
-                    >
-                      https://github.com/moryHub/nvv-link
-                    </a>
+                <div class="p-4 space-y-3.5">
+                  <div class="rounded-[6px] border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11.5px] leading-[1.6] text-emerald-800">
+                    日志仅包含应用运行状态、网络诊断与异常堆栈，<strong>不包含聊天内容、密码等任何敏感信息</strong>，可放心贴到 GitHub / Gitee Issue 中，方便作者快速定位问题。
                   </div>
-                  <div class="flex items-center gap-1.5 shrink-0">
-                    <a
-                      href="https://github.com/moryHub/nvv-link"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 hover:bg-amber-100 transition"
-                    >
-                      ⭐ 去 Star
-                    </a>
-                    <a
-                      href="https://github.com/moryHub/nvv-link/issues/new"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="inline-flex items-center gap-1 rounded border border-[#2F7CF6]/30 bg-[#EEF5FF] px-2 py-0.5 text-[11px] font-medium text-[#2F7CF6] hover:bg-[#DFEBFB] transition"
-                    >
-                      💬 提 Issue
-                    </a>
+
+                  <div class="space-y-2">
+                    <div class="text-[12px] font-medium text-[#1F2329]">选择需要下载的时间范围</div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <button
+                        v-for="opt in logRangeOptions"
+                        :key="opt.id"
+                        type="button"
+                        :class="
+                          logRangePreset === opt.id
+                            ? 'border-[#1677FF] bg-[#E8F3FF] text-[#1677FF] font-medium'
+                            : 'border-[#E5E6EB] bg-white text-[#5C6B7F] hover:bg-[#F5F6F7]'
+                        "
+                        class="rounded-[5px] border px-2.5 py-1 text-[11.5px] transition"
+                        @click="selectLogRange(opt.id)"
+                      >
+                        {{ opt.label }}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div v-if="logRangePreset === 'custom'" class="flex items-center gap-2">
+                    <input
+                      v-model="logStartDate"
+                      type="date"
+                      class="flex-1 rounded-[5px] border border-[#E5E6EB] bg-white px-2.5 py-1.5 text-[12px] text-[#1F2329]"
+                    />
+                    <span class="text-[#8F959E]">至</span>
+                    <input
+                      v-model="logEndDate"
+                      type="date"
+                      class="flex-1 rounded-[5px] border border-[#E5E6EB] bg-white px-2.5 py-1.5 text-[12px] text-[#1F2329]"
+                    />
                   </div>
                 </div>
-                <div class="flex items-center justify-between gap-2 rounded bg-white border border-[#E5E6EB] px-3 py-2">
-                  <div class="flex items-center gap-2 min-w-0">
-                    <span class="text-[#8F959E] w-12 shrink-0 font-medium">Gitee</span>
-                    <a
-                      href="https://gitee.com/moryHub/nvv-link"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="text-[#2F7CF6] hover:underline truncate"
+
+                <div class="flex items-center justify-between border-t border-[#E5E6EB] bg-[#F7F8FA] px-4 py-3">
+                  <button
+                    type="button"
+                    class="text-[11.5px] text-[#5C6B7F] hover:text-[#1F2329] hover:underline"
+                    @click="handleOpenLogsDir"
+                  >
+                    打开日志目录
+                  </button>
+                  <div class="flex items-center gap-2">
+                    <button
+                      type="button"
+                      class="rounded-[5px] border border-[#E5E6EB] bg-white px-3 py-1.5 text-[12px] text-[#5C6B7F] hover:bg-[#F5F6F7]"
+                      @click="showLogExportModal = false"
                     >
-                      https://gitee.com/moryHub/nvv-link
-                    </a>
-                  </div>
-                  <div class="flex items-center gap-1.5 shrink-0">
-                    <a
-                      href="https://gitee.com/moryHub/nvv-link"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 hover:bg-amber-100 transition"
+                      取消
+                    </button>
+                    <button
+                      type="button"
+                      :disabled="exportingLogs || !logSummary?.fileCount"
+                      class="rounded-[5px] bg-[#2F7CF6] px-3.5 py-1.5 text-[12px] font-medium text-white hover:bg-[#246BE0] disabled:opacity-50 transition"
+                      @click="handleExportLogs"
                     >
-                      ⭐ 去 Star
-                    </a>
-                    <a
-                      href="https://gitee.com/moryHub/nvv-link/issues/new"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="inline-flex items-center gap-1 rounded border border-[#2F7CF6]/30 bg-[#EEF5FF] px-2 py-0.5 text-[11px] font-medium text-[#2F7CF6] hover:bg-[#DFEBFB] transition"
-                    >
-                      💬 提 Issue
-                    </a>
+                      {{ exportingLogs ? '下载中...' : '下载日志 (.zip)' }}
+                    </button>
                   </div>
                 </div>
-              </div>
-              <div class="border-t border-[#E5E6EB] pt-2.5 text-[11.5px] text-[#8F959E] space-y-1">
-                <div>作者：Mory &lt;mory88@126.com&gt;</div>
-                <div>开源协议：AGPL-3.0（传染性开源协议，修改或提供网络服务须同步开源并保留原作者署名）</div>
-                <div>运行平台：{{ desktopInfo.platform }} ({{ desktopInfo.arch }}) · Vue 3 · Electron</div>
               </div>
             </div>
           </template>
@@ -1303,6 +1426,10 @@ onMounted(async () => {
     syncFormFromState()
     refreshDesktopSettings()
   }
+  if (activeTab.value === 'about') {
+    selectLogRange(logRangePreset.value)
+    refreshLogSummary()
+  }
 })
 
 watch(
@@ -1326,6 +1453,109 @@ const probeTargetIp = ref('')
 const chatStoreStatus = ref(null)
 const importFileInputRef = ref(null)
 const showAvatarPicker = ref(false)
+const showLogExportModal = ref(false)
+const logSummary = ref(null)
+const logRangePreset = ref('7d')
+const logStartDate = ref('')
+const logEndDate = ref('')
+const exportingLogs = ref(false)
+const logRangeOptions = [
+  { id: 'today', label: '今天' },
+  { id: '3d', label: '最近 3 天' },
+  { id: '7d', label: '最近 7 天' },
+  { id: 'all', label: '全部日志' },
+  { id: 'custom', label: '自定义时段' }
+]
+
+function formatDateInput(date) {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+function selectLogRange(preset) {
+  logRangePreset.value = preset
+  const now = new Date()
+  const todayStr = formatDateInput(now)
+  if (preset === 'today') {
+    logStartDate.value = todayStr
+    logEndDate.value = todayStr
+  } else if (preset === '3d') {
+    const start = new Date(now.getTime() - 2 * 86400 * 1000)
+    logStartDate.value = formatDateInput(start)
+    logEndDate.value = todayStr
+  } else if (preset === '7d') {
+    const start = new Date(now.getTime() - 6 * 86400 * 1000)
+    logStartDate.value = formatDateInput(start)
+    logEndDate.value = todayStr
+  } else if (preset === 'all') {
+    logStartDate.value = ''
+    logEndDate.value = ''
+  } else if (!logStartDate.value || !logEndDate.value) {
+    const start = new Date(now.getTime() - 6 * 86400 * 1000)
+    logStartDate.value = formatDateInput(start)
+    logEndDate.value = todayStr
+  }
+}
+
+async function refreshLogSummary() {
+  if (!window.electronAPI?.getLogSummary) return
+  try {
+    logSummary.value = await window.electronAPI.getLogSummary()
+  } catch {}
+}
+
+async function handleExportLogs() {
+  if (!window.electronAPI?.exportLogs || exportingLogs.value) return
+  if (logRangePreset.value === 'custom' && logStartDate.value && logEndDate.value && logStartDate.value > logEndDate.value) {
+    showToast('开始日期不能晚于结束日期')
+    return
+  }
+  exportingLogs.value = true
+  try {
+    const res = await window.electronAPI.exportLogs({
+      startDate: logRangePreset.value === 'all' ? '' : logStartDate.value,
+      endDate: logRangePreset.value === 'all' ? '' : logEndDate.value
+    })
+    if (res?.ok) {
+      showToast(`已导出 ${res.fileCount} 个日志文件`)
+      showLogExportModal.value = false
+    } else if (!res?.canceled) {
+      showToast(res?.error || '日志导出失败')
+    }
+  } finally {
+    exportingLogs.value = false
+  }
+}
+
+function openLogExportModal() {
+  selectLogRange(logRangePreset.value)
+  refreshLogSummary()
+  showLogExportModal.value = true
+}
+
+async function handleOpenLogsDir() {
+  await window.electronAPI?.openLogsDir?.()
+}
+
+function openWhatsNew() {
+  window.electronAPI?.openWhatsNewWindow?.(desktopInfo.value?.version || '')
+}
+
+function formatBytes(bytes) {
+  const n = Number(bytes) || 0
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`
+}
+
+watch(activeTab, (tab) => {
+  if (tab === 'about') {
+    selectLogRange(logRangePreset.value)
+    refreshLogSummary()
+  }
+})
 
 const tabs = [
   { id: 'profile', label: '个人名片', icon: User },
@@ -1384,18 +1614,46 @@ const compatMatrix = [
     detail: '群公告、群文件、@提醒、置顶仅限内网Link客户端之间使用'
   },
   {
+    feature: '自定义表情 / GIF',
+    nvv: '✓ 完整支持',
+    ipmsg: '△ 图片附件',
+    ipmsgClass: 'bg-sky-50 text-sky-700',
+    detail: '支持动图收藏、悬浮放大预览与无边框直发；对 IPMsg 按图片附件发送'
+  },
+  {
+    feature: '逐条 / 合并转发',
+    nvv: '✓ 完整支持',
+    ipmsg: '✕ 不支持',
+    ipmsgClass: 'bg-slate-100 text-slate-500',
+    detail: '多选逐条或合并聊天记录转发仅限内网Link客户端之间使用'
+  },
+  {
     feature: '撤回 / 已读回执',
     nvv: '✓ 完整支持',
     ipmsg: '△ 仅送达回执',
     ipmsgClass: 'bg-amber-50 text-amber-700',
-    detail: 'IPMsg 协议无消息撤回指令，仅支持基础接收确认 ACK'
+    detail: '原生支持 2 分钟消息撤回与 5 秒拍一拍静默撤回；IPMsg 仅支持基础 ACK'
   },
   {
     feature: '抖动 / 拍一拍',
     nvv: '✓ 完整支持',
     ipmsg: '△ 文字提示',
     ipmsgClass: 'bg-amber-50 text-amber-700',
-    detail: '窗口抖动对 IPMsg 转为文本提醒，碎屏动画仅原生支持'
+    detail: '窗口抖动对 IPMsg 转为文本提醒，头像晃动与碎屏动画仅原生支持'
+  },
+  {
+    feature: '局域网远程协助',
+    nvv: '✓ 完整支持',
+    ipmsg: '✕ 不支持',
+    ipmsgClass: 'bg-slate-100 text-slate-500',
+    detail: '支持请求控制/邀请协助、仅观看与控制切换及顶部悬浮条（仅限内网Link）'
+  },
+  {
+    feature: '局域网投票协同',
+    nvv: '✓ 完整支持',
+    ipmsg: '✕ 不支持',
+    ipmsgClass: 'bg-slate-100 text-slate-500',
+    detail: '效率工具支持发起单选/多选局域网投票并实时统计（仅限内网Link）'
   },
   {
     feature: '编码与跨网段',
@@ -1436,6 +1694,7 @@ const desktopCfg = reactive({
   enableTrayFlash: true,
   enableWindowShake: true,
   enableTypingIndicator: true,
+  enableRemoteAssistReceive: true,
   enableNudgeAnimation: true,
   enableScreenCrackNudge: true,
   bindInterface: '0.0.0.0',
@@ -1842,6 +2101,7 @@ async function saveAll() {
         desktopFlags: {
           lockPassword: desktopCfg.lockPassword || '',
           enableTypingIndicator: desktopCfg.enableTypingIndicator !== false,
+          enableRemoteAssistReceive: desktopCfg.enableRemoteAssistReceive !== false,
           autoCheckUpdate: desktopCfg.autoCheckUpdate !== false,
           autoDeleteInactiveFriends: Boolean(desktopCfg.autoDeleteInactiveFriends),
           autoDeleteInactiveDays: desktopCfg.autoDeleteInactiveDays,
@@ -1860,6 +2120,7 @@ async function saveAll() {
     updateProfile(profilePayload)
     state.lockPassword = desktopCfg.lockPassword || ''
     state.enableTypingIndicator = desktopCfg.enableTypingIndicator !== false
+    state.enableRemoteAssistReceive = desktopCfg.enableRemoteAssistReceive !== false
     state.autoDeleteInactiveFriends = Boolean(desktopCfg.autoDeleteInactiveFriends)
     state.autoDeleteInactiveDays = desktopCfg.autoDeleteInactiveDays
     if (Array.isArray(desktopCfg.navPanelItems)) {

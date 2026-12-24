@@ -28,6 +28,7 @@ const { IpmsgCompatEngine } = require('./ipmsgCompat.cjs')
 const chatStorageV2 = require('./chatStorageV2.cjs')
 const { resolveSafeChildPath, sanitizeFilename } = require('./pathSecurity.cjs')
 const remoteControl = require('./remoteControl.cjs')
+const { appLogger, formatLocalDate } = require('./logger.cjs')
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -103,6 +104,7 @@ const DEFAULT_DESKTOP_CONFIG = {
   enableNudgeAnimation: true,
   enableScreenCrackNudge: true,
   enableTypingIndicator: true,
+  enableRemoteAssistReceive: true,
   autoStartServer: false,
   bindInterface: '0.0.0.0',
   serverPort: 3001,
@@ -120,6 +122,7 @@ const DEFAULT_DESKTOP_CONFIG = {
   autoCheckUpdate: true,
   lastVersionCheckAt: 0,
   ignoredUpdateVersion: '',
+  lastSeenWhatsNewVersion: '',
   lastUserProfile: null,
   autoDeleteInactiveFriends: false,
   autoDeleteInactiveDays: 30
@@ -467,6 +470,12 @@ function registerGlobalHotkeys() {
     const accel = desktopConfig.screenshotHotkey.replace(/Ctrl/gi, 'CommandOrControl')
     try {
       globalShortcut.register(accel, async () => {
+        const focusedWin = BrowserWindow.getFocusedWindow()
+        const isChatWinFocused =
+          Boolean(focusedWin && !focusedWin.isDestroyed()) &&
+          (focusedWin === mainWindow || [...chatPopoutWindows.values()].includes(focusedWin))
+        screenshotPasteToDraftOnConfirm = isChatWinFocused
+        screenshotTargetWebContents = isChatWinFocused ? focusedWin.webContents : null
         await captureAndSendScreenshot()
       })
     } catch (err) {
@@ -780,6 +789,7 @@ let latestUpdateInfo = null
 const chatPopoutWindows = new Map()
 const popoutInitStates = new Map()
 let screenshotTargetWebContents = null
+let screenshotPasteToDraftOnConfirm = false
 
 function openChatPopoutWindow(payload = {}) {
   const sessionId = String(payload?.sessionId || '').trim()
@@ -923,6 +933,77 @@ function openUpdateWindow(info = null) {
   }, 800)
   updateWindow.on('closed', () => {
     updateWindow = null
+  })
+  return { ok: true }
+}
+
+let whatsNewWindow = null
+
+function markWhatsNewSeen(version) {
+  const ver = String(version || app.getVersion() || '').trim()
+  if (!ver) return
+  if (desktopConfig.lastSeenWhatsNewVersion !== ver) {
+    desktopConfig.lastSeenWhatsNewVersion = ver
+    saveDesktopConfig()
+  }
+}
+
+function openWhatsNewWindow(version = '') {
+  const ver = String(version || app.getVersion() || '').trim()
+  if (whatsNewWindow && !whatsNewWindow.isDestroyed()) {
+    if (whatsNewWindow.isMinimized()) whatsNewWindow.restore()
+    whatsNewWindow.show()
+    whatsNewWindow.focus()
+    return { ok: true }
+  }
+  whatsNewWindow = new BrowserWindow({
+    width: 560,
+    height: 620,
+    minWidth: 460,
+    minHeight: 420,
+    center: true,
+    frame: false,
+    resizable: true,
+    minimizable: true,
+    maximizable: false,
+    backgroundColor: '#FFFFFF',
+    icon: resolveIconPath(process.platform === 'win32' ? 'icon.ico' : '256x256.png') || getTrayImage(),
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  })
+  whatsNewWindow.setMenuBarVisibility(false)
+  whatsNewWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url && /^https?:\/\//i.test(url)) {
+      shell.openExternal(url).catch(() => {})
+    }
+    return { action: 'deny' }
+  })
+  const searchStr = `?window=whats-new&version=${encodeURIComponent(ver)}`
+  if (isDev && process.env.VITE_DEV_SERVER_URL) {
+    whatsNewWindow.loadURL(`${process.env.VITE_DEV_SERVER_URL}${searchStr}`)
+  } else if (isDev) {
+    whatsNewWindow.loadURL(`http://localhost:5173${searchStr}`)
+  } else {
+    whatsNewWindow.loadFile(path.join(__dirname, '../dist/index.html'), { search: searchStr })
+  }
+  whatsNewWindow.once('ready-to-show', () => {
+    if (whatsNewWindow && !whatsNewWindow.isDestroyed()) {
+      whatsNewWindow.show()
+      whatsNewWindow.focus()
+    }
+  })
+  setTimeout(() => {
+    if (whatsNewWindow && !whatsNewWindow.isDestroyed() && !whatsNewWindow.isVisible()) {
+      whatsNewWindow.show()
+    }
+  }, 800)
+  whatsNewWindow.on('closed', () => {
+    markWhatsNewSeen(ver)
+    whatsNewWindow = null
   })
   return { ok: true }
 }
@@ -1232,15 +1313,20 @@ ipcMain.on('screenshot:crop-confirm', (_event, croppedDataUrl) => {
     } catch {
       // ignore clipboard write errors
     }
-    const storedUrl = chatStorageV2.externalizeDataUrl(croppedDataUrl, getChatStoreScanDirs())
+    const shouldPasteToDraft = screenshotPasteToDraftOnConfirm
     const target =
       screenshotTargetWebContents && !screenshotTargetWebContents.isDestroyed()
         ? screenshotTargetWebContents
         : mainWindow?.webContents
+    screenshotPasteToDraftOnConfirm = false
     screenshotTargetWebContents = null
-    if (target && !target.isDestroyed()) {
+    if (shouldPasteToDraft && target && !target.isDestroyed()) {
+      const storedUrl = chatStorageV2.externalizeDataUrl(croppedDataUrl, getChatStoreScanDirs())
       target.send('screenshot:captured', storedUrl)
     }
+  } else {
+    screenshotPasteToDraftOnConfirm = false
+    screenshotTargetWebContents = null
   }
 })
 
@@ -1487,6 +1573,7 @@ function createWindow() {
 
   mainWindow.on('focus', () => {
     stopTrayFlash()
+  appLogger.close()
   })
 
   mainWindow.on('close', (event) => {
@@ -1759,6 +1846,7 @@ function showMainWindow() {
   mainWindow.show()
   mainWindow.focus()
   stopTrayFlash()
+  appLogger.close()
 }
 
 const shakingWindows = new WeakSet()
@@ -1922,6 +2010,7 @@ if (!gotLock) {
       app.setAppUserModelId('com.nvv.link')
     }
     loadDesktopConfig()
+    appLogger.init(path.join(app.getPath('userData'), 'logs'))
 
     // Create window and tray immediately so UOS never appears unresponsive
     createWindow()
@@ -1931,6 +2020,15 @@ if (!gotLock) {
       logStartup(`[Tray] createTray warning: ${err.message}`)
     }
     registerGlobalHotkeys()
+
+    const currentAppVer = app.getVersion()
+    if (desktopConfig.lastSeenWhatsNewVersion !== currentAppVer) {
+      setTimeout(() => {
+        if (!isQuitting) {
+          openWhatsNewWindow(currentAppVer)
+        }
+      }, 700)
+    }
 
     // Always start Serverless LAN P2P Discovery & Messaging automatically
     function emitMergedPeers() {
@@ -2025,6 +2123,9 @@ process.on('SIGTERM', () => {
   if (supportWindow && !supportWindow.isDestroyed()) {
     supportWindow.close()
   }
+  if (whatsNewWindow && !whatsNewWindow.isDestroyed()) {
+    whatsNewWindow.close()
+  }
   if (cropWindow && !cropWindow.isDestroyed()) {
     cropWindow.close()
   }
@@ -2057,6 +2158,9 @@ app.on('before-quit', async (event) => {
   if (supportWindow && !supportWindow.isDestroyed()) {
     supportWindow.close()
   }
+  if (whatsNewWindow && !whatsNewWindow.isDestroyed()) {
+    whatsNewWindow.close()
+  }
   if (cropWindow && !cropWindow.isDestroyed()) {
     cropWindow.close()
   }
@@ -2073,6 +2177,7 @@ app.on('before-quit', async (event) => {
     saveChatStoreSync(latestChatStoreSnapshot)
   }
   stopTrayFlash()
+  appLogger.close()
   globalShortcut.unregisterAll()
   try {
     await Promise.allSettled([ipmsgCompat.stop(), lanP2p.stop(), stopEmbeddedServer()])
@@ -2159,6 +2264,7 @@ ipcMain.on('tray:set-unread', (_event, payload) => {
     startTrayFlash()
   } else if (unreadTotal === 0) {
     stopTrayFlash()
+  appLogger.close()
   }
 })
 
@@ -2435,6 +2541,7 @@ ipcMain.handle('desktop:get-info', () => ({
   nics: getNetworkInterfacesList()
 }))
 ipcMain.handle('desktop:capture-screen', (event, opts) => {
+  screenshotPasteToDraftOnConfirm = false
   screenshotTargetWebContents = event.sender
   return captureAndSendScreenshot(opts)
 })
@@ -2788,16 +2895,19 @@ ipcMain.handle('remote:start-control', () => remoteControl.startInputHelper())
 ipcMain.handle('remote:stop-control', () => remoteControl.stopInputHelper())
 ipcMain.on('remote:inject-input', (_event, evt) => remoteControl.injectRemoteInput(evt))
 
-function positionRemoteHostBar(expanded) {
+let remoteHostBarExpandedW = 680
+let remoteHostBarExpandedH = 62
+
+function positionRemoteHostBar(expanded, sendState = true) {
   if (!remoteHostBarWindow || remoteHostBarWindow.isDestroyed()) return
   const primary = screen.getPrimaryDisplay()
   const b = primary.bounds
-  const w = expanded ? Math.min(620, Math.max(360, b.width - 16)) : 140
-  const h = expanded ? 54 : 10
+  const w = expanded ? Math.min(remoteHostBarExpandedW, Math.max(360, b.width - 16)) : 140
+  const h = expanded ? remoteHostBarExpandedH : 10
   const x = Math.round(b.x + (b.width - w) / 2)
   const y = b.y
   remoteHostBarWindow.setBounds({ x, y, width: w, height: h })
-  if (!remoteHostBarWindow.webContents.isLoading()) {
+  if (sendState && !remoteHostBarWindow.webContents.isLoading()) {
     remoteHostBarWindow.webContents.send('remote-host-bar:state', remoteHostBarState)
   }
 }
@@ -2830,6 +2940,7 @@ function showRemoteHostBar(payload = {}) {
       height: 10,
       frame: false,
       transparent: true,
+      backgroundColor: '#00000000',
       resizable: false,
       minimizable: false,
       maximizable: false,
@@ -2873,8 +2984,8 @@ function showRemoteHostBar(payload = {}) {
       const primary = screen.getPrimaryDisplay()
       const b = primary.bounds
       const centerX = b.x + b.width / 2
-      const hitHalfW = remoteHostBarState.expanded ? 320 : 120
-      const hitMaxY = b.y + (remoteHostBarState.expanded ? 60 : 14)
+      const hitHalfW = remoteHostBarState.expanded ? Math.ceil(remoteHostBarExpandedW / 2) + 16 : 120
+      const hitMaxY = b.y + (remoteHostBarState.expanded ? remoteHostBarExpandedH + 6 : 14)
       const isHovering = pt.y >= b.y && pt.y <= hitMaxY && Math.abs(pt.x - centerX) <= hitHalfW
 
       if (isHovering || remoteHostBarState.pinned) {
@@ -2913,6 +3024,17 @@ ipcMain.on('remote:update-host-bar', (_event, payload) => {
 ipcMain.on('remote:hide-host-bar', () => {
   hideRemoteHostBar()
 })
+ipcMain.on('remote-host-bar:resize', (_event, size) => {
+  const nextW = Math.max(360, Math.min(1100, Number(size?.width) || 680))
+  const nextH = Math.max(54, Math.min(96, Number(size?.height) || 62))
+  if (Math.abs(nextW - remoteHostBarExpandedW) > 2 || Math.abs(nextH - remoteHostBarExpandedH) > 2) {
+    remoteHostBarExpandedW = nextW
+    remoteHostBarExpandedH = nextH
+    if (remoteHostBarState.expanded) {
+      positionRemoteHostBar(true, false)
+    }
+  }
+})
 ipcMain.on('remote-host-bar:toggle-pin', () => {
   if (!remoteHostBarWindow || remoteHostBarWindow.isDestroyed()) return
   const nextPinned = !remoteHostBarState.pinned
@@ -2939,6 +3061,69 @@ ipcMain.handle('window:close-update', () => {
     updateWindow.close()
   }
   return { ok: true }
+})
+ipcMain.handle('window:open-whats-new', (_event, version) => openWhatsNewWindow(version || ''))
+ipcMain.handle('window:close-whats-new', () => {
+  if (whatsNewWindow && !whatsNewWindow.isDestroyed()) {
+    whatsNewWindow.close()
+  }
+  return { ok: true }
+})
+ipcMain.handle('whats-new:mark-seen', (_event, version) => {
+  markWhatsNewSeen(version || '')
+  return { ok: true }
+})
+ipcMain.handle('logs:get-summary', () => appLogger.getSummary())
+ipcMain.handle('logs:open-dir', () => {
+  const summary = appLogger.getSummary()
+  if (summary.dir) {
+    fs.mkdirSync(summary.dir, { recursive: true })
+    shell.openPath(summary.dir).catch(() => {})
+  }
+  return { ok: true, dir: summary.dir }
+})
+ipcMain.handle('logs:export', async (_event, payload = {}) => {
+  try {
+    const startDate = String(payload?.startDate || '').trim()
+    const endDate = String(payload?.endDate || '').trim()
+    const summary = appLogger.getSummary()
+    if (!summary.fileCount) {
+      return { ok: false, error: '暂无可导出的运行日志' }
+    }
+    const matching = appLogger.listLogFiles(startDate, endDate)
+    if (!matching.length) {
+      return { ok: false, error: '所选时间段内暂无运行日志' }
+    }
+    const rangeTag =
+      startDate && endDate
+        ? `${startDate}_to_${endDate}`
+        : startDate || endDate || formatLocalDate()
+    const defaultName = `nvv-link-logs-${rangeTag}.zip`
+    const ownerWin = (settingsWindow && !settingsWindow.isDestroyed() ? settingsWindow : mainWindow) || undefined
+    const res = await dialog.showSaveDialog(ownerWin, {
+      title: '导出运行日志',
+      defaultPath: path.join(app.getPath('downloads'), defaultName),
+      filters: [{ name: 'ZIP 压缩包', extensions: ['zip'] }]
+    })
+    if (res.canceled || !res.filePath) {
+      return { ok: false, canceled: true }
+    }
+    return appLogger.exportZip({
+      startDate,
+      endDate,
+      destPath: res.filePath,
+      envInfo: {
+        appName: app.getName(),
+        version: app.getVersion(),
+        platform: process.platform,
+        arch: process.arch,
+        osRelease: os.release(),
+        electron: process.versions.electron
+      }
+    })
+  } catch (err) {
+    return { ok: false, error: err?.message || String(err) }
+  }
 })
 ipcMain.handle('update:get-init-info', () => latestUpdateInfo)
 ipcMain.handle('window:open-settings', (_event, payload) => openSettingsWindow(payload || {}))

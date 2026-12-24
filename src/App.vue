@@ -48,6 +48,12 @@
     <UpdateModal :standalone="true" />
   </div>
   <div
+    v-else-if="isWhatsNewWindow"
+    class="relative h-screen w-screen overflow-hidden bg-white text-[#1F2329]"
+  >
+    <WhatsNewModal :standalone="true" />
+  </div>
+  <div
     v-else-if="isChatPopoutWindow"
     class="relative flex h-screen w-screen overflow-hidden bg-[#F5F6F7] text-[#1F2329]"
     :class="isAppShaking ? 'app-shake' : ''"
@@ -136,6 +142,7 @@ import ForwardMessageModal from './components/ForwardMessageModal.vue'
 import ForwardDetailModal from './components/ForwardDetailModal.vue'
 import OnboardingModal from './components/OnboardingModal.vue'
 import UpdateModal from './components/UpdateModal.vue'
+import WhatsNewModal from './components/WhatsNewModal.vue'
 import ChatFilesModal from './components/ChatFilesModal.vue'
 import RemoteControlModal from './components/RemoteControlModal.vue'
 import { useImStore } from './stores/useImStore'
@@ -149,6 +156,7 @@ const isSettingsWindow = windowType === 'settings'
 const isSupportWindow = windowType === 'support'
 const isChatFilesWindow = windowType === 'chat-files'
 const isUpdateWindow = windowType === 'update'
+const isWhatsNewWindow = windowType === 'whats-new'
 const isChatPopoutWindow = windowType === 'chat' && !!popoutSessionId
 const isAppShaking = ref(false)
 let shakeTimer = null
@@ -173,7 +181,7 @@ onMounted(() => {
     initSettingsWindowState()
   } else if (isChatPopoutWindow) {
     initChatPopoutWindowState(popoutSessionId)
-  } else if (!isSupportWindow && !isChatFilesWindow && !isUpdateWindow) {
+  } else if (!isSupportWindow && !isChatFilesWindow && !isUpdateWindow && !isWhatsNewWindow) {
     initStore()
   }
 })

@@ -116,6 +116,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   toggleMaxChatFilesWindow: () => ipcRenderer.invoke('window:toggle-max-chat-files'),
   openUpdateWindow: (payload) => ipcRenderer.invoke('window:open-update', toPlain(payload)),
   closeUpdateWindow: () => ipcRenderer.invoke('window:close-update'),
+  openWhatsNewWindow: (version) => ipcRenderer.invoke('window:open-whats-new', String(version || '')),
+  closeWhatsNewWindow: () => ipcRenderer.invoke('window:close-whats-new'),
+  markWhatsNewSeen: (version) => ipcRenderer.invoke('whats-new:mark-seen', String(version || '')),
+  getLogSummary: () => ipcRenderer.invoke('logs:get-summary'),
+  exportLogs: (payload) => ipcRenderer.invoke('logs:export', toPlain(payload)),
+  openLogsDir: () => ipcRenderer.invoke('logs:open-dir'),
   getUpdateInitInfo: () => ipcRenderer.invoke('update:get-init-info'),
   onUpdateInfo: (cb) => {
     const handler = (_event, info) => cb(info)

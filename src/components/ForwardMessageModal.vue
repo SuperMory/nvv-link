@@ -86,7 +86,7 @@
           <input
             v-model="searchQuery"
             type="text"
-            placeholder="搜索群聊或联系人"
+            placeholder="全局搜索群聊或通讯录联系人"
             class="w-full rounded-[4px] border border-[#E5E6EB] bg-[#F7F8FA] py-1.5 pl-8 pr-7 text-[12.5px] text-[#1F2329] placeholder-[#8F959E] focus:border-[#2F7CF6] focus:bg-white focus:outline-none"
           />
           <button
@@ -97,6 +97,29 @@
           >
             <X class="h-3.5 w-3.5" />
           </button>
+        </div>
+
+        <!-- Source Tab Switcher (hidden during global search) -->
+        <div v-if="!searchQuery.trim()" class="flex items-center gap-1 rounded-[5px] bg-[#F7F8FA] p-1 border border-[#E5E6EB]">
+          <button
+            type="button"
+            class="flex-1 rounded-[4px] py-1 text-[12px] font-medium transition"
+            :class="listTab === 'recent' ? 'bg-white text-[#2F7CF6] shadow-sm' : 'text-[#5C6B7F] hover:text-[#1F2329]'"
+            @click="listTab = 'recent'"
+          >
+            最近聊天
+          </button>
+          <button
+            type="button"
+            class="flex-1 rounded-[4px] py-1 text-[12px] font-medium transition"
+            :class="listTab === 'contacts' ? 'bg-white text-[#2F7CF6] shadow-sm' : 'text-[#5C6B7F] hover:text-[#1F2329]'"
+            @click="listTab = 'contacts'"
+          >
+            通讯录
+          </button>
+        </div>
+        <div v-else class="text-[11px] text-[#8F959E]">
+          全局通讯录及群聊检索结果：
         </div>
 
         <!-- Target List -->
@@ -181,6 +204,7 @@ const {
 } = useImStore()
 
 const searchQuery = ref('')
+const listTab = ref('recent')
 const selectedKeys = ref([])
 const sending = ref(false)
 const localForwardMode = ref('individual')
@@ -207,6 +231,7 @@ watch(
   (val) => {
     if (val) {
       searchQuery.value = ''
+      listTab.value = 'recent'
       selectedKeys.value = []
       sending.value = false
       localForwardMode.value = state.forwardMode || 'individual'
@@ -218,54 +243,113 @@ const targetItems = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
   const items = []
 
-  // Group sessions
-  for (const s of state.sessions) {
-    if (s.type !== 'group' || s.hidden) continue
-    const title = getSessionTitle(s)
-    const members = (s.memberIds || []).map(
-      (id) => getContactById(id) || { id, name: id, avatarColor: '#2F7CF6' }
-    )
-    if (!q || title.toLowerCase().includes(q)) {
-      items.push({
-        key: `session:${s.id}`,
-        kind: 'session',
-        id: s.id,
-        title,
-        subtitle: `${members.length} 名成员`,
-        isGroup: true,
-        members
-      })
+  // Global search across all group sessions + all contacts
+  if (q) {
+    for (const s of state.sessions) {
+      if (s.type !== 'group' || s.hidden) continue
+      const title = getSessionTitle(s)
+      const members = (s.memberIds || []).map(
+        (id) => getContactById(id) || { id, name: id, avatarColor: '#2F7CF6' }
+      )
+      if (title.toLowerCase().includes(q)) {
+        items.push({
+          key: `session:${s.id}`,
+          kind: 'session',
+          id: s.id,
+          title,
+          subtitle: `${members.length} 名成员`,
+          isGroup: true,
+          members
+        })
+      }
     }
+    const contacts = sortContactsByElinkAndAlpha(
+      state.contacts.filter((c) => c.id !== state.currentUser.id),
+      getContactDisplayName
+    )
+    for (const c of contacts) {
+      const displayName = getContactDisplayName(c)
+      const match =
+        (displayName || '').toLowerCase().includes(q) ||
+        (c.name || '').toLowerCase().includes(q) ||
+        (c.remark || '').toLowerCase().includes(q) ||
+        (c.empId || '').toLowerCase().includes(q) ||
+        (c.dept || '').toLowerCase().includes(q) ||
+        (c.ip || '').toLowerCase().includes(q)
+      if (match) {
+        items.push({
+          key: `contact:${c.id}`,
+          kind: 'contact',
+          id: c.id,
+          title: displayName,
+          subtitle: `${c.dept || '内网部门'}${c.ip ? ` · ${c.ip}` : ''}`,
+          avatarColor: c.avatarColor,
+          isGroup: false,
+          members: []
+        })
+      }
+    }
+    return items
   }
 
-  // Contacts (sorted by Elink priority + A-Z)
+  // Tab 1 (Default): Recent message sessions
+  if (listTab.value === 'recent') {
+    const sortedSessions = state.sessions
+      .filter((s) => !s.hidden)
+      .slice()
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+
+    for (const s of sortedSessions) {
+      const isGroup = s.type === 'group'
+      const title = getSessionTitle(s)
+      if (isGroup) {
+        const members = (s.memberIds || []).map(
+          (id) => getContactById(id) || { id, name: id, avatarColor: '#2F7CF6' }
+        )
+        items.push({
+          key: `session:${s.id}`,
+          kind: 'session',
+          id: s.id,
+          title,
+          subtitle: `${members.length} 名成员`,
+          isGroup: true,
+          members
+        })
+      } else {
+        const peerId = (s.memberIds || []).find((id) => id !== state.currentUser.id)
+        const peer = peerId ? getContactById(peerId) : null
+        items.push({
+          key: `session:${s.id}`,
+          kind: 'session',
+          id: s.id,
+          title,
+          subtitle: peer ? `${peer.dept || '内网部门'}${peer.ip ? ` · ${peer.ip}` : ''}` : '私聊会话',
+          avatarColor: peer?.avatarColor || '#2F7CF6',
+          isGroup: false,
+          members: []
+        })
+      }
+    }
+    return items
+  }
+
+  // Tab 2: Address book (sorted alphabetically matching Contacts)
   const contacts = sortContactsByElinkAndAlpha(
     state.contacts.filter((c) => c.id !== state.currentUser.id),
     getContactDisplayName
   )
   for (const c of contacts) {
-    const displayName = getContactDisplayName(c)
-    const match =
-      !q ||
-      (displayName || '').toLowerCase().includes(q) ||
-      (c.name || '').toLowerCase().includes(q) ||
-      (c.empId || '').toLowerCase().includes(q) ||
-      (c.dept || '').toLowerCase().includes(q) ||
-      (c.ip || '').toLowerCase().includes(q)
-    if (match) {
-      items.push({
-        key: `contact:${c.id}`,
-        kind: 'contact',
-        id: c.id,
-        title: displayName,
-        subtitle: `${c.dept || '内网部门'}${c.ip ? ` · ${c.ip}` : ''}`,
-        avatarColor: c.avatarColor,
-        isGroup: false,
-        members: []
-      })
-    }
+    items.push({
+      key: `contact:${c.id}`,
+      kind: 'contact',
+      id: c.id,
+      title: getContactDisplayName(c),
+      subtitle: `${c.dept || '内网部门'}${c.ip ? ` · ${c.ip}` : ''}`,
+      avatarColor: c.avatarColor,
+      isGroup: false,
+      members: []
+    })
   }
-
   return items
 })
 

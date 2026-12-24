@@ -23,12 +23,15 @@
         flex-direction: column;
         align-items: center;
       }
+      body.expanded .root {
+        padding: 4px 14px 14px;
+      }
       /* Collapsed top-edge indicator handle */
       .handle {
         width: 120px;
         height: 6px;
         border-radius: 0 0 6px 6px;
-        background: rgba(24, 26, 31, 0.82);
+        background: rgba(24, 26, 31, 0.88);
         border: 1px solid rgba(255, 255, 255, 0.14);
         border-top: none;
         display: flex;
@@ -45,16 +48,16 @@
       /* Expanded floating control bar */
       .bar {
         display: none;
-        margin-top: 2px;
         padding: 6px 14px;
         border-radius: 999px;
-        background: rgba(24, 26, 31, 0.94);
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+        background: rgba(24, 26, 31, 0.96);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
         color: #f1f5f9;
         align-items: center;
-        gap: 10px;
+        gap: 9px;
         white-space: nowrap;
+        width: max-content;
       }
       body.expanded .handle {
         display: none;
@@ -128,16 +131,16 @@
       <div class="handle" title="鼠标移到此处展开远程协助控制条">
         <div class="handle-dot"></div>
       </div>
-      <div class="bar">
-        <span class="dot"></span>
-        <span class="text">正在共享屏幕给 <strong id="peerName">同事</strong></span>
-        <span id="modeBadge" class="badge">可控制</span>
+      <div id="barEl" class="bar">
         <button id="pinBtn" type="button" class="btn btn-pin" title="钉住控制条（保持展开）">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 17v5" />
             <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
           </svg>
         </button>
+        <span class="dot"></span>
+        <span class="text">正在共享屏幕给 <strong id="peerName">同事</strong></span>
+        <span id="modeBadge" class="badge">可控制</span>
         <button id="toggleBtn" type="button" class="btn">
           <span id="toggleLabel">暂停控制</span>
           <span class="kbd">Ctrl+Alt+P</span>
@@ -150,12 +153,29 @@
     </div>
 
     <script>
+      const barEl = document.getElementById('barEl')
       const peerNameEl = document.getElementById('peerName')
       const modeBadgeEl = document.getElementById('modeBadge')
       const pinBtn = document.getElementById('pinBtn')
       const toggleBtn = document.getElementById('toggleBtn')
       const toggleLabelEl = document.getElementById('toggleLabel')
       const stopBtn = document.getElementById('stopBtn')
+      let lastReportedW = 0
+      let lastReportedH = 0
+
+      function measureAndReport() {
+        if (!document.body.classList.contains('expanded')) return
+        requestAnimationFrame(() => {
+          const rect = barEl.getBoundingClientRect()
+          const w = Math.ceil(rect.width) + 32
+          const h = Math.ceil(rect.height) + 20
+          if (w > 100 && (Math.abs(w - lastReportedW) > 2 || Math.abs(h - lastReportedH) > 2)) {
+            lastReportedW = w
+            lastReportedH = h
+            window.remoteHostBarAPI?.reportSize?.(w, h)
+          }
+        })
+      }
 
       window.remoteHostBarAPI?.onState((st) => {
         if (!st) return
@@ -169,6 +189,7 @@
         const pinned = Boolean(st.pinned)
         pinBtn.classList.toggle('pinned', pinned)
         pinBtn.title = pinned ? '已钉住（点击取消，鼠标移开后自动收起）' : '钉住控制条（保持展开）'
+        measureAndReport()
       })
 
       pinBtn.addEventListener('click', () => {

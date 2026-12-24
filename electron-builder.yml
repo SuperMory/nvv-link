@@ -9,6 +9,7 @@ directories:
 files:
   - dist/**/*
   - electron/**/*
+  - changelogs/**/*
   - build/icons/**/*
   - server/index.js
   - package.json

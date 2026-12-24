@@ -944,3 +944,134 @@ describe('IpmsgCompatEngine _downloadIpmsgFile', () => {
     }
   })
 })
+
+describe('Version changelogs & log export utilities', () => {
+  it('matches the highest changelog version <= installed version (e.g. 1.2.2 -> 1.2.0)', async () => {
+    const {
+      compareSemver,
+      matchChangelogForVersion,
+      getBuiltinChangelogEntries,
+      getChangelogForVersion
+    } = await import('../src/utils/changelog.js')
+
+    expect(compareSemver('1.2.9', '1.2.8')).toBe(1)
+    expect(compareSemver('v1.2.0', '1.2.0')).toBe(0)
+    expect(compareSemver('1.1.18', '1.2.0')).toBe(-1)
+
+    const entries = getBuiltinChangelogEntries()
+    expect(entries.map((e) => e.version)).toEqual([
+      '1.3.0',
+      '1.2.9',
+      '1.2.8',
+      '1.2.0',
+      '1.1.18',
+      '1.1.11',
+      '1.0.24',
+      '1.0.22'
+    ])
+
+    expect(getChangelogForVersion('1.2.2')?.version).toBe('1.2.0')
+    expect(getChangelogForVersion('1.2.9')?.version).toBe('1.2.9')
+    expect(getChangelogForVersion('1.1.15')?.version).toBe('1.1.11')
+    expect(getChangelogForVersion('1.0.22')?.version).toBe('1.0.22')
+    expect(matchChangelogForVersion(entries, '1.0.0')).toBeNull()
+  })
+
+  it('filters log files by date range and exports a valid zip archive', async () => {
+    const fs = await import('node:fs')
+    const os = await import('node:os')
+    const path = await import('node:path')
+    const { appLogger } = await import('../electron/logger.cjs')
+
+    const tmpLogs = fs.mkdtempSync(path.join(os.tmpdir(), 'nvv-logs-'))
+    const origDir = appLogger.logsDir
+    try {
+      appLogger.logsDir = tmpLogs
+      fs.writeFileSync(path.join(tmpLogs, '2026-12-10.log'), '[INFO] day1\n')
+      fs.writeFileSync(path.join(tmpLogs, '2026-12-15.log'), '[WARN] day2\n')
+      fs.writeFileSync(path.join(tmpLogs, '2026-12-23.log'), '[ERROR] day3\n')
+
+      const summary = appLogger.getSummary()
+      expect(summary.fileCount).toBe(3)
+      expect(summary.minDate).toBe('2026-12-10')
+      expect(summary.maxDate).toBe('2026-12-23')
+
+      const zipOut = path.join(tmpLogs, 'export.zip')
+      const res = appLogger.exportZip({
+        startDate: '2026-12-12',
+        endDate: '2026-12-23',
+        destPath: zipOut,
+        envInfo: { appName: 'nvv-link', version: '1.2.9' }
+      })
+      expect(res.ok).toBe(true)
+      expect(res.fileCount).toBe(2)
+
+      const zipBuf = fs.readFileSync(zipOut)
+      // Standard PK\x03\x04 local file header signature
+      expect(zipBuf.subarray(0, 4)).toEqual(Buffer.from([0x50, 0x4b, 0x03, 0x04]))
+      expect(zipBuf.includes(Buffer.from('env-info.txt'))).toBe(true)
+      expect(zipBuf.includes(Buffer.from('2026-12-15.log'))).toBe(true)
+      expect(zipBuf.includes(Buffer.from('2026-12-23.log'))).toBe(true)
+      expect(zipBuf.includes(Buffer.from('2026-12-10.log'))).toBe(false)
+    } finally {
+      appLogger.logsDir = origDir
+      fs.rmSync(tmpLogs, { recursive: true, force: true })
+    }
+  })
+
+  it('silently recalls nudge messages only within 5 seconds without leaving a recall notice', async () => {
+    vi.resetModules()
+    const { useImStore } = await import('../src/stores/useImStore.js')
+    const store = useImStore()
+    const sid = 'dm-nudge-test'
+    store.state.mode = 'lan'
+    store.state.currentUser.id = 'u-me'
+    store.state.currentUser.name = 'Me'
+    store.state.sessions.push({
+      id: sid,
+      type: 'dm',
+      name: 'Peer',
+      memberIds: ['u-me', 'u-peer'],
+      updatedAt: Date.now()
+    })
+    const sentEvents = []
+    globalThis.window = {
+      electronAPI: {
+        sendLanEvent: (members, payload) => sentEvents.push({ members, payload })
+      }
+    }
+
+    try {
+      const now = Date.now()
+      store.state.messagesBySession[sid] = [
+        {
+          id: 'nudge-fresh',
+          sessionId: sid,
+          senderId: 'u-me',
+          msgType: 'system',
+          content: 'Me 拍了拍 “Peer”',
+          timestamp: now - 2000
+        },
+        {
+          id: 'nudge-old',
+          sessionId: sid,
+          senderId: 'u-me',
+          msgType: 'system',
+          content: 'Me 拍了拍 “Peer”',
+          timestamp: now - 7000
+        }
+      ]
+
+      expect(store.silentRecallNudge(sid, 'nudge-fresh')).toBe(true)
+      expect(store.state.messagesBySession[sid].some((m) => m.id === 'nudge-fresh')).toBe(false)
+      expect(sentEvents).toHaveLength(1)
+      expect(sentEvents[0].payload.type).toBe('message:silent_delete')
+      expect(sentEvents[0].payload.data.messageId).toBe('nudge-fresh')
+
+      expect(store.silentRecallNudge(sid, 'nudge-old')).toBe(false)
+      expect(store.state.messagesBySession[sid].some((m) => m.id === 'nudge-old')).toBe(true)
+    } finally {
+      delete globalThis.window
+    }
+  })
+})
