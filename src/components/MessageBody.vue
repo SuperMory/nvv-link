@@ -64,12 +64,16 @@
       </template>
     </div>
 
-  <!-- Image Message -->
-  <div v-else-if="msg.msgType === 'image'" class="py-0.5">
+  <!-- Image / Custom Sticker Message -->
+  <div v-else-if="msg.msgType === 'image'" :class="msg.isSticker || String(msg.fileName || '').startsWith('sticker-') ? '' : 'py-0.5'">
     <img
       :src="msg.content"
       :alt="msg.fileName || '图片'"
-      class="max-h-[220px] max-w-[260px] rounded-[4px] object-contain cursor-zoom-in bg-white/60"
+      :class="
+        msg.isSticker || String(msg.fileName || '').startsWith('sticker-')
+          ? 'max-h-[160px] max-w-[160px] rounded-[6px] object-contain cursor-zoom-in bg-transparent'
+          : 'max-h-[220px] max-w-[260px] rounded-[4px] object-contain cursor-zoom-in bg-white/60'
+      "
       @click="$emit('preview-image', msg.content)"
       @contextmenu.prevent.stop="$emit('image-contextmenu', { event: $event, msg, imageUrl: msg.content, fileName: msg.fileName || 'image.png' })"
     />

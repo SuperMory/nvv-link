@@ -82,6 +82,7 @@ const state = reactive({
   draftsBySession: {},
   typingBySession: {},
   enableTypingIndicator: true,
+  enableRemoteAssistReceive: true,
 
   // Modals & drawers & lock
   showCreateChatModal: false,
@@ -113,6 +114,10 @@ const state = reactive({
   lanPolls: loadInitialLanPolls(),
   lastNudgeTs: 0,
   lastNudgeTargetName: '',
+  lastNudgeTargetId: '',
+  lastNudgeSessionId: '',
+  pendingNudgeBySession: {},
+  scrollToBottomRequest: { sessionId: '', ts: 0 },
   showHistoryDrawer: false,
   favoriteStickers: [],
   previewImageUrl: '',
@@ -1095,23 +1100,42 @@ function handleIncomingMessage(msg) {
         }
       }
     }
-    if (msg.msgType === 'system' && typeof msg.content === 'string' && msg.content.includes('拍了拍')) {
-      const m = msg.content.match(/“([^”]+)”/)
-      state.lastNudgeTargetName = m ? m[1] : ''
-      state.lastNudgeTs = Date.now()
-      const isNudgingMe =
-        msg.senderId !== state.currentUser.id &&
-        (msg.nudgeTargetId === state.currentUser.id || (m && m[1] === state.currentUser.name))
-      if (isNudgingMe && typeof window !== 'undefined' && window.electronAPI?.triggerScreenCrack) {
-        window.electronAPI.triggerScreenCrack(msg.content)
-      }
-    }
     const isPopoutOpen = activePopoutSessions.has(msg.sessionId)
     const isPopoutFocused = isPopoutOpen && focusedPopoutSessions.has(msg.sessionId)
     const windowFocused = typeof document !== 'undefined' ? document.hasFocus() : true
     const isViewedAndFocused = isPopoutOpen
       ? isPopoutFocused
       : state.activeSessionId === msg.sessionId && windowFocused
+    if (msg.msgType === 'system' && typeof msg.content === 'string' && msg.content.includes('拍了拍')) {
+      const m = msg.content.match(/“([^”]+)”/)
+      const targetName = m ? m[1] : ''
+      let targetId = msg.nudgeTargetId || ''
+      if (!targetId && targetName) {
+        if (targetName === state.currentUser.name) {
+          targetId = state.currentUser.id
+        } else {
+          const matchedContact = state.contacts.find(
+            (c) => c.name === targetName || getContactDisplayName(c) === targetName
+          )
+          if (matchedContact) targetId = matchedContact.id
+        }
+      }
+      state.lastNudgeTargetName = targetName
+      state.lastNudgeTargetId = targetId
+      state.lastNudgeSessionId = msg.sessionId
+      state.lastNudgeTs = Date.now()
+      const isNudgingMe =
+        msg.senderId !== state.currentUser.id &&
+        (msg.nudgeTargetId === state.currentUser.id || (targetName && targetName === state.currentUser.name))
+      if (isNudgingMe) {
+        if (!isViewedAndFocused && state.enableNudgeAnimation) {
+          state.pendingNudgeBySession[msg.sessionId] = state.currentUser.id
+        }
+        if (typeof window !== 'undefined' && window.electronAPI?.triggerScreenCrack) {
+          window.electronAPI.triggerScreenCrack(msg.content)
+        }
+      }
+    }
     if (isIncoming && !isViewedAndFocused) {
       if (!isPopoutOpen) {
         session.unreadCount = (session.unreadCount || 0) + 1
@@ -1441,6 +1465,7 @@ function bindClientEvents() {
       }
       state.activeNav = 'messages'
       selectSession(sid)
+      state.scrollToBottomRequest = { sessionId: sid, ts: Date.now() }
     })
     window.electronAPI.onTrayIgnoreAll?.(() => {
       for (const s of state.sessions) {
@@ -1470,6 +1495,7 @@ function bindClientEvents() {
       if (state.mode !== 'lan' || !payload) return
       if (payload.type === 'message:new') handleIncomingMessage(payload.data)
       else if (payload.type === 'message:recalled') handleIncomingRecall(payload.data)
+      else if (payload.type === 'message:silent_delete') handleSilentDelete(payload.data)
       else if (payload.type === 'message:read_ack') handleReadAck(payload.data)
       else if (payload.type === 'session:created') {
         const s = payload.data
@@ -1608,6 +1634,13 @@ function bindClientEvents() {
       } else if (payload.type === 'remote:request') {
         const req = payload.data || {}
         if (!req.sessionId || !req.fromId) return
+        if (!state.enableRemoteAssistReceive) {
+          window.electronAPI?.sendLanEvent?.([req.fromId], {
+            type: 'remote:reject',
+            data: { sessionId: req.sessionId, reason: '对方已关闭接收远程协助邀请' }
+          })
+          return
+        }
         if (state.remoteSession.status !== 'idle') {
           window.electronAPI?.sendLanEvent?.([req.fromId], {
             type: 'remote:reject',
@@ -1633,6 +1666,13 @@ function bindClientEvents() {
       } else if (payload.type === 'remote:invite') {
         const req = payload.data || {}
         if (!req.sessionId || !req.fromId) return
+        if (!state.enableRemoteAssistReceive) {
+          window.electronAPI?.sendLanEvent?.([req.fromId], {
+            type: 'remote:reject',
+            data: { sessionId: req.sessionId, reason: '对方已关闭接收远程协助邀请' }
+          })
+          return
+        }
         if (state.remoteSession.status !== 'idle') {
           window.electronAPI?.sendLanEvent?.([req.fromId], {
             type: 'remote:reject',
@@ -1873,6 +1913,9 @@ function bindClientEvents() {
           if (action.desktopFlags) {
             state.lockPassword = action.desktopFlags.lockPassword || ''
             state.enableTypingIndicator = action.desktopFlags.enableTypingIndicator !== false
+            if (action.desktopFlags.enableRemoteAssistReceive !== undefined) {
+              state.enableRemoteAssistReceive = action.desktopFlags.enableRemoteAssistReceive !== false
+            }
             state.autoCheckUpdate = action.desktopFlags.autoCheckUpdate !== false
             if (action.desktopFlags.autoDeleteInactiveFriends !== undefined) {
               state.autoDeleteInactiveFriends = Boolean(action.desktopFlags.autoDeleteInactiveFriends)
@@ -2127,6 +2170,7 @@ async function initStore() {
         ])
         runtimeVersion = info?.version || ''
         state.enableTypingIndicator = cfg?.enableTypingIndicator !== false
+        state.enableRemoteAssistReceive = cfg?.enableRemoteAssistReceive !== false
         state.lockPassword = cfg?.lockPassword || ''
         state.ignoredUpdateVersion = cfg?.ignoredUpdateVersion || ''
         state.autoCheckUpdate = cfg?.autoCheckUpdate !== false
@@ -3293,6 +3337,38 @@ function recallMessage(sessionId, messageId) {
   }
 }
 
+function handleSilentDelete({ sessionId, messageId }) {
+  if (!sessionId || !messageId) return
+  const list = state.messagesBySession[sessionId]
+  const existed = Array.isArray(list) && list.some((m) => m.id === messageId)
+  if (existed) {
+    const session = state.sessions.find((s) => s.id === sessionId)
+    if (session && (session.unreadCount || 0) > 0) {
+      session.unreadCount = Math.max(0, session.unreadCount - 1)
+    }
+    deleteMessage(sessionId, messageId)
+  }
+}
+
+function silentRecallNudge(sessionId, messageId) {
+  const list = state.messagesBySession[sessionId] || []
+  const target = list.find((m) => m.id === messageId)
+  if (!target || target.senderId !== state.currentUser.id) return false
+  if (Date.now() - target.timestamp > 5000) {
+    showToast('拍一拍发送超过 5 秒无法撤回')
+    return false
+  }
+  deleteMessage(sessionId, messageId)
+  const session = state.sessions.find((s) => s.id === sessionId)
+  if (state.mode === 'lan' && session && window.electronAPI) {
+    window.electronAPI.sendLanEvent(toPlainData(session.memberIds), {
+      type: 'message:silent_delete',
+      data: { sessionId, messageId }
+    })
+  }
+  return true
+}
+
 function deleteMessage(sessionId, messageId) {
   if (!sessionId || !messageId) return
   const list = state.messagesBySession[sessionId]
@@ -3751,6 +3827,15 @@ function removeFavoriteSticker(index) {
   if (index >= 0 && index < state.favoriteStickers.length) {
     state.favoriteStickers.splice(index, 1)
     persistAll()
+  }
+}
+
+function moveFavoriteStickerToTop(index) {
+  if (index > 0 && index < state.favoriteStickers.length) {
+    const [item] = state.favoriteStickers.splice(index, 1)
+    state.favoriteStickers.unshift(item)
+    persistAll()
+    showToast('已移到最前')
   }
 }
 
@@ -4806,6 +4891,7 @@ export function useImStore() {
     showToast,
     addFavoriteSticker: popoutAction('addFavoriteSticker', addFavoriteSticker),
     removeFavoriteSticker: popoutAction('removeFavoriteSticker', removeFavoriteSticker),
+    moveFavoriteStickerToTop: popoutAction('moveFavoriteStickerToTop', moveFavoriteStickerToTop),
     toggleMuteSession,
     toggleSessionUnread,
     toggleSessionPin,
@@ -4815,6 +4901,7 @@ export function useImStore() {
     clearSessionMention: popoutAction('clearSessionMention', clearSessionMention),
     refreshNetworkAndPeers,
     sendNudge: popoutAction('sendNudge', sendNudge),
+    silentRecallNudge: popoutAction('silentRecallNudge', silentRecallNudge),
     removeMemberFromGroup: popoutAction('removeMemberFromGroup', removeMemberFromGroup),
     dissolveGroup: popoutAction('dissolveGroup', dissolveGroup),
     leaveGroup: popoutAction('leaveGroup', leaveGroup),

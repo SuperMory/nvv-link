@@ -229,11 +229,13 @@
         </div>
 
         <!-- 2. Middle Message Stream -->
-        <div
-          ref="messageContainerRef"
-          class="flex-1 overflow-y-auto px-6 py-4 space-y-3 min-w-0"
-          @click="closeOverlays"
-        >
+        <div class="relative flex-1 min-h-0 flex flex-col">
+          <div
+            ref="messageContainerRef"
+            class="flex-1 overflow-y-auto px-6 py-4 space-y-3 min-w-0"
+            @scroll="onMessageScroll"
+            @click="closeOverlays"
+          >
         <div v-if="hasOlderMessages" class="flex justify-center pb-1">
           <button
             type="button"
@@ -276,6 +278,14 @@
               </template>
               <template v-else>
                 {{ msg.content }}
+                <button
+                  v-if="canRecallNudge(msg)"
+                  type="button"
+                  class="ml-1.5 text-[#2F7CF6] hover:underline cursor-pointer"
+                  @click.stop="handleSilentRecallNudge(msg)"
+                >
+                  撤回
+                </button>
               </template>
             </span>
           </div>
@@ -304,9 +314,9 @@
               </span>
             </div>
             <div
-              title="双击头像拍一拍 · 右键查看更多"
               :class="nudgedUserId === msg.senderId ? 'nudge-shake' : ''"
-              @dblclick="!multiSelectMode && nudgeByMsg(msg)"
+              @click.stop="!multiSelectMode && handleAvatarClick($event, msg)"
+              @dblclick.stop="!multiSelectMode && handleAvatarDblClick(msg)"
               @contextmenu.prevent.stop="!multiSelectMode && openAvatarMenu($event, msg)"
             >
               <Avatar
@@ -326,9 +336,12 @@
               </span>
 
               <div
-                class="min-w-0 max-w-full rounded-[6px] bg-[#EBECEE] px-3 py-2 text-[13.5px] leading-[1.55] text-[#1F2329] shadow-[0_1px_1px_rgba(0,0,0,0.03)] selectable-text transition"
+                class="min-w-0 max-w-full text-[13.5px] leading-[1.55] text-[#1F2329] selectable-text transition"
                 :class="[
-                  selectedMsg?.id === msg.id && !multiSelectMode ? 'ring-2 ring-[#2F7CF6]/50' : '',
+                  (msg.isSticker || String(msg.fileName || '').startsWith('sticker-')) && !msg.quote && msg.msgType === 'image'
+                    ? '!bg-transparent !p-0 !shadow-none !border-0'
+                    : 'rounded-[6px] bg-[#EBECEE] px-3 py-2 shadow-[0_1px_1px_rgba(0,0,0,0.03)]',
+                  selectedMsg?.id === msg.id && !multiSelectMode ? 'ring-2 ring-[#2F7CF6]/50 rounded-[6px]' : '',
                   multiSelectMode ? 'pointer-events-none' : ''
                 ]"
                 @click.stop="multiSelectMode ? toggleMsgSelection(msg.id) : (selectedMsg = msg)"
@@ -403,9 +416,12 @@
               </span>
 
               <div
-                class="min-w-0 max-w-full rounded-[6px] bg-[#C5E1FF] px-3 py-2 text-[13.5px] leading-[1.55] text-[#1F2329] shadow-[0_1px_1px_rgba(0,0,0,0.03)] selectable-text transition"
+                class="min-w-0 max-w-full text-[13.5px] leading-[1.55] text-[#1F2329] selectable-text transition"
                 :class="[
-                  selectedMsg?.id === msg.id && !multiSelectMode ? 'ring-2 ring-[#2F7CF6]/70' : '',
+                  (msg.isSticker || String(msg.fileName || '').startsWith('sticker-')) && !msg.quote && msg.msgType === 'image'
+                    ? '!bg-transparent !p-0 !shadow-none !border-0'
+                    : 'rounded-[6px] bg-[#C5E1FF] px-3 py-2 shadow-[0_1px_1px_rgba(0,0,0,0.03)]',
+                  selectedMsg?.id === msg.id && !multiSelectMode ? 'ring-2 ring-[#2F7CF6]/70 rounded-[6px]' : '',
                   multiSelectMode ? 'pointer-events-none' : ''
                 ]"
                 @click.stop="multiSelectMode ? toggleMsgSelection(msg.id) : (selectedMsg = msg)"
@@ -425,9 +441,24 @@
               :color="state.currentUser.avatarColor"
               :avatar="state.currentUser.avatar"
               :size="36"
+              :class="nudgedUserId === state.currentUser.id ? 'nudge-shake' : ''"
             />
           </div>
         </template>
+        </div>
+
+          <!-- Floating Back-to-Latest Pill -->
+          <Transition name="fade">
+            <button
+              v-if="showScrollToBottomBtn"
+              type="button"
+              class="absolute bottom-3 right-5 z-20 inline-flex items-center gap-1 rounded-full border border-[#E5E6EB] bg-white px-3.5 py-1.5 text-[12px] font-medium text-[#2F7CF6] shadow-md hover:bg-[#F7F8FA] transition"
+              @click.stop="jumpToLatestPosition"
+            >
+              <ChevronsDown class="h-3.5 w-3.5" :stroke-width="2.2" />
+              <span>回到最新位置</span>
+            </button>
+          </Transition>
         </div>
           </div>
 
@@ -510,7 +541,7 @@
         <div
           v-if="showEmojiPicker"
           ref="emojiPickerRef"
-          class="absolute bottom-[calc(100%+4px)] left-3 z-30 w-[392px] rounded-lg border border-[#E5E6EB] bg-white shadow-xl"
+          class="absolute bottom-[calc(100%+4px)] left-3 z-30 w-[448px] rounded-lg border border-[#E5E6EB] bg-white shadow-xl"
           @click.stop
         >
           <!-- Hovered Emoji Large Preview Card -->
@@ -530,7 +561,21 @@
             <span class="text-[12px] text-[#5C6B7F] truncate max-w-full">{{ hoveredEmoji.label }}</span>
           </div>
 
-          <div class="h-[268px] overflow-y-auto p-3 rounded-t-lg">
+          <!-- Sticker Enlarged Hover Preview (WeChat Style) -->
+          <div
+            v-if="hoveredSticker"
+            class="pointer-events-none absolute z-40 flex h-[164px] w-[164px] items-center justify-center rounded-[10px] border border-[#E5E6EB] bg-white p-2 shadow-2xl transition-opacity duration-100"
+            :style="{ left: `${hoveredStickerPos.left}px`, top: `${hoveredStickerPos.top}px` }"
+          >
+            <img
+              :src="hoveredSticker"
+              alt="表情预览"
+              class="h-full w-full rounded-[6px] object-contain pointer-events-none"
+              draggable="false"
+            />
+          </div>
+
+          <div class="h-[336px] overflow-y-auto p-3 rounded-t-lg">
             <template v-if="emojiTab === 'basic'">
               <div class="mb-2 flex items-center gap-1.5 flex-wrap">
                 <button
@@ -547,7 +592,7 @@
               <!-- Recently Used Emojis -->
               <div v-if="recentEmojiItems.length > 0" class="mb-2.5">
                 <div class="mb-1 text-[11px] font-medium text-[#8F959E]">最近使用</div>
-                <div class="grid grid-cols-8 gap-1">
+                <div class="grid grid-cols-9 gap-1">
                   <button
                     v-for="item in recentEmojiItems"
                     :key="`recent-${item.token}`"
@@ -568,7 +613,7 @@
               </div>
 
               <div v-if="recentEmojiItems.length > 0" class="mb-1 text-[11px] font-medium text-[#8F959E]">所有表情</div>
-              <div class="grid grid-cols-8 gap-1">
+              <div class="grid grid-cols-9 gap-1">
                 <button
                   v-for="item in filteredBasicEmojis"
                   :key="item.token"
@@ -603,7 +648,7 @@
                 <input
                   ref="stickerInputRef"
                   type="file"
-                  accept="image/*"
+                  accept="image/png,image/jpeg,image/gif,image/webp,image/*"
                   class="hidden"
                   @change="onPickSticker"
                 />
@@ -611,50 +656,47 @@
 
               <div
                 v-if="state.favoriteStickers.length === 0"
-                class="flex h-[155px] flex-col items-center justify-center text-center text-[12px] text-[#8F959E]"
+                class="flex h-[220px] flex-col items-center justify-center text-center text-[12px] text-[#8F959E]"
               >
                 <p>暂无收藏表情</p>
-                <p class="mt-1 text-[11px]">右键聊天中的图片选择“添加到收藏表情”</p>
+                <p class="mt-1 text-[11px]">右键聊天图片可添加至收藏，支持静态图与 GIF 动图</p>
               </div>
 
-              <div v-else class="grid grid-cols-4 gap-2">
+              <div v-else class="grid grid-cols-5 gap-2.5">
                 <div
                   v-for="(sticker, idx) in state.favoriteStickers"
                   :key="idx"
-                  class="group relative flex h-16 items-center justify-center rounded border border-[#F0F1F4] bg-[#F7F8FA] p-1 cursor-pointer hover:border-[#2F7CF6]"
+                  class="group relative aspect-square overflow-hidden rounded-[6px] border border-[#F0F1F4] bg-[#F7F8FA] cursor-pointer hover:border-[#2F7CF6] transition"
+                  @mouseenter="onStickerHover($event, sticker)"
+                  @mouseleave="hoveredSticker = null"
                   @click="sendFavoriteSticker(sticker)"
+                  @contextmenu.prevent.stop="openStickerMenu($event, idx)"
                 >
-                  <img :src="sticker" class="max-h-full max-w-full object-contain rounded" />
-                  <button
-                    type="button"
-                    class="hidden group-hover:flex absolute -right-1.5 -top-1.5 h-4 w-4 items-center justify-center rounded-full bg-[#FA5151] text-[10px] text-white shadow"
-                    title="移除收藏"
-                    @click.stop="removeFavoriteSticker(idx)"
-                  >
-                    ×
-                  </button>
+                  <img :src="sticker" class="h-full w-full object-cover pointer-events-none" draggable="false" />
                 </div>
               </div>
             </template>
           </div>
 
-          <!-- Bottom Tabs -->
-          <div class="flex border-t border-[#E5E6EB] bg-[#F7F8FA] text-[12px]">
+          <!-- Bottom Icon Tabs (WeChat Style) -->
+          <div class="flex items-center gap-1.5 border-t border-[#E5E6EB] bg-[#F7F8FA] px-2.5 py-1.5">
             <button
               type="button"
-              class="flex-1 py-1.5 font-medium transition"
-              :class="emojiTab === 'basic' ? 'bg-white text-[#2F7CF6]' : 'text-[#5C6B7F] hover:text-[#1F2329]'"
-              @click="emojiTab = 'basic'"
+              class="flex h-8 w-10 items-center justify-center rounded-[6px] transition"
+              :class="emojiTab === 'basic' ? 'bg-white text-[#2F7CF6] shadow-sm' : 'text-[#5C6B7F] hover:bg-[#EAECEF] hover:text-[#1F2329]'"
+              title="默认表情"
+              @click="emojiTab = 'basic'; hoveredSticker = null"
             >
-              基础表情
+              <Smile class="h-[18px] w-[18px]" :stroke-width="1.9" />
             </button>
             <button
               type="button"
-              class="flex-1 py-1.5 font-medium border-l border-[#E5E6EB] transition"
-              :class="emojiTab === 'stickers' ? 'bg-white text-[#2F7CF6]' : 'text-[#5C6B7F] hover:text-[#1F2329]'"
-              @click="emojiTab = 'stickers'"
+              class="flex h-8 w-10 items-center justify-center rounded-[6px] transition"
+              :class="emojiTab === 'stickers' ? 'bg-white text-[#F43F5E] shadow-sm' : 'text-[#5C6B7F] hover:bg-[#EAECEF] hover:text-[#1F2329]'"
+              title="收藏与自定义表情包"
+              @click="emojiTab = 'stickers'; hoveredEmoji = null"
             >
-              收藏表情
+              <Heart class="h-[18px] w-[18px]" :stroke-width="1.9" />
             </button>
           </div>
         </div>
@@ -778,22 +820,34 @@
 
             <!-- DM Remote Assistance Split Button + Downward Dropdown -->
             <div
-              v-if="activeSession.type === 'dm' && peerContact && peerContact.online && !String(peerContact.id || '').startsWith('ipmsg-')"
+              v-if="activeSession.type === 'dm' && !String(peerContact?.id || '').startsWith('ipmsg-')"
               class="relative flex items-center"
             >
               <button
                 type="button"
-                class="flex h-7 w-7 items-center justify-center rounded-l text-[#5C6B7F] hover:bg-[#F2F3F5] hover:text-[#2F7CF6] transition"
-                title="请求远程控制对方"
-                @click="requestRemoteControl(peerContact)"
+                :disabled="!peerContact?.online"
+                class="flex h-7 w-7 items-center justify-center rounded-l transition"
+                :class="
+                  peerContact?.online
+                    ? 'text-[#5C6B7F] hover:bg-[#F2F3F5] hover:text-[#2F7CF6]'
+                    : 'text-[#2B2F36]/35 opacity-50 cursor-not-allowed'
+                "
+                :title="peerContact?.online ? '请求远程控制对方' : '对方当前离线，无法发起远程协助'"
+                @click="peerContact?.online && requestRemoteControl(peerContact)"
               >
                 <MonitorUp class="h-[17px] w-[17px]" :stroke-width="1.8" />
               </button>
               <button
                 type="button"
-                class="flex h-7 w-4 items-center justify-center rounded-r text-[#5C6B7F] hover:bg-[#F2F3F5] hover:text-[#2F7CF6] transition"
-                title="更多远程协助方式"
-                @click.stop="showRemoteMenu = !showRemoteMenu; showScreenshotMenu = false"
+                :disabled="!peerContact?.online"
+                class="flex h-7 w-4 items-center justify-center rounded-r transition"
+                :class="
+                  peerContact?.online
+                    ? 'text-[#5C6B7F] hover:bg-[#F2F3F5] hover:text-[#2F7CF6]'
+                    : 'text-[#2B2F36]/35 opacity-50 cursor-not-allowed'
+                "
+                :title="peerContact?.online ? '更多远程协助方式' : '对方当前离线，无法发起远程协助'"
+                @click.stop="peerContact?.online && (showRemoteMenu = !showRemoteMenu, showScreenshotMenu = false)"
               >
                 <ChevronDown class="h-3 w-3" :stroke-width="2" />
               </button>
@@ -899,43 +953,33 @@
             <div
               v-for="img in state.pendingImages"
               :key="img.id"
-              class="relative group inline-flex shrink-0 items-center"
-              @click.stop
+              tabindex="0"
+              class="relative group inline-flex shrink-0 items-center rounded focus:outline-none focus:ring-2 focus:ring-[#2F7CF6]"
+              title="点击查看大图，按 Backspace / Delete 删除"
+              @click.stop="state.previewImageUrl = img.dataUrl"
+              @keydown.backspace.prevent="removePendingImage(img.id)"
+              @keydown.delete.prevent="removePendingImage(img.id)"
             >
               <img
                 :src="img.dataUrl"
                 class="h-12 w-14 cursor-pointer rounded border border-[#E5E6EB] object-cover bg-[#F7F8FA]"
-                title="点击查看大图"
-                @click="state.previewImageUrl = img.dataUrl"
               />
-              <button
-                type="button"
-                class="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#1F2329]/75 text-[11px] leading-none text-white hover:bg-[#FA5151]"
-                title="移除图片"
-                @click="removePendingImage(img.id)"
-              >
-                ×
-              </button>
             </div>
 
             <div
               v-for="f in state.pendingFiles"
               :key="f.id"
-              class="inline-flex shrink-0 items-center gap-1.5 rounded-[5px] border border-[#E5E6EB] bg-[#F7F8FA] px-2.5 py-1.5 text-[12px] text-[#1F2329] max-w-[260px]"
+              tabindex="0"
+              class="inline-flex shrink-0 items-center gap-1.5 rounded-[5px] border border-[#E5E6EB] bg-[#F7F8FA] px-2.5 py-1.5 text-[12px] text-[#1F2329] max-w-[260px] cursor-default focus:outline-none focus:ring-2 focus:ring-[#2F7CF6]"
+              title="按 Backspace / Delete 删除"
               @click.stop
+              @keydown.backspace.prevent="removePendingFile(f.id)"
+              @keydown.delete.prevent="removePendingFile(f.id)"
             >
               <FolderUp v-if="f.isFolder" class="h-3.5 w-3.5 shrink-0 text-[#2F7CF6]" />
               <FolderOpen v-else class="h-3.5 w-3.5 shrink-0 text-[#2F7CF6]" />
               <span class="truncate">{{ f.isFolder ? `${f.folderName || f.fileName} (${f.fileCount}个文件)` : f.fileName }}</span>
               <span class="shrink-0 text-[10.5px] text-[#8F959E]">({{ formatFileSize(f.fileSize) }})</span>
-              <button
-                type="button"
-                class="ml-0.5 shrink-0 text-[#8F959E] hover:text-[#FA5151]"
-                :title="f.isFolder ? '移除文件夹' : '移除文件'"
-                @click="removePendingFile(f.id)"
-              >
-                ×
-              </button>
             </div>
 
             <div
@@ -1286,6 +1330,30 @@
       </div>
     </template>
 
+    <!-- Custom Sticker Right-Click Context Menu -->
+    <div
+      v-if="stickerMenu.visible"
+      class="fixed z-50 w-28 rounded-md border border-[#E5E6EB] bg-white py-1 shadow-lg text-[12.5px]"
+      :style="{ left: `${stickerMenu.x}px`, top: `${stickerMenu.y}px` }"
+      @click.stop
+    >
+      <button
+        v-if="stickerMenu.index > 0"
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
+        @click="handleMoveStickerToTop"
+      >
+        <span>移到最前</span>
+      </button>
+      <button
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#FA5151] hover:bg-[#FFF5F5]"
+        @click="handleDeleteSticker"
+      >
+        <span>删除</span>
+      </button>
+    </div>
+
     <!-- Message Right-Click Context Menu -->
     <div
       v-if="contextMenu.visible"
@@ -1399,7 +1467,7 @@
       @click.stop
     >
       <button
-        v-if="activeSession?.type !== 'group'"
+        v-if="memberMenu.source !== 'avatar' && activeSession?.type !== 'group'"
         type="button"
         class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
         @click="viewMemberProfile"
@@ -1408,7 +1476,7 @@
         查看资料
       </button>
       <button
-        v-if="activeSession?.type === 'group'"
+        v-if="memberMenu.source !== 'avatar' && activeSession?.type === 'group'"
         type="button"
         class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
         @click="sendMessageToMember"
@@ -1417,7 +1485,7 @@
         发送消息
       </button>
       <button
-        v-if="activeSession?.type === 'group'"
+        v-if="memberMenu.source !== 'avatar' && activeSession?.type === 'group'"
         type="button"
         class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
         @click="mentionContextMember"
@@ -1434,7 +1502,7 @@
         拍一拍
       </button>
       <button
-        v-if="activeSession?.type === 'group' && isGroupOwner && memberMenu.member.id !== state.currentUser.id"
+        v-if="memberMenu.source !== 'avatar' && activeSession?.type === 'group' && isGroupOwner && memberMenu.member.id !== state.currentUser.id"
         type="button"
         class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#FA5151] hover:bg-[#FFF5F5]"
         @click="kickContextMember"
@@ -1442,6 +1510,110 @@
         <UserMinus class="h-3.5 w-3.5" />
         移出群聊
       </button>
+    </div>
+
+    <!-- WeChat-style Floating Colleague Info Card (Left-click on Avatar) -->
+    <div
+      v-if="avatarPopover.visible && avatarPopover.contact"
+      ref="avatarPopoverRef"
+      class="fixed z-50 w-[290px] rounded-[10px] border border-[#E5E6EB] bg-white shadow-2xl overflow-hidden text-[12.5px]"
+      :style="{ left: `${avatarPopover.x}px`, top: `${avatarPopover.y}px` }"
+      @click.stop
+    >
+      <div class="p-4 flex items-start gap-3">
+        <Avatar
+          :name="getContactDisplayName(avatarPopover.contact)"
+          :color="avatarPopover.contact.avatarColor"
+          :avatar="avatarPopover.contact.avatar"
+          :size="52"
+          class="shrink-0 rounded-[8px]"
+        />
+        <div class="min-w-0 flex-1 space-y-0.5">
+          <div class="flex items-center gap-1.5">
+            <span class="truncate text-[15px] font-semibold text-[#1F2329]">
+              {{ getContactDisplayName(avatarPopover.contact) }}
+            </span>
+            <span
+              class="h-2 w-2 shrink-0 rounded-full"
+              :class="avatarPopover.contact.online ? 'bg-[#07C160]' : 'bg-[#C9CDD4]'"
+              :title="avatarPopover.contact.online ? '在线' : '离线'"
+            />
+          </div>
+          <div v-if="state.contactRemarks?.[avatarPopover.contact.id]" class="truncate text-[11.5px] text-[#8F959E]">
+            昵称：{{ avatarPopover.contact.name }}
+          </div>
+          <div class="truncate text-[11.5px] text-[#8F959E]">
+            部门：{{ avatarPopover.contact.dept || '内网同事' }}
+          </div>
+          <div class="truncate text-[11.5px] text-[#8F959E]">
+            IP：{{ avatarPopover.contact.ip || avatarPopover.contact.empId || '未知' }}
+          </div>
+        </div>
+      </div>
+
+      <div class="border-t border-[#F2F3F5] px-4 py-2.5 space-y-2">
+        <div class="text-[11.5px] text-[#8F959E]">朋友资料</div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[#8F959E] shrink-0">备注</span>
+          <div v-if="editingPopoverRemark" class="flex items-center gap-1 flex-1 justify-end">
+            <input
+              v-model="popoverRemarkDraft"
+              type="text"
+              maxlength="32"
+              placeholder="输入备注名称"
+              class="w-32 rounded border border-[#2F7CF6] bg-white px-2 py-0.5 text-[12px] text-[#1F2329] focus:outline-none"
+              @keydown.enter.prevent="savePopoverRemark"
+              @keydown.escape.prevent="editingPopoverRemark = false"
+            />
+            <button
+              type="button"
+              class="text-[11.5px] text-[#2F7CF6] hover:underline shrink-0"
+              @click="savePopoverRemark"
+            >
+              保存
+            </button>
+          </div>
+          <button
+            v-else
+            type="button"
+            class="truncate text-right text-[#1F2329] hover:text-[#2F7CF6] transition"
+            @click="startEditPopoverRemark"
+          >
+            {{ state.contactRemarks?.[avatarPopover.contact.id] || '点击设置备注' }}
+          </button>
+        </div>
+      </div>
+
+      <div class="border-t border-[#F2F3F5] px-4 py-2.5 space-y-1.5">
+        <div class="text-[11.5px] text-[#8F959E]">更多信息</div>
+        <div class="flex items-center justify-between text-[12px]">
+          <span class="text-[#8F959E]">共同群聊</span>
+          <span class="text-[#1F2329]">{{ avatarPopoverCommonGroups }} 个</span>
+        </div>
+        <div class="flex items-center justify-between text-[12px]">
+          <span class="text-[#8F959E]">来源</span>
+          <span class="text-[#1F2329]">{{ avatarPopover.contact.isIpmsg ? '飞鸽 / 飞秋兼容' : '局域网直连发现' }}</span>
+        </div>
+      </div>
+
+      <div class="border-t border-[#F2F3F5] grid grid-cols-2 divide-x divide-[#F2F3F5] bg-[#FAFBFD]">
+        <button
+          type="button"
+          class="flex flex-col items-center justify-center gap-1 py-2.5 text-[#576B95] hover:bg-[#F2F3F5] transition"
+          @click="sendMessageFromPopover"
+        >
+          <MessageSquareText class="h-4 w-4" />
+          <span class="text-[11.5px]">发消息</span>
+        </button>
+        <button
+          type="button"
+          class="flex flex-col items-center justify-center gap-1 py-2.5 text-[#576B95] hover:bg-[#F2F3F5] transition"
+          @click="nudgeFromPopover"
+        >
+          <Smile class="h-4 w-4" />
+          <span class="text-[11.5px]">拍一拍</span>
+        </button>
+      </div>
     </div>
 
     <!-- Group Member Hover Profile Card -->
@@ -1479,6 +1651,7 @@ import {
   FolderUp,
   Scissors,
   ChevronDown,
+  ChevronsDown,
   MessageSquareText,
   Check,
   AlertCircle,
@@ -1526,6 +1699,8 @@ const {
   openOrCreateDm,
   clearSessionMention,
   sendNudge,
+  silentRecallNudge,
+  setContactRemark,
   requestRemoteControl,
   inviteRemoteAssist,
   openSettings,
@@ -1543,6 +1718,7 @@ const {
   showToast,
   addFavoriteSticker,
   removeFavoriteSticker,
+  moveFavoriteStickerToTop,
   addPendingImage,
   removePendingImage,
   clearPendingImages,
@@ -1616,6 +1792,9 @@ const showEmojiPicker = ref(false)
 const emojiPickerRef = ref(null)
 const hoveredEmoji = ref(null)
 const hoveredEmojiPos = ref({ left: 0, top: 0 })
+const hoveredSticker = ref(null)
+const hoveredStickerPos = ref({ left: 0, top: 0 })
+const stickerMenu = ref({ visible: false, x: 0, y: 0, index: -1 })
 const emojiTab = ref('basic')
 const RECENT_EMOJI_KEY = 'nvv_recent_emojis_v1'
 
@@ -1664,6 +1843,44 @@ function onEmojiHover(event, item) {
   const top = aboveTop >= -36 ? aboveTop : btnRect.bottom - pickerRect.top + 6
   hoveredEmojiPos.value = { left: Math.round(left), top: Math.round(top) }
 }
+
+function onStickerHover(event, sticker) {
+  hoveredSticker.value = sticker
+  const pickerEl = emojiPickerRef.value
+  const cellEl = event?.currentTarget
+  if (!pickerEl || !cellEl) return
+  const pickerRect = pickerEl.getBoundingClientRect()
+  const cellRect = cellEl.getBoundingClientRect()
+  const cardW = 164
+  const cardH = 164
+  const rawLeft = cellRect.left - pickerRect.left + cellRect.width / 2 - cardW / 2
+  const left = Math.max(8, Math.min(pickerRect.width - cardW - 8, rawLeft))
+  const aboveTop = cellRect.top - pickerRect.top - cardH - 8
+  const top = aboveTop >= -120 ? aboveTop : cellRect.bottom - pickerRect.top + 8
+  hoveredStickerPos.value = { left: Math.round(left), top: Math.round(top) }
+}
+
+function openStickerMenu(e, index) {
+  hoveredSticker.value = null
+  stickerMenu.value = {
+    visible: true,
+    x: Math.max(8, Math.min(e.clientX, window.innerWidth - 124)),
+    y: Math.max(8, Math.min(e.clientY, window.innerHeight - 90)),
+    index
+  }
+}
+
+function handleMoveStickerToTop() {
+  const idx = stickerMenu.value.index
+  stickerMenu.value.visible = false
+  if (idx > 0) moveFavoriteStickerToTop(idx)
+}
+
+function handleDeleteSticker() {
+  const idx = stickerMenu.value.index
+  stickerMenu.value.visible = false
+  if (idx >= 0) removeFavoriteSticker(idx)
+}
 const showGroupMoreMenu = ref(false)
 const editingAnnouncement = ref(false)
 const announcementDraft = ref('')
@@ -1681,16 +1898,46 @@ const multiSelectMode = ref(false)
 const selectedMsgIds = ref([])
 const copiedChatMsg = ref(null)
 const nudgedUserId = ref('')
+const nowTick = ref(Date.now())
+let nudgeTickTimer = null
+let avatarClickTimer = null
+let nudgeShakeTimer = null
 let highlightTimer = null
 let lastShakeSentAt = 0
+
+const avatarPopoverRef = ref(null)
+const avatarPopover = ref({
+  visible: false,
+  x: 0,
+  y: 0,
+  contact: null
+})
+const editingPopoverRemark = ref(false)
+const popoverRemarkDraft = ref('')
+
+const avatarPopoverCommonGroups = computed(() => {
+  const c = avatarPopover.value.contact
+  if (!c) return 0
+  return state.sessions.filter(
+    (s) =>
+      s.type === 'group' &&
+      !s.hidden &&
+      Array.isArray(s.memberIds) &&
+      s.memberIds.includes(c.id) &&
+      s.memberIds.includes(state.currentUser.id)
+  ).length
+})
 
 const memberMenu = ref({
   visible: false,
   x: 0,
   y: 0,
-  member: null
+  member: null,
+  source: 'group'
 })
 const isDragging = ref(false)
+const showScrollToBottomBtn = ref(false)
+const sessionScrollState = new Map()
 const messageContainerRef = ref(null)
 const textareaRef = ref(null)
 const imageInputRef = ref(null)
@@ -1868,6 +2115,25 @@ function scrollToBottom() {
   })
 }
 
+function onMessageScroll() {
+  const el = messageContainerRef.value
+  const sid = activeSession.value?.id
+  if (!el || !sid) return
+  const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+  const isAtBottom = distanceFromBottom <= 40
+  showScrollToBottomBtn.value = distanceFromBottom > 120
+  sessionScrollState.set(sid, { scrollTop: el.scrollTop, isAtBottom })
+}
+
+function jumpToLatestPosition() {
+  const sid = activeSession.value?.id
+  if (sid) {
+    sessionScrollState.set(sid, { scrollTop: 0, isAtBottom: true })
+  }
+  showScrollToBottomBtn.value = false
+  scrollToBottom()
+}
+
 function jumpToMentionMessage() {
   if (!activeSession.value?.mentionMessageId) return
   const targetId = activeSession.value.mentionMessageId
@@ -1902,11 +2168,67 @@ function jumpToMessage(msgId) {
   })
 }
 
+function restoreSessionScrollPosition(sid) {
+  const saved = sid ? sessionScrollState.get(sid) : null
+  if (saved && !saved.isAtBottom) {
+    showScrollToBottomBtn.value = true
+    nextTick(() => {
+      const el = messageContainerRef.value
+      if (el) {
+        el.scrollTop = saved.scrollTop
+        requestAnimationFrame(() => {
+          if (messageContainerRef.value && activeSession.value?.id === sid) {
+            messageContainerRef.value.scrollTop = saved.scrollTop
+          }
+        })
+      }
+    })
+  } else {
+    showScrollToBottomBtn.value = false
+    scrollToBottom()
+  }
+}
+
 watch(
-  () => [state.activeSessionId, activeMessages.value.length, state.activeNav],
-  ([, , nav]) => {
-    if (nav === 'messages' && activeSession.value) {
+  () => activeMessages.value.length,
+  () => {
+    if (state.activeNav === 'messages' && activeSession.value) {
+      const sid = activeSession.value.id
+      const saved = sessionScrollState.get(sid)
+      if (!saved || saved.isAtBottom) {
+        showScrollToBottomBtn.value = false
+        scrollToBottom()
+      } else {
+        showScrollToBottomBtn.value = true
+      }
+    }
+  }
+)
+
+watch(
+  () => state.activeNav,
+  (newNav) => {
+    if (newNav === 'messages' && activeSession.value) {
+      restoreSessionScrollPosition(activeSession.value.id)
+    }
+  }
+)
+
+watch(
+  () => state.scrollToBottomRequest?.ts,
+  (ts) => {
+    if (!ts) return
+    const reqSid = state.scrollToBottomRequest?.sessionId
+    if (!reqSid || reqSid === activeSession.value?.id) {
+      const sid = activeSession.value?.id || reqSid
+      if (sid) sessionScrollState.set(sid, { scrollTop: 0, isAtBottom: true })
+      showScrollToBottomBtn.value = false
       scrollToBottom()
+      setTimeout(() => {
+        if (activeSession.value?.id === sid && state.activeNav === 'messages') {
+          scrollToBottom()
+        }
+      }, 90)
     }
   }
 )
@@ -1916,6 +2238,14 @@ watch(
   (newId, oldId) => {
     if (oldId) {
       setSessionDraft(oldId, draftText.value, replyingTo.value)
+      const el = messageContainerRef.value
+      if (el) {
+        const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+        sessionScrollState.set(oldId, {
+          scrollTop: el.scrollTop,
+          isAtBottom: distanceFromBottom <= 40
+        })
+      }
     }
     const nextDraft = getSessionDraft(newId)
     visibleMsgCount.value = 80
@@ -1931,6 +2261,8 @@ watch(
     hoveredMember.value.visible = false
     confirmDissolve.value = false
     showGroupMoreMenu.value = false
+
+    restoreSessionScrollPosition(newId)
   }
 )
 
@@ -1948,7 +2280,7 @@ const isGroupSession = computed(() => activeSession.value?.type === 'group')
 
 const composerPlaceholder = computed(() => {
   if (state.pendingImages.length > 0 || state.pendingFiles.length > 0) {
-    return '可继续输入文字，Enter 发送'
+    return '可继续输入文字，Backspace 删除附件，Enter 发送'
   }
   return activeSession.value?.type === 'group'
     ? '输入消息，输入 @ 可提醒群成员，Enter 发送，Shift+Enter 换行'
@@ -1967,17 +2299,55 @@ watch(isGroupSession, (nowGroup, prevGroup) => {
   }
 })
 
+function triggerAvatarNudgeShake(targetId) {
+  if (!targetId || !state.enableNudgeAnimation) return
+  nudgedUserId.value = ''
+  requestAnimationFrame(() => {
+    nudgedUserId.value = targetId
+  })
+  if (nudgeShakeTimer) clearTimeout(nudgeShakeTimer)
+  nudgeShakeTimer = setTimeout(() => {
+    if (nudgedUserId.value === targetId) nudgedUserId.value = ''
+  }, 650)
+}
+
+function flushPendingNudgeForActiveSession() {
+  const sid = activeSession.value?.id
+  if (!sid) return
+  const pendingId = state.pendingNudgeBySession?.[sid]
+  if (pendingId && typeof document !== 'undefined' && document.hasFocus()) {
+    delete state.pendingNudgeBySession[sid]
+    triggerAvatarNudgeShake(pendingId)
+  }
+}
+
 watch(
   () => state.lastNudgeTs,
   (val) => {
-    if (!val || !state.lastNudgeTargetName) return
-    const target = state.contacts.find((c) => c.name === state.lastNudgeTargetName)
-    if (target) {
-      nudgedUserId.value = target.id
-      setTimeout(() => {
-        if (nudgedUserId.value === target.id) nudgedUserId.value = ''
-      }, 650)
+    if (!val) return
+    let targetId = state.lastNudgeTargetId || ''
+    if (!targetId && state.lastNudgeTargetName) {
+      if (state.lastNudgeTargetName === state.currentUser.name) {
+        targetId = state.currentUser.id
+      } else {
+        const target = state.contacts.find(
+          (c) => c.name === state.lastNudgeTargetName || getContactDisplayName(c) === state.lastNudgeTargetName
+        )
+        if (target) targetId = target.id
+      }
     }
+    const sid = state.lastNudgeSessionId || activeSession.value?.id
+    if (targetId && sid === activeSession.value?.id && (typeof document === 'undefined' || document.hasFocus())) {
+      if (state.pendingNudgeBySession?.[sid]) delete state.pendingNudgeBySession[sid]
+      triggerAvatarNudgeShake(targetId)
+    }
+  }
+)
+
+watch(
+  () => activeSession.value?.id,
+  () => {
+    nextTick(() => flushPendingNudgeForActiveSession())
   }
 )
 
@@ -2117,11 +2487,16 @@ async function onPickSticker(e) {
 
 async function sendFavoriteSticker(dataUrl) {
   showEmojiPicker.value = false
+  hoveredSticker.value = null
+  const isGif = /^data:image\/gif/i.test(String(dataUrl)) || /\.gif($|\?)/i.test(String(dataUrl))
+  const isWebp = /^data:image\/webp/i.test(String(dataUrl)) || /\.webp($|\?)/i.test(String(dataUrl))
+  const ext = isGif ? 'gif' : isWebp ? 'webp' : 'png'
+  const mime = isGif ? 'image/gif' : isWebp ? 'image/webp' : 'image/png'
   await sendMessage({
     msgType: 'image',
     content: dataUrl,
-    fileName: `sticker-${Date.now()}.png`,
-    mimeType: 'image/png',
+    fileName: `sticker-${Date.now()}.${ext}`,
+    mimeType: mime,
     isSticker: true
   })
   scrollToBottom()
@@ -2362,14 +2737,16 @@ function insertMentionName(name) {
   draftText.value = serializeEditorToText(el)
 }
 
-function openMemberMenu(e, member) {
+function openMemberMenu(e, member, source = 'group') {
   if (!member || member.id === state.currentUser.id) return
   hoveredMember.value.visible = false
+  avatarPopover.value.visible = false
   memberMenu.value = {
     visible: true,
     x: Math.min(e.clientX, window.innerWidth - 155),
     y: Math.min(e.clientY, window.innerHeight - 180),
-    member
+    member,
+    source
   }
   nextTick(() => {
     const el = memberMenuRef.value
@@ -2507,15 +2884,107 @@ function nudgeContextMember() {
   if (m && activeSession.value) sendNudge(m, activeSession.value.id)
 }
 
+function canRecallNudge(msg) {
+  return (
+    msg &&
+    msg.msgType === 'system' &&
+    !msg.recalled &&
+    msg.senderId === state.currentUser.id &&
+    typeof msg.content === 'string' &&
+    msg.content.includes('拍了拍') &&
+    nowTick.value - (msg.timestamp || 0) <= 5000
+  )
+}
+
+function handleSilentRecallNudge(msg) {
+  if (!msg || !activeSession.value) return
+  silentRecallNudge(activeSession.value.id, msg.id)
+}
+
+function resolveContactFromMsg(msg) {
+  return (
+    getContactById(msg.senderId) || {
+      id: msg.senderId,
+      name: msg.senderName || '内网同事',
+      avatarColor: getSenderColor(msg.senderId),
+      online: false
+    }
+  )
+}
+
+function handleAvatarClick(e, msg) {
+  if (!msg || !msg.senderId || msg.senderId === state.currentUser.id) return
+  if (avatarClickTimer) {
+    clearTimeout(avatarClickTimer)
+    avatarClickTimer = null
+  }
+  const rect = e.currentTarget?.getBoundingClientRect?.()
+  const baseX = rect ? rect.right + 8 : e.clientX
+  const baseY = rect ? rect.top : e.clientY
+  avatarClickTimer = setTimeout(() => {
+    avatarClickTimer = null
+    closeOverlays()
+    editingPopoverRemark.value = false
+    const contact = resolveContactFromMsg(msg)
+    avatarPopover.value = {
+      visible: true,
+      x: Math.max(8, Math.min(baseX, window.innerWidth - 300)),
+      y: Math.max(8, Math.min(baseY, window.innerHeight - 310)),
+      contact
+    }
+    nextTick(() => {
+      const el = avatarPopoverRef.value
+      if (!el) return
+      const w = el.offsetWidth || 290
+      const h = el.offsetHeight || 290
+      avatarPopover.value.x = Math.max(8, Math.min(baseX, window.innerWidth - w - 8))
+      avatarPopover.value.y = Math.max(8, Math.min(baseY, window.innerHeight - h - 8))
+    })
+  }, 220)
+}
+
+function handleAvatarDblClick(msg) {
+  if (avatarClickTimer) {
+    clearTimeout(avatarClickTimer)
+    avatarClickTimer = null
+  }
+  avatarPopover.value.visible = false
+  nudgeByMsg(msg)
+}
+
+function startEditPopoverRemark() {
+  const c = avatarPopover.value.contact
+  if (!c) return
+  popoverRemarkDraft.value = state.contactRemarks?.[c.id] || ''
+  editingPopoverRemark.value = true
+}
+
+function savePopoverRemark() {
+  const c = avatarPopover.value.contact
+  if (!c) return
+  setContactRemark(c.id, popoverRemarkDraft.value)
+  editingPopoverRemark.value = false
+}
+
+function sendMessageFromPopover() {
+  const c = avatarPopover.value.contact
+  avatarPopover.value.visible = false
+  if (c) openOrCreateDm(c)
+}
+
+function nudgeFromPopover() {
+  const c = avatarPopover.value.contact
+  avatarPopover.value.visible = false
+  if (c && activeSession.value) {
+    sendNudge(c, activeSession.value.id)
+  }
+}
+
 function openAvatarMenu(e, msg) {
   if (!msg || !msg.senderId || msg.senderId === state.currentUser.id) return
-  const contact = getContactById(msg.senderId) || {
-    id: msg.senderId,
-    name: msg.senderName || '内网同事',
-    avatarColor: getSenderColor(msg.senderId),
-    online: false
-  }
-  openMemberMenu(e, contact)
+  avatarPopover.value.visible = false
+  const contact = resolveContactFromMsg(msg)
+  openMemberMenu(e, contact, 'avatar')
 }
 
 function viewMemberProfile() {
@@ -2536,7 +3005,32 @@ function mentionContextMember() {
   if (m) insertMentionName(m.name)
 }
 
+function isCaretAtEditorStart(el) {
+  if (!el) return false
+  const sel = window.getSelection?.()
+  if (!sel || sel.rangeCount === 0) return false
+  const range = sel.getRangeAt(0)
+  if (!range.collapsed || !el.contains(range.startContainer)) return false
+  const pre = range.cloneRange()
+  pre.selectNodeContents(el)
+  pre.setEnd(range.startContainer, range.startOffset)
+  return pre.toString().length === 0 && !pre.cloneContents().querySelector('img')
+}
+
 function onTextareaKeydown(e) {
+  if (
+    e.key === 'Backspace' &&
+    (state.pendingFiles.length > 0 || state.pendingImages.length > 0) &&
+    isCaretAtEditorStart(textareaRef.value)
+  ) {
+    e.preventDefault()
+    if (state.pendingFiles.length > 0) {
+      removePendingFile(state.pendingFiles[state.pendingFiles.length - 1].id)
+    } else if (state.pendingImages.length > 0) {
+      removePendingImage(state.pendingImages[state.pendingImages.length - 1].id)
+    }
+    return
+  }
   if (showMentionPicker.value && mentionCandidates.value.length > 0) {
     if (e.key === 'ArrowDown') {
       e.preventDefault()
@@ -3036,12 +3530,16 @@ function addContextImageToStickers() {
 function closeOverlays() {
   showEmojiPicker.value = false
   hoveredEmoji.value = null
+  hoveredSticker.value = null
+  stickerMenu.value.visible = false
   showScreenshotMenu.value = false
   showRemoteMenu.value = false
   showMentionPicker.value = false
   showGroupMoreMenu.value = false
   showDmProfileCard.value = false
   hoveredMember.value.visible = false
+  avatarPopover.value.visible = false
+  editingPopoverRemark.value = false
   contextMenu.value.visible = false
   memberMenu.value.visible = false
   selectedMsg.value = null
@@ -3124,12 +3622,17 @@ onMounted(() => {
   window.addEventListener('click', closeOverlays)
   window.addEventListener('contextmenu', closeOverlays)
   window.addEventListener('blur', closeOverlays)
+  window.addEventListener('focus', flushPendingNudgeForActiveSession)
   window.addEventListener('keydown', handleGlobalKeydown)
+  nudgeTickTimer = setInterval(() => {
+    nowTick.value = Date.now()
+  }, 1000)
   nextTick(() => {
     if (draftText.value) setEditorFromText(draftText.value)
     if (state.activeNav === 'messages' && activeSession.value) {
       scrollToBottom()
     }
+    flushPendingNudgeForActiveSession()
   })
 })
 
@@ -3137,7 +3640,11 @@ onUnmounted(() => {
   window.removeEventListener('click', closeOverlays)
   window.removeEventListener('contextmenu', closeOverlays)
   window.removeEventListener('blur', closeOverlays)
+  window.removeEventListener('focus', flushPendingNudgeForActiveSession)
   window.removeEventListener('keydown', handleGlobalKeydown)
+  if (nudgeTickTimer) clearInterval(nudgeTickTimer)
+  if (avatarClickTimer) clearTimeout(avatarClickTimer)
+  if (nudgeShakeTimer) clearTimeout(nudgeShakeTimer)
 })
 
 async function copyContextMessage() {

@@ -26,6 +26,8 @@
     <a href="https://github.com/moryHub/nvv-link/releases">📦 下载发行版</a>
     &nbsp;·&nbsp;
     <a href="https://github.com/moryHub/nvv-link/issues/new">💬 提交反馈 / Issue</a>
+    &nbsp;·&nbsp;
+    <a href="https://moryhub.com">🌐 官方网站 · 魔力空间站</a>
   </p>
 </div>
 
@@ -262,6 +264,16 @@ npm run build:web
 - 如需商业闭源授权或企业定制服务，请联系作者另行沟通。
 
 > **Copyright (c) 2026 Mory `<mory88@126.com>`**
+
+---
+
+<div align="center">
+  <h3>🌐 官方网站 · 魔力空间站 (MoryHub)</h3>
+  <p>
+    欢迎访问官方网站：<a href="https://moryhub.com"><strong>https://moryhub.com</strong></a><br />
+    汇集旗下效率产品（魔力步数助手、魔力拼豆工坊、魔力自动化、魔力Win哨兵等）、在线工具、技术文章与精选导航。
+  </p>
+</div>
 
 ---
 
