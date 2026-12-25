@@ -8,13 +8,13 @@
     <!-- Top Controls Bar -->
     <div class="flex h-12 shrink-0 items-center justify-between px-5 bg-black/40 text-white">
       <div class="text-[12.5px] text-white/80">
-        滚轮缩放 · 拖拽移动 · {{ Math.round(zoom * 100) }}%
+        {{ $t('滚轮缩放 · 拖拽移动') }} · {{ Math.round(zoom * 100) }}%
       </div>
       <div class="flex items-center gap-2">
         <button
           type="button"
           class="flex h-8 w-8 items-center justify-center rounded bg-white/15 hover:bg-white/25 transition"
-          title="缩小"
+          :title="$t('缩小')"
           @click="adjustZoom(-0.25)"
         >
           <ZoomOut class="h-4 w-4" />
@@ -22,7 +22,7 @@
         <button
           type="button"
           class="flex h-8 w-8 items-center justify-center rounded bg-white/15 hover:bg-white/25 transition"
-          title="放大"
+          :title="$t('放大')"
           @click="adjustZoom(0.25)"
         >
           <ZoomIn class="h-4 w-4" />
@@ -30,7 +30,7 @@
         <button
           type="button"
           class="flex h-8 items-center gap-1 rounded bg-white/15 px-2.5 text-[12px] hover:bg-white/25 transition"
-          title="还原大小"
+          :title="$t('还原大小')"
           @click="resetView"
         >
           <RotateCcw class="h-3.5 w-3.5" />
@@ -42,12 +42,12 @@
           class="flex h-8 items-center gap-1 rounded bg-white/15 px-3 text-[12px] hover:bg-white/25 transition"
         >
           <Download class="h-4 w-4" />
-          保存图片
+          {{ $t('保存图片') }}
         </a>
         <button
           type="button"
           class="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 transition"
-          title="关闭"
+          :title="$t('关闭')"
           @click="closePreview"
         >
           <X class="h-4 w-4" />
@@ -67,7 +67,7 @@
     >
       <img
         :src="state.previewImageUrl"
-        alt="预览大图"
+        :alt="$t('预览大图')"
         draggable="false"
         class="max-h-[84vh] max-w-[90vw] rounded shadow-2xl object-contain bg-white transition-transform duration-75"
         :style="{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})` }"

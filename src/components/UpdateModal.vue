@@ -12,11 +12,11 @@
       :class="
         standalone
           ? 'flex h-full w-full flex-col overflow-hidden bg-white'
-          : 'flex max-h-[85vh] w-full max-w-[460px] flex-col rounded-lg border border-[#E5E6EB] bg-white shadow-2xl overflow-hidden'
+          : 'flex max-h-[85vh] w-full max-w-[460px] flex-col rounded-[10px] border border-[#E5E6EB] bg-white shadow-2xl overflow-hidden'
       "
     >
       <!-- Top Header -->
-      <div class="app-drag flex shrink-0 items-center justify-between border-b border-[#E5E6EB] px-5 py-3.5">
+      <div class="app-drag flex shrink-0 items-center justify-between border-b border-[#F2F3F5] px-5 py-3.5">
         <div class="flex items-center gap-2.5 min-w-0">
           <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EEF5FF] text-[#2F7CF6]">
             <Sparkles class="h-4 w-4" />
@@ -40,26 +40,24 @@
       </div>
 
       <!-- Middle Scrollable Update Content -->
-      <div class="flex-1 overflow-y-auto px-5 py-4 space-y-3 text-[12.5px] text-[#4E5969]">
+      <div class="flex-1 overflow-y-auto px-5 py-4 space-y-2.5 text-[12.5px] text-[#4E5969]">
         <div v-if="info?.releaseName" class="text-[13.5px] font-semibold text-[#1F2329]">
           {{ info.releaseName }}
         </div>
-        <div class="rounded-[6px] border border-[#E5E6EB] bg-[#F7F8FA] p-3.5">
-          <ReleaseNotesView
-            :notes="info?.notes || ''"
-            fallback="包含功能优化与稳定性修复，建议前往发行版页面下载升级。"
-          />
-        </div>
+        <ReleaseNotesView
+          :notes="info?.notes || ''"
+          fallback="包含功能优化与稳定性修复，建议前往发行版页面下载升级。"
+        />
       </div>
 
       <!-- Bottom Fixed Action Bar -->
-      <div class="flex shrink-0 items-center justify-between border-t border-[#E5E6EB] bg-[#F7F8FA] px-5 py-3">
+      <div class="flex shrink-0 items-center justify-between border-t border-[#F2F3F5] bg-[#FAFBFD] px-5 py-3">
         <button
           type="button"
           class="text-[12px] text-[#8F959E] hover:text-[#1F2329] transition"
           @click="handleIgnore"
         >
-          不再提醒此版本
+          {{ $t('不再提醒此版本') }}
         </button>
         <div class="flex items-center gap-2">
           <button
@@ -67,7 +65,7 @@
             class="rounded-[4px] border border-[#E5E6EB] bg-white px-3.5 py-1.5 text-[12.5px] text-[#646A73] hover:bg-[#F5F6F7]"
             @click="handleDismiss"
           >
-            稍后提醒
+            {{ $t('稍后提醒') }}
           </button>
           <a
             :href="info?.url || '#'"
@@ -76,7 +74,7 @@
             class="inline-flex items-center gap-1 rounded-[4px] bg-[#2F7CF6] px-4 py-1.5 text-[12.5px] font-medium text-white hover:bg-[#246BE0] transition"
             @click="handleDismiss"
           >
-            前往下载
+            {{ $t('前往下载') }}
             <ExternalLink class="h-3.5 w-3.5" />
           </a>
         </div>

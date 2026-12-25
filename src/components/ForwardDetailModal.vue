@@ -4,9 +4,9 @@
     class="fixed inset-0 z-[65] flex items-center justify-center bg-black/40 p-4"
     @click.self="state.viewingForwardMsg = null"
   >
-    <div class="flex max-h-[82vh] w-full max-w-[520px] flex-col rounded-lg border border-[#E5E6EB] bg-white shadow-2xl overflow-hidden">
+    <div class="flex max-h-[82vh] w-full max-w-[520px] flex-col rounded-[10px] border border-[#E5E6EB] bg-white shadow-2xl overflow-hidden">
       <!-- Header -->
-      <div class="flex shrink-0 items-center justify-between border-b border-[#E5E6EB] bg-[#F7F8FA] px-5 py-3.5">
+      <div class="flex shrink-0 items-center justify-between border-b border-[#F2F3F5] bg-white px-5 py-3.5">
         <div class="min-w-0">
           <h3 class="truncate text-[14.5px] font-semibold text-[#1F2329]">
             {{ state.viewingForwardMsg.forwardTitle || state.viewingForwardMsg.content || '聊天记录' }}
@@ -61,7 +61,7 @@
 
           <div
             v-else-if="item.msgType === 'file'"
-            class="inline-flex items-center gap-2 rounded border border-[#E5E6EB] bg-[#F7F8FA] px-3 py-1.5 text-[12.5px] text-[#1F2329]"
+            class="inline-flex items-center gap-2 rounded-[6px] bg-[#F5F6F7] px-3 py-1.5 text-[12.5px] text-[#1F2329]"
           >
             <FileText class="h-4 w-4 text-[#2F7CF6] shrink-0" />
             <span class="truncate">{{ item.fileName || '文件' }}</span>
@@ -70,7 +70,7 @@
 
           <div
             v-else-if="item.msgType === 'forward'"
-            class="rounded border border-[#E5E6EB] bg-[#F7F8FA] px-3 py-2 text-[12.5px] text-[#2F7CF6] cursor-pointer hover:bg-[#EEF5FF]"
+            class="rounded-[6px] bg-[#F5F6F7] px-3 py-2 text-[12.5px] text-[#2F7CF6] cursor-pointer hover:bg-[#EEF5FF]"
             @click="state.viewingForwardMsg = item"
           >
             [聊天记录] {{ item.forwardTitle || item.content || '查看详情' }}

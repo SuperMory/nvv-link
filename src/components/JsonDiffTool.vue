@@ -9,7 +9,7 @@
           :class="mode === 'format' ? 'bg-white text-[#1677FF] shadow-sm' : 'text-[#5C6B7F] hover:text-[#1F2329]'"
           @click="mode = 'format'"
         >
-          JSON 格式化 / 校验
+          {{ $t('JSON 格式化 / 校验') }}
         </button>
         <button
           type="button"
@@ -17,7 +17,7 @@
           :class="mode === 'diff' ? 'bg-white text-[#1677FF] shadow-sm' : 'text-[#5C6B7F] hover:text-[#1F2329]'"
           @click="mode = 'diff'"
         >
-          文本 / JSON 对比
+          {{ $t('文本 / JSON 对比') }}
         </button>
       </div>
 
@@ -28,35 +28,35 @@
           class="rounded-[6px] bg-[#2F7CF6] px-2.5 py-1 text-[12px] font-medium text-white hover:bg-[#246BE0] transition"
           @click="formatJson(2)"
         >
-          格式化
+          {{ $t('格式化') }}
         </button>
         <button
           type="button"
           class="rounded-[6px] border border-[#E5E6EB] bg-white px-2.5 py-1 text-[12px] text-[#4E5969] hover:border-[#2F7CF6] hover:text-[#2F7CF6] transition"
           @click="minifyJson"
         >
-          压缩
+          {{ $t('压缩') }}
         </button>
         <button
           type="button"
           class="rounded-[6px] border border-[#E5E6EB] bg-white px-2.5 py-1 text-[12px] text-[#4E5969] hover:border-[#2F7CF6] hover:text-[#2F7CF6] transition"
           @click="sortKeysJson"
         >
-          Key 排序
+          {{ $t('Key 排序') }}
         </button>
         <button
           type="button"
           class="rounded-[6px] border border-[#E5E6EB] bg-white px-2.5 py-1 text-[12px] text-[#4E5969] hover:border-[#2F7CF6] hover:text-[#2F7CF6] transition"
           @click="copyFormatted"
         >
-          复制结果
+          {{ $t('复制结果') }}
         </button>
         <button
           type="button"
           class="rounded-[6px] border border-[#E5E6EB] bg-white px-2.5 py-1 text-[12px] text-[#8F959E] hover:text-[#1F2329] transition"
           @click="jsonInput = ''; jsonError = ''"
         >
-          清空
+          {{ $t('清空') }}
         </button>
       </div>
 
@@ -67,21 +67,21 @@
           class="rounded-[6px] border border-[#E5E6EB] bg-white px-2.5 py-1 text-[12px] text-[#4E5969] hover:border-[#2F7CF6] hover:text-[#2F7CF6] transition"
           @click="formatBothJson"
         >
-          格式化两侧 JSON
+          {{ $t('格式化两侧 JSON') }}
         </button>
         <button
           type="button"
           class="rounded-[6px] border border-[#E5E6EB] bg-white px-2.5 py-1 text-[12px] text-[#4E5969] hover:border-[#2F7CF6] hover:text-[#2F7CF6] transition"
           @click="swapDiffSides"
         >
-          左右互换
+          {{ $t('左右互换') }}
         </button>
         <button
           type="button"
           class="rounded-[6px] border border-[#E5E6EB] bg-white px-2.5 py-1 text-[12px] text-[#8F959E] hover:text-[#1F2329] transition"
           @click="leftText = ''; rightText = ''"
         >
-          清空
+          {{ $t('清空') }}
         </button>
       </div>
     </div>
@@ -116,25 +116,25 @@
       <div class="grid grid-cols-2 gap-3 p-4 pb-2 h-[44%] shrink-0">
         <div class="flex flex-col min-h-0">
           <div class="mb-1 flex items-center justify-between text-[11.5px] text-[#8F959E]">
-            <span>左侧（原文）</span>
+            <span>{{ $t('左侧（原文）') }}</span>
             <span>{{ leftText.split(/\r?\n/).length }} 行</span>
           </div>
           <textarea
             v-model="leftText"
             spellcheck="false"
-            placeholder="粘贴左侧文本或 JSON..."
+            :placeholder="$t('粘贴左侧文本或 JSON...')"
             class="flex-1 w-full resize-none rounded-[6px] border border-[#E5E6EB] bg-[#FAFBFC] p-2.5 font-mono text-[12px] leading-[1.55] text-[#1F2329] focus:border-[#2F7CF6] focus:bg-white focus:outline-none"
           />
         </div>
         <div class="flex flex-col min-h-0">
           <div class="mb-1 flex items-center justify-between text-[11.5px] text-[#8F959E]">
-            <span>右侧（新文）</span>
+            <span>{{ $t('右侧（新文）') }}</span>
             <span>{{ rightText.split(/\r?\n/).length }} 行</span>
           </div>
           <textarea
             v-model="rightText"
             spellcheck="false"
-            placeholder="粘贴右侧文本或 JSON..."
+            :placeholder="$t('粘贴右侧文本或 JSON...')"
             class="flex-1 w-full resize-none rounded-[6px] border border-[#E5E6EB] bg-[#FAFBFC] p-2.5 font-mono text-[12px] leading-[1.55] text-[#1F2329] focus:border-[#2F7CF6] focus:bg-white focus:outline-none"
           />
         </div>
@@ -142,7 +142,7 @@
 
       <!-- Diff Result Header -->
       <div class="flex items-center justify-between border-y border-[#EBEEF5] bg-[#F7F8FA] px-4 py-1.5 text-[11.5px] text-[#5C6B7F]">
-        <span>对比结果</span>
+        <span>{{ $t('对比结果') }}</span>
         <div class="flex items-center gap-3">
           <span class="text-emerald-600">+{{ diffSummary.added }} 新增</span>
           <span class="text-red-600">-{{ diffSummary.removed }} 删除</span>
@@ -156,7 +156,7 @@
           v-if="!leftText && !rightText"
           class="flex h-full items-center justify-center text-[12.5px] font-sans text-[#8F959E]"
         >
-          在上方两侧输入内容即可实时逐行对比差异
+          {{ $t('在上方两侧输入内容即可实时逐行对比差异') }}
         </div>
         <div
           v-for="(row, idx) in diffRows"

@@ -12,7 +12,7 @@
       class="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-[#2F7CF6]/10 border-2 border-dashed border-[#2F7CF6] m-2 rounded-lg"
     >
       <div class="rounded-lg bg-white px-5 py-3 shadow-md text-[14px] font-medium text-[#2F7CF6]">
-        松开鼠标即可发送图片、本地文件或文件夹
+        {{ $t('松开鼠标即可发送图片、本地文件或文件夹') }}
       </div>
     </div>
 
@@ -33,7 +33,7 @@
       <div v-else class="flex flex-1 items-center justify-center">
         <img
           :src="appIconUrl"
-          alt="内网Link"
+          :alt="$t('内网Link')"
           draggable="false"
           class="h-24 w-24 rounded-[22px] opacity-20 grayscale select-none pointer-events-none"
         />
@@ -49,7 +49,7 @@
         <!-- Minimalist Brand Watermark Logo -->
         <img
           :src="appIconUrl"
-          alt="内网Link"
+          :alt="$t('内网Link')"
           draggable="false"
           class="h-24 w-24 rounded-[22px] opacity-20 grayscale select-none pointer-events-none"
         />
@@ -67,7 +67,7 @@
             <button
               type="button"
               class="truncate text-[16px] font-semibold text-[#1F2329] hover:text-[#2F7CF6] transition cursor-pointer text-left"
-              title="点击查看对方资料"
+              :title="$t('点击查看对方资料')"
               @click.stop="showDmProfileCard = !showDmProfileCard"
             >
               {{ sessionTitle }}
@@ -75,7 +75,7 @@
             <Monitor
               class="h-4 w-4 shrink-0"
               :class="peerContact?.online ? 'text-[#2B7CD3]' : 'text-[#BBBFC4]'"
-              :title="peerContact?.online ? '桌面端在线' : '离线'"
+              :title="peerContact?.online ? $t('桌面端在线') : $t('离线')"
             />
             <span class="inline-flex items-center gap-1 rounded bg-[#EAEBEE] px-1.5 py-0.5 text-[11px] text-[#646A73] shrink-0">
               <Building2 class="h-3 w-3 text-[#8F959E]" />
@@ -84,7 +84,7 @@
                 v-if="peerContact?.ip"
                 type="button"
                 class="font-mono hover:text-[#2F7CF6] hover:underline cursor-pointer"
-                title="点击复制对方 IP"
+                :title="$t('点击复制对方 IP')"
                 @click.stop="copyIpAddress(peerContact.ip)"
               >
                 · {{ peerContact.ip }}
@@ -135,7 +135,7 @@
             <template v-else>
               <h2
                 class="truncate text-[16px] font-semibold text-[#1F2329] cursor-pointer hover:text-[#2F7CF6] transition"
-                title="双击编辑群名称"
+                :title="$t('双击编辑群名称')"
                 @dblclick="startEditGroupName"
               >
                 {{ sessionTitle }}
@@ -143,7 +143,7 @@
               <button
                 type="button"
                 class="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#8F959E] hover:bg-[#EAEBEE] hover:text-[#1F2329] transition"
-                title="修改群名称"
+                :title="$t('修改群名称')"
                 @click.stop="startEditGroupName"
               >
                 <Pencil class="h-3.5 w-3.5" />
@@ -153,7 +153,7 @@
               ({{ activeSession.memberIds?.length || 0 }})
             </span>
             <span class="rounded bg-[#EAEBEE] px-1.5 py-0.5 text-[11px] text-[#646A73] shrink-0">
-              内网群聊
+              {{ $t('内网群聊') }}
             </span>
           </template>
         </div>
@@ -162,7 +162,7 @@
           <button
             type="button"
             class="flex h-8 w-8 items-center justify-center rounded-[4px] text-[#5C6B7F] hover:bg-[#EAEBEE] hover:text-[#1F2329] transition"
-            title="发起群聊 / 添加成员"
+            :title="$t('发起群聊 / 添加成员')"
             @click="openAddMembers"
           >
             <UserPlus class="h-[18px] w-[18px]" :stroke-width="1.8" />
@@ -187,18 +187,18 @@
           <button
             type="button"
             class="truncate text-left hover:text-[#2F7CF6] transition"
-            title="点击跳转到置顶消息"
+            :title="$t('点击跳转到置顶消息')"
             @click="jumpToMessage(activeSession.pinnedMessage.id)"
           >
             <span class="font-medium text-[#1F2329]">{{ activeSession.pinnedMessage.senderName }}：</span>
-            <span v-if="activeSession.pinnedMessage.msgType === 'image'">[图片]</span>
+            <span v-if="activeSession.pinnedMessage.msgType === 'image'">{{ $t('[图片]') }}</span>
             <span v-else-if="activeSession.pinnedMessage.msgType === 'file'">[文件] {{ activeSession.pinnedMessage.fileName }}</span>
             <span v-else>{{ activeSession.pinnedMessage.content }}</span>
           </button>
           <button
             type="button"
             class="shrink-0 text-[#8F959E] hover:text-[#1F2329]"
-            title="取消置顶"
+            :title="$t('取消置顶')"
             @click="togglePinGroupMessage(activeSession.id, null)"
           >
             ×
@@ -216,12 +216,12 @@
             @click="jumpToMentionMessage"
           >
             <AtSign class="h-3 w-3 shrink-0" />
-            <span>{{ activeSession.mentionLabel === '[@所有人]' ? '@所有人' : '有人@你' }}</span>
+            <span>{{ activeSession.mentionLabel === '[@所有人]' ? $t('@所有人') : $t('有人@你') }}</span>
           </button>
           <button
             type="button"
             class="ml-0.5 text-[#8F959E] hover:text-[#1F2329]"
-            title="忽略"
+            :title="$t('忽略')"
             @click="clearSessionMention(activeSession.id)"
           >
             ×
@@ -232,10 +232,13 @@
         <div class="relative flex-1 min-h-0 flex flex-col">
           <div
             ref="messageContainerRef"
-            class="flex-1 overflow-y-auto px-6 py-4 space-y-3 min-w-0"
+            class="flex-1 overflow-y-auto px-6 py-4 min-w-0"
             @scroll="onMessageScroll"
+            @wheel.passive="onUserScrollIntent"
+            @pointerdown="onUserScrollIntent"
             @click="closeOverlays"
           >
+            <div ref="messageListContentRef" class="space-y-3">
         <div v-if="hasOlderMessages" class="flex justify-center pb-1">
           <button
             type="button"
@@ -259,6 +262,9 @@
           <!-- System, Shake or Recalled Message -->
           <div
             v-if="msg.msgType === 'system' || msg.msgType === 'shake' || msg.recalled"
+            :id="'msg-' + msg.id"
+            data-msg-item="true"
+            :data-msg-id="msg.id"
             class="flex justify-center py-1 select-none"
           >
             <span class="rounded px-2 py-0.5 text-[11.5px] text-[#8F959E]">
@@ -270,11 +276,11 @@
                   class="ml-1.5 text-[#2F7CF6] hover:underline cursor-pointer"
                   @click="reEditRecalledMessage(msg)"
                 >
-                  重新编辑
+                  {{ $t('重新编辑') }}
                 </button>
               </template>
               <template v-else-if="msg.msgType === 'shake'">
-                ⚡ {{ msg.senderId === state.currentUser.id ? '你' : getSenderDisplayName(msg) }} 发送了一个窗口抖动
+                ⚡ {{ currentLocale === 'en-US' ? `${msg.senderId === state.currentUser.id ? 'You' : getSenderDisplayName(msg)} sent a window shake` : `${msg.senderId === state.currentUser.id ? '你' : getSenderDisplayName(msg)} 发送了一个窗口抖动` }}
               </template>
               <template v-else>
                 {{ msg.content }}
@@ -284,7 +290,7 @@
                   class="ml-1.5 text-[#2F7CF6] hover:underline cursor-pointer"
                   @click.stop="handleSilentRecallNudge(msg)"
                 >
-                  撤回
+                  {{ $t('撤回') }}
                 </button>
               </template>
             </span>
@@ -294,6 +300,8 @@
           <div
             v-else-if="msg.senderId !== state.currentUser.id"
             :id="'msg-' + msg.id"
+            data-msg-item="true"
+            :data-msg-id="msg.id"
             class="flex w-full items-start justify-start gap-2.5 rounded-lg p-1 -m-1 transition"
             :class="[
               highlightedMsgId === msg.id ? 'ring-2 ring-[#2F7CF6] bg-[#EEF5FF]/70' : '',
@@ -361,6 +369,8 @@
           <div
             v-else
             :id="'msg-' + msg.id"
+            data-msg-item="true"
+            :data-msg-id="msg.id"
             class="flex w-full items-start justify-end gap-2.5 rounded-lg p-1 -m-1 transition"
             :class="[
               highlightedMsgId === msg.id ? 'ring-2 ring-[#2F7CF6] bg-[#EEF5FF]/70' : '',
@@ -386,7 +396,7 @@
                 v-if="msg.status === 'failed' || msg.pendingOffline"
                 type="button"
                 class="mb-1.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#FA5151] text-white hover:bg-[#E03E3E] transition cursor-pointer"
-                title="发送失败（对方离线或未送达），点击手动重发"
+                :title="$t('发送失败（对方离线或未送达），点击手动重发')"
                 @click.stop="resendMessage(activeSession.id, msg.id)"
               >
                 <AlertCircle class="h-3 w-3" :stroke-width="2.5" />
@@ -404,7 +414,7 @@
                   class="inline-block h-2.5 w-2.5 rounded-full border-[1.5px] border-[#2F7CF6]"
                 />
                 <template v-else>
-                  {{ isGroupAllRead(msg) ? '全部已读' : `${getGroupReadCount(msg)}人已读` }}
+                  {{ isGroupAllRead(msg) ? $t('全部已读') : (currentLocale === 'en-US' ? `${getGroupReadCount(msg)} read` : `${getGroupReadCount(msg)}人已读`) }}
                 </template>
               </button>
               <span
@@ -412,7 +422,7 @@
                 class="mb-1 shrink-0 text-[11px] leading-none"
                 :class="msg.status === 'read' ? 'text-[#8F959E]' : 'text-[#2F7CF6]'"
               >
-                {{ msg.status === 'read' ? '已读' : '未读' }}
+                {{ msg.status === 'read' ? $t('已读') : $t('未读') }}
               </span>
 
               <div
@@ -445,6 +455,7 @@
             />
           </div>
         </template>
+            </div>
         </div>
 
           <!-- Floating Back-to-Latest Pill -->
@@ -456,7 +467,7 @@
               @click.stop="jumpToLatestPosition"
             >
               <ChevronsDown class="h-3.5 w-3.5" :stroke-width="2.2" />
-              <span>回到最新位置</span>
+              <span>{{ $t('回到最新位置') }}</span>
             </button>
           </Transition>
         </div>
@@ -468,13 +479,13 @@
             class="flex h-[84px] shrink-0 items-center justify-between border-t border-[#E5E6EB] bg-[#F7F8FA] px-6 select-none"
           >
             <div class="flex items-center gap-3 text-[12.5px] text-[#5C6B7F]">
-              <span>已选择 <strong class="text-[#1F2329]">{{ selectedMsgIds.length }}</strong> 条消息</span>
+              <span>{{ $t('已选择') }} <strong class="text-[#1F2329]">{{ selectedMsgIds.length }}</strong> {{ $t('条消息') }}</span>
               <button
                 type="button"
                 class="text-[#2F7CF6] hover:underline"
                 @click="selectAllVisibleMessages"
               >
-                全选当前
+                {{ $t('全选当前') }}
               </button>
               <button
                 v-if="selectedMsgIds.length > 0"
@@ -482,7 +493,7 @@
                 class="text-[#8F959E] hover:text-[#1F2329]"
                 @click="selectedMsgIds = []"
               >
-                清空
+                {{ $t('清空') }}
               </button>
             </div>
 
@@ -494,7 +505,7 @@
                 @click="startMultiForward('individual')"
               >
                 <Forward class="h-4 w-4" />
-                <span>逐条转发</span>
+                <span>{{ $t('逐条转发') }}</span>
               </button>
               <button
                 type="button"
@@ -503,7 +514,7 @@
                 @click="startMultiForward('merged')"
               >
                 <CheckSquare class="h-4 w-4" />
-                <span>合并转发</span>
+                <span>{{ $t('合并转发') }}</span>
               </button>
               <button
                 type="button"
@@ -512,14 +523,14 @@
                 @click="deleteSelectedMessages"
               >
                 <Trash2 class="h-4 w-4" />
-                <span>删除</span>
+                <span>{{ $t('删除') }}</span>
               </button>
               <button
                 type="button"
                 class="rounded-md px-3 py-2 text-[12.5px] text-[#5C6B7F] hover:bg-[#EAEBEE] transition"
                 @click="exitMultiSelect"
               >
-                取消
+                {{ $t('取消') }}
               </button>
             </div>
           </footer>
@@ -534,7 +545,7 @@
             <div
               class="absolute left-0 right-0 -top-1 z-20 h-2 cursor-ns-resize hover:bg-[#2F7CF6]/30 transition-colors"
               :class="isResizingInput ? 'bg-[#2F7CF6]/40' : ''"
-              title="上下拖动调整输入框高度"
+              :title="$t('上下拖动调整输入框高度')"
               @mousedown="startResizeInput"
             />
         <!-- WeChat-Style Emoji & Favorite Stickers Popover -->
@@ -558,7 +569,7 @@
               :class="getEmojiAnimClass(hoveredEmoji.label)"
               draggable="false"
             />
-            <span class="text-[12px] text-[#5C6B7F] truncate max-w-full">{{ hoveredEmoji.label }}</span>
+            <span class="text-[12px] text-[#5C6B7F] truncate max-w-full">{{ $t(hoveredEmoji.label) }}</span>
           </div>
 
           <!-- Sticker Enlarged Hover Preview (WeChat Style) -->
@@ -569,7 +580,7 @@
           >
             <img
               :src="hoveredSticker"
-              alt="表情预览"
+              :alt="$t('表情预览')"
               class="h-full w-full rounded-[6px] object-contain pointer-events-none"
               draggable="false"
             />
@@ -586,12 +597,12 @@
                   :class="emojiCategory === cat.id ? 'bg-[#EEF5FF] text-[#2F7CF6] font-medium' : 'bg-[#F5F6F7] text-[#5C6B7F] hover:text-[#1F2329]'"
                   @click="emojiCategory = cat.id"
                 >
-                  {{ cat.label }}
+                  {{ $t(cat.label) }}
                 </button>
               </div>
               <!-- Recently Used Emojis -->
               <div v-if="recentEmojiItems.length > 0" class="mb-2.5">
-                <div class="mb-1 text-[11px] font-medium text-[#8F959E]">最近使用</div>
+                <div class="mb-1 text-[11px] font-medium text-[#8F959E]">{{ $t('最近使用') }}</div>
                 <div class="grid grid-cols-9 gap-1">
                   <button
                     v-for="item in recentEmojiItems"
@@ -612,7 +623,7 @@
                 </div>
               </div>
 
-              <div v-if="recentEmojiItems.length > 0" class="mb-1 text-[11px] font-medium text-[#8F959E]">所有表情</div>
+              <div v-if="recentEmojiItems.length > 0" class="mb-1 text-[11px] font-medium text-[#8F959E]">{{ $t('所有表情') }}</div>
               <div class="grid grid-cols-9 gap-1">
                 <button
                   v-for="item in filteredBasicEmojis"
@@ -636,14 +647,14 @@
             <template v-else>
               <div class="mb-2 flex items-center justify-between">
                 <span class="text-[11px] font-medium text-[#8F959E]">
-                  收藏表情 ({{ state.favoriteStickers.length }})
+                  {{ currentLocale === 'en-US' ? `Favorite Stickers (${state.favoriteStickers.length})` : `收藏表情 (${state.favoriteStickers.length})` }}
                 </span>
                 <button
                   type="button"
                   class="rounded border border-[#2F7CF6] px-2 py-0.5 text-[11px] text-[#2F7CF6] hover:bg-[#EEF5FF]"
                   @click="stickerInputRef?.click()"
                 >
-                  + 添加表情
+                  {{ currentLocale === 'en-US' ? '+ Add Sticker' : '+ 添加表情' }}
                 </button>
                 <input
                   ref="stickerInputRef"
@@ -658,8 +669,8 @@
                 v-if="state.favoriteStickers.length === 0"
                 class="flex h-[220px] flex-col items-center justify-center text-center text-[12px] text-[#8F959E]"
               >
-                <p>暂无收藏表情</p>
-                <p class="mt-1 text-[11px]">右键聊天图片可添加至收藏，支持静态图与 GIF 动图</p>
+                <p>{{ $t('暂无收藏表情') }}</p>
+                <p class="mt-1 text-[11px]">{{ $t('右键聊天图片可添加至收藏，支持静态图与 GIF 动图') }}</p>
               </div>
 
               <div v-else class="grid grid-cols-5 gap-2.5">
@@ -684,7 +695,7 @@
               type="button"
               class="flex h-8 w-10 items-center justify-center rounded-[6px] transition"
               :class="emojiTab === 'basic' ? 'bg-white text-[#2F7CF6] shadow-sm' : 'text-[#5C6B7F] hover:bg-[#EAECEF] hover:text-[#1F2329]'"
-              title="默认表情"
+              :title="$t('默认表情')"
               @click="emojiTab = 'basic'; hoveredSticker = null"
             >
               <Smile class="h-[18px] w-[18px]" :stroke-width="1.9" />
@@ -693,7 +704,7 @@
               type="button"
               class="flex h-8 w-10 items-center justify-center rounded-[6px] transition"
               :class="emojiTab === 'stickers' ? 'bg-white text-[#F43F5E] shadow-sm' : 'text-[#5C6B7F] hover:bg-[#EAECEF] hover:text-[#1F2329]'"
-              title="收藏与自定义表情包"
+              :title="$t('收藏与自定义表情包')"
               @click="emojiTab = 'stickers'; hoveredEmoji = null"
             >
               <Heart class="h-[18px] w-[18px]" :stroke-width="1.9" />
@@ -708,7 +719,7 @@
             <button
               type="button"
               class="flex h-7 w-7 items-center justify-center rounded text-[#5C6B7F] hover:bg-[#F2F3F5] hover:text-[#1F2329] transition"
-              title="选择表情"
+              :title="$t('选择表情')"
               @click.stop="showEmojiPicker = !showEmojiPicker"
             >
               <Smile class="h-[18px] w-[18px]" :stroke-width="1.8" />
@@ -718,7 +729,7 @@
             <button
               type="button"
               class="flex h-7 w-7 items-center justify-center rounded text-[#5C6B7F] hover:bg-[#F2F3F5] hover:text-[#1F2329] transition"
-              title="发送图片 (也支持 Ctrl+V 粘贴截图)"
+              :title="$t('发送图片 (也支持 Ctrl+V 粘贴截图)')"
               @click="imageInputRef?.click()"
             >
               <ImageIcon class="h-[18px] w-[18px]" :stroke-width="1.8" />
@@ -735,7 +746,7 @@
             <button
               type="button"
               class="flex h-7 w-7 items-center justify-center rounded text-[#5C6B7F] hover:bg-[#F2F3F5] hover:text-[#1F2329] transition"
-              title="发送本地文件 (也支持直接拖拽发送)"
+              :title="$t('发送本地文件 (也支持直接拖拽发送)')"
               @click="fileInputRef?.click()"
             >
               <FolderOpen class="h-[18px] w-[18px]" :stroke-width="1.8" />
@@ -751,7 +762,7 @@
             <button
               type="button"
               class="flex h-7 w-7 items-center justify-center rounded text-[#5C6B7F] hover:bg-[#F2F3F5] hover:text-[#1F2329] transition"
-              title="发送文件夹内容 (支持递归发送文件夹内所有文件)"
+              :title="$t('发送文件夹内容 (支持递归发送文件夹内所有文件)')"
               @click="pickFolderToSend"
             >
               <FolderUp class="h-[18px] w-[18px]" :stroke-width="1.8" />
@@ -770,7 +781,7 @@
               <button
                 type="button"
                 class="flex h-7 w-7 items-center justify-center rounded-l text-[#5C6B7F] hover:bg-[#F2F3F5] hover:text-[#1F2329] transition"
-                title="屏幕截图"
+                :title="$t('屏幕截图')"
                 @click="takeScreenshot(!state.keepWindowOnScreenshot)"
               >
                 <Scissors class="h-[17px] w-[17px]" :stroke-width="1.8" />
@@ -778,7 +789,7 @@
               <button
                 type="button"
                 class="flex h-7 w-4 items-center justify-center rounded-r text-[#5C6B7F] hover:bg-[#F2F3F5] hover:text-[#1F2329] transition"
-                title="更多截图选项"
+                :title="$t('更多截图选项')"
                 @click.stop="showScreenshotMenu = !showScreenshotMenu; showRemoteMenu = false"
               >
                 <ChevronDown class="h-3 w-3" :stroke-width="2" />
@@ -794,7 +805,7 @@
                   class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
                   @click="takeScreenshot(true)"
                 >
-                  隐藏窗口截图
+                  {{ $t('隐藏窗口截图') }}
                 </button>
                 <div class="my-1 border-t border-[#F2F3F5]" />
                 <button
@@ -802,7 +813,7 @@
                   class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
                   @click="showScreenshotMenu = false; openSettings('system')"
                 >
-                  设置
+                  {{ $t('设置') }}
                 </button>
               </div>
             </div>
@@ -812,7 +823,7 @@
               v-if="activeSession.type === 'dm'"
               type="button"
               class="flex h-7 w-7 items-center justify-center rounded text-[#5C6B7F] hover:bg-[#F2F3F5] hover:text-[#2F7CF6] transition"
-              title="发送窗口抖动（30秒冷却）"
+              :title="$t('发送窗口抖动（30秒冷却）')"
               @click="sendWindowShake"
             >
               <Zap class="h-[17px] w-[17px]" :stroke-width="1.8" />
@@ -832,7 +843,7 @@
                     ? 'text-[#5C6B7F] hover:bg-[#F2F3F5] hover:text-[#2F7CF6]'
                     : 'text-[#2B2F36]/35 opacity-50 cursor-not-allowed'
                 "
-                :title="peerContact?.online ? '请求远程控制对方' : '对方当前离线，无法发起远程协助'"
+                :title="peerContact?.online ? $t('请求远程控制对方') : $t('对方当前离线，无法发起远程协助')"
                 @click="peerContact?.online && requestRemoteControl(peerContact)"
               >
                 <MonitorUp class="h-[17px] w-[17px]" :stroke-width="1.8" />
@@ -846,7 +857,7 @@
                     ? 'text-[#5C6B7F] hover:bg-[#F2F3F5] hover:text-[#2F7CF6]'
                     : 'text-[#2B2F36]/35 opacity-50 cursor-not-allowed'
                 "
-                :title="peerContact?.online ? '更多远程协助方式' : '对方当前离线，无法发起远程协助'"
+                :title="peerContact?.online ? $t('更多远程协助方式') : $t('对方当前离线，无法发起远程协助')"
                 @click.stop="peerContact?.online && (showRemoteMenu = !showRemoteMenu, showScreenshotMenu = false)"
               >
                 <ChevronDown class="h-3 w-3" :stroke-width="2" />
@@ -862,8 +873,8 @@
                   class="flex w-full flex-col items-start px-3 py-1.5 text-left hover:bg-[#F5F6F7]"
                   @click="showRemoteMenu = false; requestRemoteControl(peerContact)"
                 >
-                  <span class="text-[#1F2329] font-medium">请求控制对方</span>
-                  <span class="text-[11px] text-[#8F959E]">由我远程协助操作 TA 的电脑</span>
+                  <span class="text-[#1F2329] font-medium">{{ $t('请求控制对方') }}</span>
+                  <span class="text-[11px] text-[#8F959E]">{{ $t('由我远程协助操作 TA 的电脑') }}</span>
                 </button>
                 <div class="my-1 border-t border-[#F2F3F5]" />
                 <button
@@ -871,8 +882,8 @@
                   class="flex w-full flex-col items-start px-3 py-1.5 text-left hover:bg-[#F5F6F7]"
                   @click="showRemoteMenu = false; inviteRemoteAssist(peerContact)"
                 >
-                  <span class="text-[#1F2329] font-medium">邀请协助本机</span>
-                  <span class="text-[11px] text-[#8F959E]">共享屏幕并邀请 TA 帮我操作</span>
+                  <span class="text-[#1F2329] font-medium">{{ $t('邀请协助本机') }}</span>
+                  <span class="text-[11px] text-[#8F959E]">{{ $t('共享屏幕并邀请 TA 帮我操作') }}</span>
                 </button>
               </div>
             </div>
@@ -882,11 +893,11 @@
           <button
             type="button"
             class="flex h-7 items-center gap-1 rounded px-2 text-[12px] text-[#5C6B7F] hover:bg-[#F2F3F5] hover:text-[#1F2329] transition"
-            title="查询聊天记录"
+            :title="$t('查找聊天记录')"
             @click="state.showHistoryDrawer = !state.showHistoryDrawer"
           >
             <MessageSquareText class="h-[16px] w-[16px]" :stroke-width="1.8" />
-            <span class="hidden sm:inline">聊天记录</span>
+            <span class="hidden sm:inline">{{ $t('聊天记录') }}</span>
           </button>
         </div>
 
@@ -903,7 +914,7 @@
             />
             <div class="truncate">
               <span class="font-medium text-[#1F2329]">引用 {{ getSenderDisplayName(replyingTo) }}：</span>
-              <span v-if="replyingTo.msgType === 'image'">[图片]</span>
+              <span v-if="replyingTo.msgType === 'image'">{{ $t('[图片]') }}</span>
               <span v-else-if="replyingTo.msgType === 'file'">[文件] {{ replyingTo.fileName }}</span>
               <span v-else>{{ replyingTo.content }}</span>
             </div>
@@ -911,7 +922,7 @@
           <button
             type="button"
             class="ml-2 shrink-0 text-[#8F959E] hover:text-[#1F2329]"
-            title="取消引用"
+            :title="$t('取消引用')"
             @click="replyingTo = null"
           >
             ×
@@ -924,7 +935,7 @@
           class="absolute bottom-[calc(100%+4px)] left-4 z-30 w-56 max-h-56 overflow-y-auto rounded-lg border border-[#E5E6EB] bg-white py-1 shadow-xl text-[12.5px]"
           @click.stop
         >
-          <div class="px-3 py-1 text-[11px] font-medium text-[#8F959E]">选择要 @ 的成员</div>
+          <div class="px-3 py-1 text-[11px] font-medium text-[#8F959E]">{{ $t('选择要 @ 的成员') }}</div>
           <button
             v-for="(m, idx) in mentionCandidates"
             :key="m.id"
@@ -955,7 +966,7 @@
               :key="img.id"
               tabindex="0"
               class="relative group inline-flex shrink-0 items-center rounded focus:outline-none focus:ring-2 focus:ring-[#2F7CF6]"
-              title="点击查看大图，按 Backspace / Delete 删除"
+              :title="$t('点击查看大图，按 Backspace / Delete 删除')"
               @click.stop="state.previewImageUrl = img.dataUrl"
               @keydown.backspace.prevent="removePendingImage(img.id)"
               @keydown.delete.prevent="removePendingImage(img.id)"
@@ -971,7 +982,7 @@
               :key="f.id"
               tabindex="0"
               class="inline-flex shrink-0 items-center gap-1.5 rounded-[5px] border border-[#E5E6EB] bg-[#F7F8FA] px-2.5 py-1.5 text-[12px] text-[#1F2329] max-w-[260px] cursor-default focus:outline-none focus:ring-2 focus:ring-[#2F7CF6]"
-              title="按 Backspace / Delete 删除"
+              :title="$t('按 Backspace / Delete 删除')"
               @click.stop
               @keydown.backspace.prevent="removePendingFile(f.id)"
               @keydown.delete.prevent="removePendingFile(f.id)"
@@ -1010,7 +1021,7 @@
             "
             @click="handleSendText"
           >
-            发送(S)
+            {{ $t('发送') }}(S)
           </button>
         </div>
           </footer>
@@ -1026,20 +1037,20 @@
           <div
             class="absolute left-0 top-0 bottom-0 z-20 w-1 cursor-ew-resize hover:bg-[#2F7CF6]/40 transition-colors"
             :class="isResizingGroupSidebar ? 'bg-[#2F7CF6]/50' : ''"
-            title="拖动调整群侧边栏宽度"
+            :title="$t('拖动调整群侧边栏宽度')"
             @mousedown="startResizeGroupSidebar"
           />
           <!-- Group Announcement -->
           <div class="relative shrink-0 border-b border-[#E5E6EB] bg-white/70 p-3">
             <div class="flex items-center justify-between text-[12px] mb-1.5">
-              <span class="font-medium text-[#1F2329]">群公告</span>
+              <span class="font-medium text-[#1F2329]">{{ $t('群公告') }}</span>
               <button
                 v-if="isGroupOwner && !editingAnnouncement"
                 type="button"
                 class="text-[11px] text-[#2F7CF6] hover:underline"
                 @click="startEditAnnouncement"
               >
-                {{ activeSession.announcement ? '编辑' : '设置' }}
+                {{ activeSession.announcement ? $t('编辑') : $t('设置') }}
               </button>
             </div>
             <div v-if="editingAnnouncement" class="space-y-1.5">
@@ -1047,7 +1058,7 @@
                 v-model="announcementDraft"
                 rows="3"
                 maxlength="300"
-                placeholder="输入群公告内容（留空则清空）"
+                :placeholder="$t('输入群公告内容（留空则清空）')"
                 class="w-full min-h-[60px] max-h-[240px] resize-y rounded border border-[#2F7CF6] bg-white px-2 py-1 text-[12px] text-[#1F2329] focus:outline-none"
               />
               <div class="flex justify-end gap-1.5 text-[11px]">
@@ -1056,14 +1067,14 @@
                   class="rounded border border-[#E5E6EB] bg-white px-2 py-0.5 text-[#5C6B7F] hover:bg-[#F5F6F7]"
                   @click="editingAnnouncement = false"
                 >
-                  取消
+                  {{ $t('取消') }}
                 </button>
                 <button
                   type="button"
                   class="rounded bg-[#2F7CF6] px-2.5 py-0.5 text-white hover:bg-[#246BE0]"
                   @click="saveAnnouncement"
                 >
-                  发布
+                  {{ $t('发布') }}
                 </button>
               </div>
             </div>
@@ -1073,13 +1084,13 @@
               :style="{ maxHeight: `${announcementMaxHeight}px` }"
               :class="activeSession.announcement ? 'text-[#4E5969]' : 'text-[#BBBFC4]'"
             >
-              {{ activeSession.announcement || '暂无群公告' }}
+              {{ activeSession.announcement || $t('暂无群公告') }}
             </p>
             <!-- Bottom Resize Handle for Announcement Box -->
             <div
               v-if="!editingAnnouncement"
               class="absolute left-0 right-0 -bottom-0.5 z-10 h-1.5 cursor-ns-resize hover:bg-[#2F7CF6]/30 transition-colors"
-              title="上下拖动调整群公告区域高度"
+              :title="$t('上下拖动调整群公告区域高度')"
               @mousedown="startResizeAnnouncement"
             />
           </div>
@@ -1093,7 +1104,7 @@
                 :class="groupSidebarTab === 'members' ? 'text-[#2F7CF6] border-b-2 border-[#2F7CF6]' : 'text-[#646A73] hover:text-[#1F2329]'"
                 @click="groupSidebarTab = 'members'"
               >
-                群成员 ({{ groupMembers.length }})
+                {{ $t('群成员') }} ({{ groupMembers.length }})
               </button>
               <button
                 type="button"
@@ -1101,7 +1112,7 @@
                 :class="groupSidebarTab === 'files' ? 'text-[#2F7CF6] border-b-2 border-[#2F7CF6]' : 'text-[#646A73] hover:text-[#1F2329]'"
                 @click="groupSidebarTab = 'files'; activeSession && requestGroupSync(activeSession.id, true)"
               >
-                群文件 ({{ groupFilesList.length }})
+                {{ $t('群文件') }} ({{ groupFilesList.length }})
               </button>
             </div>
             <div class="flex items-center gap-1">
@@ -1111,7 +1122,7 @@
                 class="text-[11px] text-[#2F7CF6] hover:underline"
                 @click="openAddMembers"
               >
-                + 邀请
+                {{ $t('+ 邀请') }}
               </button>
               <button
                 v-else
@@ -1119,7 +1130,7 @@
                 class="text-[11px] text-[#2F7CF6] hover:underline"
                 @click="groupFileInputRef?.click()"
               >
-                + 上传
+                {{ $t('+ 上传') }}
               </button>
               <input
                 ref="groupFileInputRef"
@@ -1130,7 +1141,7 @@
               <button
                 type="button"
                 class="flex h-5 w-5 items-center justify-center rounded text-[#8F959E] hover:bg-[#EAEBEE] hover:text-[#1F2329]"
-                title="更多群管理"
+                :title="$t('更多群管理')"
                 @click.stop="showGroupMoreMenu = !showGroupMoreMenu; confirmDissolve = false; confirmLeave = false"
               >
                 <MoreHorizontal class="h-3.5 w-3.5" />
@@ -1150,24 +1161,24 @@
                   class="w-full rounded px-2.5 py-1.5 text-left text-[#FA5151] hover:bg-[#FFF5F5]"
                   @click="confirmDissolve = true"
                 >
-                  解散群聊
+                  {{ $t('解散群聊') }}
                 </button>
                 <div v-else class="space-y-1.5 p-1">
-                  <div class="text-[11px] text-[#FA5151]">确定解散该群聊？</div>
+                  <div class="text-[11px] text-[#FA5151]">{{ $t('确定解散该群聊？') }}</div>
                   <div class="flex gap-1.5">
                     <button
                       type="button"
                       class="flex-1 rounded border border-[#E5E6EB] py-1 text-[11px] text-[#5C6B7F] hover:bg-[#F5F6F7]"
                       @click="confirmDissolve = false; showGroupMoreMenu = false"
                     >
-                      取消
+                      {{ $t('取消') }}
                     </button>
                     <button
                       type="button"
                       class="flex-1 rounded bg-[#FA5151] py-1 text-[11px] text-white hover:bg-[#E04343]"
                       @click="handleDissolveGroup"
                     >
-                      确认
+                      {{ $t('确认') }}
                     </button>
                   </div>
                 </div>
@@ -1179,24 +1190,24 @@
                   class="w-full rounded px-2.5 py-1.5 text-left text-[#FA5151] hover:bg-[#FFF5F5]"
                   @click="confirmLeave = true"
                 >
-                  退出群聊
+                  {{ $t('退出群聊') }}
                 </button>
                 <div v-else class="space-y-1.5 p-1">
-                  <div class="text-[11px] text-[#FA5151]">确定退出该群聊？</div>
+                  <div class="text-[11px] text-[#FA5151]">{{ $t('确定退出该群聊？') }}</div>
                   <div class="flex gap-1.5">
                     <button
                       type="button"
                       class="flex-1 rounded border border-[#E5E6EB] py-1 text-[11px] text-[#5C6B7F] hover:bg-[#F5F6F7]"
                       @click="confirmLeave = false; showGroupMoreMenu = false"
                     >
-                      取消
+                      {{ $t('取消') }}
                     </button>
                     <button
                       type="button"
                       class="flex-1 rounded bg-[#FA5151] py-1 text-[11px] text-white hover:bg-[#E04343]"
                       @click="handleLeaveGroup"
                     >
-                      确认
+                      {{ $t('确认') }}
                     </button>
                   </div>
                 </div>
@@ -1224,8 +1235,8 @@
               </div>
               <span class="truncate text-[12.5px] text-[#1F2329] flex-1">
                 {{ getContactDisplayName(member) }}
-                <span v-if="member.id === groupOwnerId" class="ml-1 rounded bg-[#EEF5FF] px-1 py-0.5 text-[10px] text-[#2F7CF6]">群主</span>
-                <span v-else-if="member.id === state.currentUser.id" class="text-[11px] text-[#8F959E]">(我)</span>
+                <span v-if="member.id === groupOwnerId" class="ml-1 rounded bg-[#EEF5FF] px-1 py-0.5 text-[10px] text-[#2F7CF6]">{{ $t('群主') }}</span>
+                <span v-else-if="member.id === state.currentUser.id" class="text-[11px] text-[#8F959E]">{{ $t('(我)') }}</span>
               </span>
             </div>
           </div>
@@ -1236,7 +1247,7 @@
               v-if="groupFilesList.length === 0"
               class="py-10 text-center text-[12px] text-[#8F959E]"
             >
-              暂无群文件，点击右上角“+ 上传”共享给所有群成员
+              {{ $t('暂无群文件，点击右上角“+ 上传”共享给所有群成员') }}
             </div>
             <div
               v-for="gf in groupFilesList"
@@ -1258,10 +1269,10 @@
                     v-if="isGroupOwner || gf.uploaderId === state.currentUser.id"
                     type="button"
                     class="text-[#FA5151] hover:underline"
-                    title="删除群文件"
+                    :title="$t('删除群文件')"
                     @click="deleteGroupFile(activeSession.id, gf.id)"
                   >
-                    删除
+                    {{ $t('删除') }}
                   </button>
                 </div>
               </div>
@@ -1277,7 +1288,7 @@
           @click.stop
         >
           <div class="flex h-9 shrink-0 items-center justify-between border-b border-[#E5E6EB] px-3 text-[12px]">
-            <span class="font-semibold text-[#1F2329]">消息接收人列表</span>
+            <span class="font-semibold text-[#1F2329]">{{ $t('消息接收人列表') }}</span>
             <button
               type="button"
               class="rounded px-1.5 py-0.5 text-[#8F959E] hover:bg-[#F5F6F7] hover:text-[#1F2329]"
@@ -1293,7 +1304,7 @@
               :class="readPanelTab === 'unread' ? 'border-b-2 border-[#2F7CF6] text-[#2F7CF6]' : 'text-[#646A73]'"
               @click="readPanelTab = 'unread'"
             >
-              未读 ({{ readStatusLists.unread.length }})
+              {{ $t('未读') }} ({{ readStatusLists.unread.length }})
             </button>
             <button
               type="button"
@@ -1301,7 +1312,7 @@
               :class="readPanelTab === 'read' ? 'border-b-2 border-[#2F7CF6] text-[#2F7CF6]' : 'text-[#646A73]'"
               @click="readPanelTab = 'read'"
             >
-              已读 ({{ readStatusLists.read.length }})
+              {{ $t('已读') }} ({{ readStatusLists.read.length }})
             </button>
           </div>
           <div class="flex-1 overflow-y-auto py-1">
@@ -1309,7 +1320,7 @@
               v-if="(readPanelTab === 'unread' ? readStatusLists.unread : readStatusLists.read).length === 0"
               class="py-8 text-center text-[12px] text-[#8F959E]"
             >
-              {{ readPanelTab === 'unread' ? '全部成员已读' : '暂无成员已读' }}
+              {{ readPanelTab === 'unread' ? $t('全部成员已读') : $t('暂无成员已读') }}
             </div>
             <div
               v-for="m in (readPanelTab === 'unread' ? readStatusLists.unread : readStatusLists.read)"
@@ -1322,7 +1333,7 @@
                 class="text-[10.5px] shrink-0"
                 :class="m.online ? 'text-emerald-600' : 'text-[#BBBFC4]'"
               >
-                {{ m.online ? '在线' : '离线' }}
+                {{ m.online ? $t('在线') : $t('离线') }}
               </span>
             </div>
           </div>
@@ -1343,14 +1354,14 @@
         class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#1F2329] hover:bg-[#F5F6F7]"
         @click="handleMoveStickerToTop"
       >
-        <span>移到最前</span>
+        <span>{{ $t('移到最前') }}</span>
       </button>
       <button
         type="button"
         class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[#FA5151] hover:bg-[#FFF5F5]"
         @click="handleDeleteSticker"
       >
-        <span>删除</span>
+        <span>{{ $t('删除') }}</span>
       </button>
     </div>
 
@@ -1368,7 +1379,7 @@
         @click="resendContextMessage"
       >
         <Undo2 class="h-3.5 w-3.5" />
-        重新发送
+        {{ $t('重新发送') }}
       </button>
       <button
         v-if="['text', 'file', 'image'].includes(contextMenu.msg?.msgType) || contextMenu.targetImageUrl || contextMenu.msg?.content"
@@ -1377,7 +1388,7 @@
         @click="copyContextMessage"
       >
         <Copy class="h-3.5 w-3.5 text-[#5C6B7F]" />
-        {{ contextMenu.targetImageUrl ? '复制图片' : '复制' }}
+        {{ contextMenu.targetImageUrl ? $t('复制图片') : $t('复制') }}
       </button>
       <button
         v-if="contextMenu.msg?.msgType !== 'shake'"
@@ -1386,7 +1397,7 @@
         @click="forwardContextMessage"
       >
         <Forward class="h-3.5 w-3.5 text-[#5C6B7F]" />
-        转发
+        {{ $t('转发') }}
       </button>
       <button
         type="button"
@@ -1394,7 +1405,7 @@
         @click="enterMultiSelectFromContext"
       >
         <CheckSquare class="h-3.5 w-3.5 text-[#5C6B7F]" />
-        多选
+        {{ $t('多选') }}
       </button>
       <button
         type="button"
@@ -1402,7 +1413,7 @@
         @click="quoteContextMessage"
       >
         <Quote class="h-3.5 w-3.5 text-[#5C6B7F]" />
-        引用
+        {{ $t('引用') }}
       </button>
       <button
         type="button"
@@ -1410,7 +1421,7 @@
         @click="deleteContextMessage"
       >
         <Trash2 class="h-3.5 w-3.5" />
-        删除
+        {{ $t('删除') }}
       </button>
       <button
         v-if="contextMenu.msg?.msgType === 'file' && (contextMenu.msg?.savedLocalPath || contextMenu.msg?.filePath)"
@@ -1419,7 +1430,7 @@
         @click="openContextFileFolder"
       >
         <FolderOpen class="h-3.5 w-3.5 text-[#5C6B7F]" />
-        打开文件路径
+        {{ $t('打开文件路径') }}
       </button>
       <button
         v-if="contextMenu.msg?.msgType === 'file' || contextMenu.msg?.msgType === 'image' || contextMenu.targetImageUrl"
@@ -1428,7 +1439,7 @@
         @click="saveContextFileAs"
       >
         <Download class="h-3.5 w-3.5 text-[#5C6B7F]" />
-        另存为...
+        {{ $t('另存为...') }}
       </button>
       <button
         v-if="activeSession?.type === 'group'"
@@ -1437,7 +1448,7 @@
         @click="pinContextMessage"
       >
         <Pin class="h-3.5 w-3.5 text-[#2F7CF6]" />
-        {{ activeSession.pinnedMessage?.id === contextMenu.msg?.id ? '取消置顶' : '置顶' }}
+        {{ activeSession.pinnedMessage?.id === contextMenu.msg?.id ? $t('取消置顶') : $t('置顶') }}
       </button>
       <button
         v-if="contextMenu.msg?.msgType === 'image' || contextMenu.targetImageUrl"
@@ -1446,7 +1457,7 @@
         @click="addContextImageToStickers"
       >
         <Heart class="h-3.5 w-3.5 text-[#FA5151]" />
-        添加到收藏表情
+        {{ $t('添加到收藏表情') }}
       </button>
       <button
         v-if="canRecall(contextMenu.msg)"
@@ -1455,7 +1466,7 @@
         @click="recallContextMessage"
       >
         <Undo2 class="h-3.5 w-3.5" />
-        撤回
+        {{ $t('撤回') }}
       </button>
     </div>
     <!-- Group Member / Avatar Right-Click Context Menu -->
@@ -1473,7 +1484,7 @@
         @click="viewMemberProfile"
       >
         <User class="h-3.5 w-3.5 text-[#5C6B7F]" />
-        查看资料
+        {{ $t('查看资料') }}
       </button>
       <button
         v-if="memberMenu.source !== 'avatar' && activeSession?.type === 'group'"
@@ -1482,7 +1493,7 @@
         @click="sendMessageToMember"
       >
         <MessageSquareText class="h-3.5 w-3.5 text-[#2F7CF6]" />
-        发送消息
+        {{ $t('发送消息') }}
       </button>
       <button
         v-if="memberMenu.source !== 'avatar' && activeSession?.type === 'group'"
@@ -1499,7 +1510,7 @@
         @click="nudgeContextMember"
       >
         <Smile class="h-3.5 w-3.5 text-[#2F7CF6]" />
-        拍一拍
+        {{ $t('拍一拍') }}
       </button>
       <button
         v-if="memberMenu.source !== 'avatar' && activeSession?.type === 'group' && isGroupOwner && memberMenu.member.id !== state.currentUser.id"
@@ -1508,7 +1519,7 @@
         @click="kickContextMember"
       >
         <UserMinus class="h-3.5 w-3.5" />
-        移出群聊
+        {{ $t('移出群聊') }}
       </button>
     </div>
 
@@ -1540,7 +1551,7 @@
             />
           </div>
           <div v-if="state.contactRemarks?.[avatarPopover.contact.id]" class="truncate text-[11.5px] text-[#8F959E]">
-            昵称：{{ avatarPopover.contact.name }}
+            {{ $t('昵称：') }}{{ avatarPopover.contact.name }}
           </div>
           <div class="truncate text-[11.5px] text-[#8F959E]">
             部门：{{ avatarPopover.contact.dept || '内网同事' }}
@@ -1552,15 +1563,15 @@
       </div>
 
       <div class="border-t border-[#F2F3F5] px-4 py-2.5 space-y-2">
-        <div class="text-[11.5px] text-[#8F959E]">朋友资料</div>
+        <div class="text-[11.5px] text-[#8F959E]">{{ $t('朋友资料') }}</div>
         <div class="flex items-center justify-between gap-2">
-          <span class="text-[#8F959E] shrink-0">备注</span>
+          <span class="text-[#8F959E] shrink-0">{{ $t('备注') }}</span>
           <div v-if="editingPopoverRemark" class="flex items-center gap-1 flex-1 justify-end">
             <input
               v-model="popoverRemarkDraft"
               type="text"
               maxlength="32"
-              placeholder="输入备注名称"
+              :placeholder="$t('输入备注名称')"
               class="w-32 rounded border border-[#2F7CF6] bg-white px-2 py-0.5 text-[12px] text-[#1F2329] focus:outline-none"
               @keydown.enter.prevent="savePopoverRemark"
               @keydown.escape.prevent="editingPopoverRemark = false"
@@ -1570,7 +1581,7 @@
               class="text-[11.5px] text-[#2F7CF6] hover:underline shrink-0"
               @click="savePopoverRemark"
             >
-              保存
+              {{ $t('保存') }}
             </button>
           </div>
           <button
@@ -1579,20 +1590,20 @@
             class="truncate text-right text-[#1F2329] hover:text-[#2F7CF6] transition"
             @click="startEditPopoverRemark"
           >
-            {{ state.contactRemarks?.[avatarPopover.contact.id] || '点击设置备注' }}
+            {{ state.contactRemarks?.[avatarPopover.contact.id] || $t('点击设置备注') }}
           </button>
         </div>
       </div>
 
       <div class="border-t border-[#F2F3F5] px-4 py-2.5 space-y-1.5">
-        <div class="text-[11.5px] text-[#8F959E]">更多信息</div>
+        <div class="text-[11.5px] text-[#8F959E]">{{ $t('更多信息') }}</div>
         <div class="flex items-center justify-between text-[12px]">
-          <span class="text-[#8F959E]">共同群聊</span>
-          <span class="text-[#1F2329]">{{ avatarPopoverCommonGroups }} 个</span>
+          <span class="text-[#8F959E]">{{ $t('共同群聊') }}</span>
+          <span class="text-[#1F2329]">{{ avatarPopoverCommonGroups }}</span>
         </div>
         <div class="flex items-center justify-between text-[12px]">
-          <span class="text-[#8F959E]">来源</span>
-          <span class="text-[#1F2329]">{{ avatarPopover.contact.isIpmsg ? '飞鸽 / 飞秋兼容' : '局域网直连发现' }}</span>
+          <span class="text-[#8F959E]">{{ $t('来源') }}</span>
+          <span class="text-[#1F2329]">{{ avatarPopover.contact.isIpmsg ? $t('飞鸽 / 飞秋兼容') : $t('局域网直连发现') }}</span>
         </div>
       </div>
 
@@ -1603,7 +1614,7 @@
           @click="sendMessageFromPopover"
         >
           <MessageSquareText class="h-4 w-4" />
-          <span class="text-[11.5px]">发消息</span>
+          <span class="text-[11.5px]">{{ $t('发消息') }}</span>
         </button>
         <button
           type="button"
@@ -1611,7 +1622,7 @@
           @click="nudgeFromPopover"
         >
           <Smile class="h-4 w-4" />
-          <span class="text-[11.5px]">拍一拍</span>
+          <span class="text-[11.5px]">{{ $t('拍一拍') }}</span>
         </button>
       </div>
     </div>
@@ -1634,8 +1645,14 @@
   </main>
 </template>
 
+<script>
+// Module-level scroll state so switching tabs (e.g. Tools <-> Messages) preserves per-session positions
+const sessionScrollState = new Map()
+</script>
+
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { t, currentLocale } from '../utils/i18n'
 import {
   Monitor,
   MonitorUp,
@@ -1937,8 +1954,8 @@ const memberMenu = ref({
 })
 const isDragging = ref(false)
 const showScrollToBottomBtn = ref(false)
-const sessionScrollState = new Map()
 const messageContainerRef = ref(null)
+const messageListContentRef = ref(null)
 const textareaRef = ref(null)
 const imageInputRef = ref(null)
 const fileInputRef = ref(null)
@@ -1961,7 +1978,7 @@ const activeTypingText = computed(() => {
   const now = Date.now()
   const active = Object.values(map).filter((v) => v && v.expiresAt > now)
   if (active.length === 0) return ''
-  return '对方正在输入...'
+  return t('对方正在输入...')
 })
 const groupFilesList = computed(() => activeSession.value?.groupFiles || [])
 const peerVersionTip = computed(() => {
@@ -2027,11 +2044,15 @@ async function loadOlderMessages() {
     await loadMoreSessionMessages(sid, 80)
   }
   visibleMsgCount.value += 80
+  const token = beginProgrammaticScroll(120)
   nextTick(() => {
-    if (container) {
+    if (container && activeSession.value?.id === sid) {
       const diff = container.scrollHeight - prevHeight
       if (diff > 0) container.scrollTop += diff
+      const snap = captureScrollSnapshot(sid)
+      if (snap) sessionScrollState.set(sid, snap)
     }
+    requestAnimationFrame(() => endProgrammaticScroll(token))
   })
 }
 
@@ -2101,16 +2122,110 @@ const mentionCandidates = computed(() => {
   return list.filter((m) => (m.name || '').toLowerCase().includes(q))
 })
 
-function scrollToBottom() {
+let programmaticScrollToken = 0
+let isProgrammaticScroll = false
+let programmaticScrollTimer = null
+let contentResizeObserver = null
+
+function beginProgrammaticScroll(durationMs = 160) {
+  programmaticScrollToken += 1
+  const token = programmaticScrollToken
+  isProgrammaticScroll = true
+  if (programmaticScrollTimer) clearTimeout(programmaticScrollTimer)
+  programmaticScrollTimer = setTimeout(() => {
+    if (token === programmaticScrollToken) {
+      isProgrammaticScroll = false
+      programmaticScrollTimer = null
+    }
+  }, durationMs)
+  return token
+}
+
+function endProgrammaticScroll(token) {
+  if (token !== programmaticScrollToken) return
+  isProgrammaticScroll = false
+  if (programmaticScrollTimer) {
+    clearTimeout(programmaticScrollTimer)
+    programmaticScrollTimer = null
+  }
+}
+
+function onUserScrollIntent() {
+  if (isProgrammaticScroll) {
+    isProgrammaticScroll = false
+    if (programmaticScrollTimer) {
+      clearTimeout(programmaticScrollTimer)
+      programmaticScrollTimer = null
+    }
+  }
+}
+
+function captureScrollSnapshot(sid) {
+  const el = messageContainerRef.value
+  if (!el || !sid) return null
+  const distanceFromBottom = Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight)
+  const isAtBottom = distanceFromBottom <= 40
+  if (isAtBottom) {
+    return {
+      isAtBottom: true,
+      anchorMsgId: null,
+      anchorOffset: 0,
+      distanceFromBottom: 0,
+      scrollTop: el.scrollTop,
+      visibleMsgCount: visibleMsgCount.value
+    }
+  }
+  const containerRect = el.getBoundingClientRect()
+  const items = el.querySelectorAll('[data-msg-item]')
+  let anchorMsgId = null
+  let anchorOffset = 0
+  for (const item of items) {
+    const rect = item.getBoundingClientRect()
+    if (rect.bottom > containerRect.top + 4) {
+      anchorMsgId = item.getAttribute('data-msg-id') || null
+      anchorOffset = rect.top - containerRect.top
+      break
+    }
+  }
+  return {
+    isAtBottom: false,
+    anchorMsgId,
+    anchorOffset,
+    distanceFromBottom,
+    scrollTop: el.scrollTop,
+    visibleMsgCount: visibleMsgCount.value
+  }
+}
+
+function scrollToBottom(targetSid) {
+  const sid = targetSid || activeSession.value?.id
+  if (sid) {
+    sessionScrollState.set(sid, {
+      isAtBottom: true,
+      anchorMsgId: null,
+      anchorOffset: 0,
+      distanceFromBottom: 0,
+      scrollTop: 0,
+      visibleMsgCount: visibleMsgCount.value
+    })
+  }
+  showScrollToBottomBtn.value = false
+  const token = beginProgrammaticScroll(180)
   nextTick(() => {
+    if (sid && activeSession.value?.id !== sid) return
     const el = messageContainerRef.value
     if (el) {
       el.scrollTop = el.scrollHeight
       requestAnimationFrame(() => {
+        if (token !== programmaticScrollToken) return
+        if (sid && activeSession.value?.id !== sid) return
         if (messageContainerRef.value) {
           messageContainerRef.value.scrollTop = messageContainerRef.value.scrollHeight
         }
+        requestAnimationFrame(() => endProgrammaticScroll(token))
       })
+    } else {
+      endProgrammaticScroll(token)
     }
   })
 }
@@ -2118,20 +2233,16 @@ function scrollToBottom() {
 function onMessageScroll() {
   const el = messageContainerRef.value
   const sid = activeSession.value?.id
-  if (!el || !sid) return
-  const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
-  const isAtBottom = distanceFromBottom <= 40
-  showScrollToBottomBtn.value = distanceFromBottom > 120
-  sessionScrollState.set(sid, { scrollTop: el.scrollTop, isAtBottom })
+  if (!el || !sid || isProgrammaticScroll) return
+  const snap = captureScrollSnapshot(sid)
+  if (snap) {
+    sessionScrollState.set(sid, snap)
+    showScrollToBottomBtn.value = !snap.isAtBottom && snap.distanceFromBottom > 120
+  }
 }
 
 function jumpToLatestPosition() {
-  const sid = activeSession.value?.id
-  if (sid) {
-    sessionScrollState.set(sid, { scrollTop: 0, isAtBottom: true })
-  }
-  showScrollToBottomBtn.value = false
-  scrollToBottom()
+  scrollToBottom(activeSession.value?.id)
 }
 
 function jumpToMentionMessage() {
@@ -2169,36 +2280,73 @@ function jumpToMessage(msgId) {
 }
 
 function restoreSessionScrollPosition(sid) {
-  const saved = sid ? sessionScrollState.get(sid) : null
-  if (saved && !saved.isAtBottom) {
-    showScrollToBottomBtn.value = true
-    nextTick(() => {
-      const el = messageContainerRef.value
-      if (el) {
-        el.scrollTop = saved.scrollTop
-        requestAnimationFrame(() => {
-          if (messageContainerRef.value && activeSession.value?.id === sid) {
-            messageContainerRef.value.scrollTop = saved.scrollTop
-          }
-        })
-      }
-    })
-  } else {
-    showScrollToBottomBtn.value = false
-    scrollToBottom()
+  if (!sid) return
+  const saved = sessionScrollState.get(sid)
+  if (!saved || saved.isAtBottom) {
+    scrollToBottom(sid)
+    return
   }
+
+  let targetVisible = Math.max(80, saved.visibleMsgCount || 80)
+  if (saved.anchorMsgId) {
+    const all = activeMessages.value
+    const idx = all.findIndex((m) => m.id === saved.anchorMsgId)
+    if (idx !== -1) {
+      const needed = all.length - idx + 10
+      if (needed > targetVisible) targetVisible = needed
+    }
+  }
+  visibleMsgCount.value = targetVisible
+
+  const token = beginProgrammaticScroll(200)
+  const applyAnchorScroll = () => {
+    const el = messageContainerRef.value
+    if (!el || activeSession.value?.id !== sid) return
+    let applied = false
+    if (saved.anchorMsgId) {
+      const anchorEl = document.getElementById(`msg-${saved.anchorMsgId}`)
+      if (anchorEl && el.contains(anchorEl)) {
+        const containerRect = el.getBoundingClientRect()
+        const anchorRect = anchorEl.getBoundingClientRect()
+        el.scrollTop += (anchorRect.top - containerRect.top) - (saved.anchorOffset || 0)
+        applied = true
+      }
+    }
+    if (!applied) {
+      if (typeof saved.distanceFromBottom === 'number') {
+        el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight - saved.distanceFromBottom)
+      } else {
+        el.scrollTop = saved.scrollTop || 0
+      }
+    }
+    const dist = Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight)
+    showScrollToBottomBtn.value = dist > 120
+  }
+
+  nextTick(() => {
+    if (token !== programmaticScrollToken || activeSession.value?.id !== sid) return
+    applyAnchorScroll()
+    requestAnimationFrame(() => {
+      if (token !== programmaticScrollToken || activeSession.value?.id !== sid) return
+      applyAnchorScroll()
+      requestAnimationFrame(() => endProgrammaticScroll(token))
+    })
+  })
 }
 
 watch(
   () => activeMessages.value.length,
-  () => {
+  (newLen, oldLen) => {
     if (state.activeNav === 'messages' && activeSession.value) {
       const sid = activeSession.value.id
       const saved = sessionScrollState.get(sid)
       if (!saved || saved.isAtBottom) {
         showScrollToBottomBtn.value = false
-        scrollToBottom()
+        scrollToBottom(sid)
       } else {
+        if (typeof oldLen === 'number' && newLen > oldLen && newLen > visibleMsgCount.value) {
+          visibleMsgCount.value += newLen - oldLen
+        }
         showScrollToBottomBtn.value = true
       }
     }
@@ -2221,12 +2369,13 @@ watch(
     const reqSid = state.scrollToBottomRequest?.sessionId
     if (!reqSid || reqSid === activeSession.value?.id) {
       const sid = activeSession.value?.id || reqSid
-      if (sid) sessionScrollState.set(sid, { scrollTop: 0, isAtBottom: true })
-      showScrollToBottomBtn.value = false
-      scrollToBottom()
+      scrollToBottom(sid)
       setTimeout(() => {
         if (activeSession.value?.id === sid && state.activeNav === 'messages') {
-          scrollToBottom()
+          const saved = sessionScrollState.get(sid)
+          if (!saved || saved.isAtBottom) {
+            scrollToBottom(sid)
+          }
         }
       }, 90)
     }
@@ -2238,15 +2387,14 @@ watch(
   (newId, oldId) => {
     if (oldId) {
       setSessionDraft(oldId, draftText.value, replyingTo.value)
-      const el = messageContainerRef.value
-      if (el) {
-        const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
-        sessionScrollState.set(oldId, {
-          scrollTop: el.scrollTop,
-          isAtBottom: distanceFromBottom <= 40
-        })
+      if (!isProgrammaticScroll) {
+        const snap = captureScrollSnapshot(oldId)
+        if (snap) {
+          sessionScrollState.set(oldId, snap)
+        }
       }
     }
+    beginProgrammaticScroll(200)
     const nextDraft = getSessionDraft(newId)
     visibleMsgCount.value = 80
     draftText.value = nextDraft.text || ''
@@ -2284,7 +2432,7 @@ const composerPlaceholder = computed(() => {
   }
   return activeSession.value?.type === 'group'
     ? '输入消息，输入 @ 可提醒群成员，Enter 发送，Shift+Enter 换行'
-    : '输入消息，Enter 发送，Shift+Enter 换行，Ctrl+V 可直接粘贴图片/截图/文件'
+    : t('输入消息，Enter 发送，Shift+Enter 换行，Ctrl+V 可直接粘贴图片/截图/文件')
 })
 
 function focusComposer() {
@@ -3630,7 +3778,25 @@ onMounted(() => {
   nextTick(() => {
     if (draftText.value) setEditorFromText(draftText.value)
     if (state.activeNav === 'messages' && activeSession.value) {
-      scrollToBottom()
+      restoreSessionScrollPosition(activeSession.value.id)
+    }
+    if (typeof ResizeObserver !== 'undefined') {
+      contentResizeObserver = new ResizeObserver(() => {
+        if (state.activeNav !== 'messages') return
+        const sid = activeSession.value?.id
+        const el = messageContainerRef.value
+        if (!sid || !el) return
+        const saved = sessionScrollState.get(sid)
+        if (!saved || saved.isAtBottom) {
+          if (el.scrollHeight - el.scrollTop - el.clientHeight > 2) {
+            const token = beginProgrammaticScroll(80)
+            el.scrollTop = el.scrollHeight
+            requestAnimationFrame(() => endProgrammaticScroll(token))
+          }
+        }
+      })
+      if (messageListContentRef.value) contentResizeObserver.observe(messageListContentRef.value)
+      if (messageContainerRef.value) contentResizeObserver.observe(messageContainerRef.value)
     }
     flushPendingNudgeForActiveSession()
   })
@@ -3645,6 +3811,11 @@ onUnmounted(() => {
   if (nudgeTickTimer) clearInterval(nudgeTickTimer)
   if (avatarClickTimer) clearTimeout(avatarClickTimer)
   if (nudgeShakeTimer) clearTimeout(nudgeShakeTimer)
+  if (programmaticScrollTimer) clearTimeout(programmaticScrollTimer)
+  if (contentResizeObserver) {
+    contentResizeObserver.disconnect()
+    contentResizeObserver = null
+  }
 })
 
 async function copyContextMessage() {

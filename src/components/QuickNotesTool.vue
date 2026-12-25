@@ -9,7 +9,7 @@
           @click="createNote"
         >
           <Plus class="h-3.5 w-3.5" />
-          新建便签
+          {{ $t('新建便签') }}
         </button>
 
         <div class="relative">
@@ -17,7 +17,7 @@
           <input
             v-model="searchText"
             type="text"
-            placeholder="搜索便签..."
+            :placeholder="$t('搜索便签...')"
             class="w-full rounded-[6px] border border-[#E5E6EB] bg-white pl-8 pr-2.5 py-1 text-[12px] text-[#1F2329] placeholder:text-[#BBBFC4] focus:border-[#2F7CF6] focus:outline-none"
           />
         </div>
@@ -57,7 +57,7 @@
               <button
                 type="button"
                 class="hidden group-hover:flex h-5 w-5 items-center justify-center rounded text-[#8F959E] hover:bg-red-50 hover:text-red-600"
-                title="删除便签"
+                :title="$t('删除便签')"
                 @click.stop="deleteNote(note.id)"
               >
                 <Trash2 class="h-3 w-3" />
@@ -84,7 +84,7 @@
       <!-- Editor Toolbar -->
       <div class="flex h-[44px] shrink-0 items-center justify-between border-b border-[#EBEEF5]/80 px-5">
         <div class="flex items-center gap-2">
-          <span class="text-[11.5px] text-[#8F959E]">颜色</span>
+          <span class="text-[11.5px] text-[#8F959E]">{{ $t('颜色') }}</span>
           <button
             v-for="c in NOTE_COLORS"
             :key="c.id"
@@ -118,7 +118,7 @@
             @click="copyActiveNote"
           >
             <Copy class="h-3.5 w-3.5" />
-            复制全文
+            {{ $t('复制全文') }}
           </button>
         </div>
       </div>
@@ -129,14 +129,14 @@
           :value="activeNote.title"
           type="text"
           maxlength="80"
-          placeholder="输入便签标题..."
+          :placeholder="$t('输入便签标题...')"
           class="w-full bg-transparent text-[17px] font-semibold text-[#1F2329] placeholder:text-[#BBBFC4] focus:outline-none"
           @input="updateActiveNote({ title: $event.target.value })"
         />
 
         <textarea
           :value="activeNote.content"
-          placeholder="在这里随手记录待办事项、会议要点、常用内网地址或临时文本（本地自动保存）..."
+          :placeholder="$t('在这里随手记录待办事项、会议要点、常用内网地址或临时文本（本地自动保存）...')"
           class="mt-3 flex-1 w-full resize-none bg-transparent text-[13.5px] leading-[1.7] text-[#1F2329] placeholder:text-[#BBBFC4] focus:outline-none"
           @input="updateActiveNote({ content: $event.target.value })"
         />
@@ -151,7 +151,7 @@
     <!-- Empty Editor State -->
     <section v-else class="flex flex-1 flex-col items-center justify-center bg-white text-[#8F959E]">
       <StickyNote class="h-10 w-10 text-[#CBD5E1]" />
-      <p class="mt-2 text-[13px]">选择左侧便签或点击「新建便签」开始记录</p>
+      <p class="mt-2 text-[13px]">{{ $t('选择左侧便签或点击「新建便签」开始记录') }}</p>
     </section>
   </div>
 </template>

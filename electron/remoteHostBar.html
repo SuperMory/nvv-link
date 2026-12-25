@@ -128,7 +128,7 @@
   </head>
   <body>
     <div class="root">
-      <div class="handle" title="鼠标移到此处展开远程协助控制条">
+      <div id="handleEl" class="handle" title="鼠标移到此处展开远程协助控制条">
         <div class="handle-dot"></div>
       </div>
       <div id="barEl" class="bar">
@@ -139,27 +139,30 @@
           </svg>
         </button>
         <span class="dot"></span>
-        <span class="text">正在共享屏幕给 <strong id="peerName">同事</strong></span>
+        <span class="text"><span id="sharePrefix">正在共享屏幕给</span> <strong id="peerName">同事</strong></span>
         <span id="modeBadge" class="badge">可控制</span>
         <button id="toggleBtn" type="button" class="btn">
           <span id="toggleLabel">暂停控制</span>
           <span class="kbd">Ctrl+Alt+P</span>
         </button>
         <button id="stopBtn" type="button" class="btn btn-stop">
-          <span>结束协助</span>
+          <span id="stopLabel">结束协助</span>
           <span class="kbd">Ctrl+Alt+Q</span>
         </button>
       </div>
     </div>
 
     <script>
+      const handleEl = document.getElementById('handleEl')
       const barEl = document.getElementById('barEl')
+      const sharePrefixEl = document.getElementById('sharePrefix')
       const peerNameEl = document.getElementById('peerName')
       const modeBadgeEl = document.getElementById('modeBadge')
       const pinBtn = document.getElementById('pinBtn')
       const toggleBtn = document.getElementById('toggleBtn')
       const toggleLabelEl = document.getElementById('toggleLabel')
       const stopBtn = document.getElementById('stopBtn')
+      const stopLabelEl = document.getElementById('stopLabel')
       let lastReportedW = 0
       let lastReportedH = 0
 
@@ -179,16 +182,24 @@
 
       window.remoteHostBarAPI?.onState((st) => {
         if (!st) return
+        const isEn = st.language === 'en-US'
         document.body.classList.toggle('expanded', Boolean(st.expanded))
+        if (handleEl) {
+          handleEl.title = isEn ? 'Hover here to expand remote assist bar' : '鼠标移到此处展开远程协助控制条'
+        }
+        sharePrefixEl.textContent = isEn ? 'Sharing screen with' : '正在共享屏幕给'
         if (st.peerName !== undefined) {
-          peerNameEl.textContent = st.peerName || '同事'
+          peerNameEl.textContent = st.peerName || (isEn ? 'Colleague' : '同事')
         }
         const allow = Boolean(st.allowControl)
-        modeBadgeEl.textContent = allow ? '可控制' : '仅观看'
-        toggleLabelEl.textContent = allow ? '暂停控制' : '恢复控制'
+        modeBadgeEl.textContent = allow ? (isEn ? 'Controllable' : '可控制') : (isEn ? 'View Only' : '仅观看')
+        toggleLabelEl.textContent = allow ? (isEn ? 'Pause Control' : '暂停控制') : (isEn ? 'Resume Control' : '恢复控制')
+        stopLabelEl.textContent = isEn ? 'End Assist' : '结束协助'
         const pinned = Boolean(st.pinned)
         pinBtn.classList.toggle('pinned', pinned)
-        pinBtn.title = pinned ? '已钉住（点击取消，鼠标移开后自动收起）' : '钉住控制条（保持展开）'
+        pinBtn.title = pinned
+          ? (isEn ? 'Pinned (click to unpin)' : '已钉住（点击取消，鼠标移开后自动收起）')
+          : (isEn ? 'Pin bar (keep expanded)' : '钉住控制条（保持展开）')
         measureAndReport()
       })
 

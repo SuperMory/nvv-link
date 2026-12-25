@@ -18,7 +18,7 @@
       <!-- Left Sidebar -->
       <aside class="flex w-[172px] shrink-0 flex-col border-r border-[#E5E6EB] bg-[#F5F6F7]">
         <div class="app-drag px-4 pt-4 pb-2 text-[12px] font-medium text-[#8F959E]">
-          文件管理
+          {{ $t('文件管理') }}
         </div>
 
         <div class="flex-1 overflow-y-auto px-2 py-1 space-y-4">
@@ -37,13 +37,13 @@
               @click="selectCategory(item.id)"
             >
               <component :is="item.icon" class="h-4 w-4 shrink-0" />
-              <span>{{ item.label }}</span>
+              <span>{{ $t(item.label) }}</span>
             </button>
           </div>
 
           <!-- File Source -->
           <div>
-            <div class="px-3 pb-1.5 text-[11px] text-[#8F959E]">文件来源</div>
+            <div class="px-3 pb-1.5 text-[11px] text-[#8F959E]">{{ $t('文件来源') }}</div>
             <div class="space-y-0.5">
               <button
                 v-for="item in sourceCategories"
@@ -58,14 +58,14 @@
                 @click="selectCategory(item.id)"
               >
                 <component :is="item.icon" class="h-4 w-4 shrink-0" />
-                <span>{{ item.label }}</span>
+                <span>{{ $t(item.label) }}</span>
               </button>
             </div>
           </div>
 
           <!-- File Types -->
           <div>
-            <div class="px-3 pb-1.5 text-[11px] text-[#8F959E]">文件类型</div>
+            <div class="px-3 pb-1.5 text-[11px] text-[#8F959E]">{{ $t('文件类型') }}</div>
             <div class="space-y-0.5">
               <button
                 v-for="item in typeCategories"
@@ -80,7 +80,7 @@
                 @click="selectCategory(item.id)"
               >
                 <component :is="item.icon" class="h-4 w-4 shrink-0" />
-                <span>{{ item.label }}</span>
+                <span>{{ $t(item.label) }}</span>
               </button>
             </div>
           </div>
@@ -93,7 +93,7 @@
             class="flex w-full items-center justify-between rounded px-1 py-1 text-[12px] text-[#5C6B7F] hover:text-[#2F7CF6] transition"
             @click="openFileAutoDownloadSettings"
           >
-            <span>文件自动下载设置</span>
+            <span>{{ $t('文件自动下载设置') }}</span>
             <ChevronRight class="h-3.5 w-3.5" />
           </button>
         </div>
@@ -106,7 +106,7 @@
       >
         <template v-if="activeCategory === 'sender'">
           <div v-if="senderSources.all.length === 0" class="px-4 py-8 text-center text-[12px] text-[#8F959E]">
-            暂无发送人
+            {{ $t('暂无发送人') }}
           </div>
           <template v-else>
             <!-- Pinned Self -->
@@ -129,7 +129,7 @@
                 class="mt-1.5 flex w-full items-center gap-1 px-3 py-1.5 text-[11.5px] text-[#8F959E] hover:text-[#5C6B7F]"
                 @click="showKnownSenders = !showKnownSenders"
               >
-                <span>我的联系人</span>
+                <span>{{ $t('我的联系人') }}</span>
                 <ChevronDown
                   class="h-3 w-3 transition-transform"
                   :class="showKnownSenders ? '' : '-rotate-90'"
@@ -157,7 +157,7 @@
                 class="mt-1.5 flex w-full items-center gap-1 px-3 py-1.5 text-[11.5px] text-[#8F959E] hover:text-[#5C6B7F]"
                 @click="showOtherSenders = !showOtherSenders"
               >
-                <span>其他</span>
+                <span>{{ $t('其他') }}</span>
                 <ChevronDown
                   class="h-3 w-3 transition-transform"
                   :class="showOtherSenders ? '' : '-rotate-90'"
@@ -182,7 +182,7 @@
 
         <template v-else-if="activeCategory === 'chat'">
           <div v-if="chatSources.length === 0" class="px-4 py-8 text-center text-[12px] text-[#8F959E]">
-            暂无聊天会话
+            {{ $t('暂无聊天会话') }}
           </div>
           <template v-else>
             <button
@@ -224,7 +224,7 @@
                 ref="searchInputRef"
                 v-model="searchQuery"
                 type="text"
-                placeholder="搜索文件名、发送人或会话..."
+                :placeholder="$t('搜索文件名、发送人或会话...')"
                 class="w-full bg-transparent text-[12.5px] text-[#1F2329] placeholder-[#BBBFC4] focus:outline-none"
               />
               <button
@@ -242,7 +242,7 @@
             <button
               type="button"
               class="flex h-7 w-7 items-center justify-center rounded text-[#5C6B7F] hover:bg-[#F2F3F5] hover:text-[#1F2329]"
-              title="搜索文件"
+              :title="$t('搜索文件')"
               @click="toggleSearch"
             >
               <Search class="h-4 w-4" />
@@ -250,7 +250,7 @@
             <button
               type="button"
               class="flex h-7 w-7 items-center justify-center rounded text-[#5C6B7F] hover:bg-[#F2F3F5] hover:text-[#1F2329]"
-              title="刷新文件列表"
+              :title="$t('刷新文件列表')"
               @click="loadFiles"
             >
               <RefreshCw class="h-3.5 w-3.5" :class="loading ? 'animate-spin' : ''" />
@@ -259,7 +259,7 @@
               <button
                 type="button"
                 class="flex h-7 w-7 items-center justify-center rounded text-[#5C6B7F] hover:bg-[#F2F3F5] hover:text-[#1F2329]"
-                title="最小化"
+                :title="$t('最小化')"
                 @click="minimizeWindow"
               >
                 <Minus class="h-4 w-4" />
@@ -267,7 +267,7 @@
               <button
                 type="button"
                 class="flex h-7 w-7 items-center justify-center rounded text-[#5C6B7F] hover:bg-[#F2F3F5] hover:text-[#1F2329]"
-                title="最大化/还原"
+                :title="$t('最大化/还原')"
                 @click="toggleMaxWindow"
               >
                 <Square class="h-3.5 w-3.5" />
@@ -276,7 +276,7 @@
             <button
               type="button"
               class="flex h-7 w-7 items-center justify-center rounded text-[#5C6B7F] hover:bg-rose-500 hover:text-white transition"
-              title="关闭"
+              :title="$t('关闭')"
               @click="closeModal"
             >
               <X class="h-4 w-4" />
@@ -307,11 +307,11 @@
         <!-- File List -->
         <div class="flex-1 overflow-y-auto px-5 pb-4">
           <div v-if="loading && allFiles.length === 0" class="flex h-48 items-center justify-center text-[13px] text-[#8F959E]">
-            正在加载聊天文件...
+            {{ $t('正在加载聊天文件...') }}
           </div>
           <div v-else-if="filteredFiles.length === 0" class="flex h-56 flex-col items-center justify-center gap-2 text-[#8F959E]">
             <FolderOpen class="h-10 w-10 text-[#D0D5DD]" :stroke-width="1.5" />
-            <div class="text-[13px]">暂无匹配的聊天文件</div>
+            <div class="text-[13px]">{{ $t('暂无匹配的聊天文件') }}</div>
           </div>
 
           <template v-else>
@@ -348,7 +348,7 @@
                         v-if="!file.exists && file.localPath"
                         class="shrink-0 rounded bg-[#F5F6F7] px-1 py-0.2 text-[10px] text-[#BBBFC4]"
                       >
-                        本地未保存
+                        {{ $t('本地未保存') }}
                       </span>
                     </div>
                   </div>
@@ -364,7 +364,7 @@
                       class="rounded border border-[#DCE1E8] bg-white px-2 py-1 text-[11.5px] text-[#5C6B7F] hover:border-[#2F7CF6] hover:text-[#2F7CF6]"
                       @click="revealInFolder(file)"
                     >
-                      打开目录
+                      {{ $t('打开目录') }}
                     </button>
                   </div>
 

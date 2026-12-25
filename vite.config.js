@@ -16,9 +16,15 @@ export default defineConfig(({ mode }) => {
       __APP_MODE__: JSON.stringify(mode),
       __IS_WEB_BUILD__: JSON.stringify(isWeb)
     },
+    esbuild: {
+      drop: ['debugger'],
+      pure: ['console.debug']
+    },
     build: {
       outDir: isWeb ? 'dist-web' : 'dist',
       emptyOutDir: true,
+      sourcemap: false,
+      reportCompressedSize: false,
       assetsInlineLimit: 4096
     },
     server: {

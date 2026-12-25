@@ -4,26 +4,26 @@
     <div
       v-if="msg.quote"
       class="mb-1.5 flex items-center gap-2 rounded-r border-l-2 border-[#2F7CF6] bg-black/[0.04] px-2 py-1 text-[11.5px] text-[#5C6B7F] cursor-pointer hover:bg-black/[0.08] transition"
-      title="点击回到引用位置"
+      :title="$t('点击回到引用位置')"
       @click.stop="$emit('jump-to-message', msg.quote.id)"
     >
       <img
         v-if="msg.quote.msgType === 'image' && msg.quote.content"
         :src="msg.quote.content"
-        alt="引用图片"
+        :alt="$t('引用图片')"
         class="h-10 w-10 shrink-0 rounded object-cover border border-black/10 bg-white"
       />
       <img
         v-else-if="msg.quote.msgType === 'mixed' && msg.quote.images?.length"
         :src="msg.quote.images[0].content"
-        alt="引用图片"
+        :alt="$t('引用图片')"
         class="h-10 w-10 shrink-0 rounded object-cover border border-black/10 bg-white"
       />
       <div class="min-w-0 flex-1">
         <div class="font-medium text-[#1F2329]/80 truncate">{{ msg.quote.senderName }}</div>
         <div class="truncate">
-          <template v-if="msg.quote.isSticker">[自定义表情]</template>
-          <template v-else-if="msg.quote.msgType === 'image'">[图片]</template>
+          <template v-if="msg.quote.isSticker">{{ $t('[自定义表情]') }}</template>
+          <template v-else-if="msg.quote.msgType === 'image'">{{ $t('[图片]') }}</template>
           <template v-else-if="msg.quote.msgType === 'mixed'">[图片] {{ formatEmojiPreviewText(msg.quote.content || '') }}</template>
           <template v-else-if="msg.quote.msgType === 'forward'">[聊天记录] {{ msg.quote.forwardTitle || msg.quote.content || '' }}</template>
           <template v-else-if="msg.quote.msgType === 'file'">[文件] {{ msg.quote.fileName }}</template>
@@ -37,7 +37,7 @@
       v-if="isUnsupportedVersion"
       class="rounded-[4px] border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-800 space-y-1"
     >
-      <div class="font-medium">当前版本过低，无法完整展示该消息内容或特效</div>
+      <div class="font-medium">{{ $t('当前版本过低，无法完整展示该消息内容或特效') }}</div>
       <div class="text-[11px] text-amber-700/90">
         发送方版本要求：v{{ msg.minAppVersion }} · 当前版本：{{ state.currentUser.appVersion ? `v${state.currentUser.appVersion}` : '旧版本' }}，建议升级客户端。
       </div>
@@ -148,14 +148,17 @@
       </div>
       <div class="min-w-0 flex-1">
         <div class="truncate text-[13px] font-medium text-[#1F2329]" :title="msg.fileName">
-          {{ msg.fileName || '内网文件' }}
+          {{ msg.fileName || $t('内网文件') }}
         </div>
         <div v-if="msg.relativePath" class="truncate text-[10.5px] text-[#5C6B7F]" :title="msg.relativePath">
           📁 {{ msg.relativePath }}
         </div>
-        <div class="mt-0.5 text-[11px] text-[#8F959E] flex items-center gap-1.5">
+        <div class="mt-0.5 text-[11px] text-[#8F959E] flex items-center gap-1.5 flex-wrap">
           <span>{{ formatFileSize(msg.fileSize) }}</span>
-          <span v-if="msg.savedLocalPath" class="text-emerald-600">· 已自动保存</span>
+          <span v-if="msg.savedLocalPath" class="text-emerald-600">{{ $t('· 已自动保存') }}</span>
+          <span v-else-if="msg.skipReason === 'dangerous_ext'" class="text-amber-600">{{ $t('· 高危文件需手动下载') }}</span>
+          <span v-else-if="msg.skipReason === 'exceeds_max_size'" class="text-amber-600">{{ $t('· 超出自动接收限制') }}</span>
+          <span v-else-if="msg.pendingDownload" class="text-[#8F959E]">{{ $t('· 待手动下载') }}</span>
         </div>
       </div>
       <button
@@ -167,13 +170,24 @@
       >
         <FolderCheck class="h-4 w-4" />
       </button>
+      <button
+        v-else-if="isElectron && (msg.p2pFileId || msg.ipmsgOffer)"
+        type="button"
+        :disabled="downloadingPending"
+        class="flex h-7 shrink-0 items-center justify-center gap-1 rounded px-2 hover:bg-[#EAEBEE] text-[#2F7CF6] text-[11.5px] font-medium transition disabled:opacity-50"
+        :title="$t('下载到本地')"
+        @click="handleDownloadPending"
+      >
+        <Download class="h-3.5 w-3.5" />
+        <span>{{ downloadingPending ? $t('下载中...') : $t('下载') }}</span>
+      </button>
       <a
         v-else
         :href="downloadHref"
         :download="msg.fileName || 'download'"
         target="_blank"
         class="flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-[#EAEBEE] text-[#2B7CD3] transition"
-        title="下载到本地"
+        :title="$t('下载到本地')"
       >
         <Download class="h-4 w-4" />
       </a>
@@ -199,7 +213,7 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { FileText, Download, FolderCheck } from 'lucide-vue-next'
 import { formatFileSize } from '../utils/time'
 import { splitTextWithColorEmojis, formatEmojiPreviewText, getEmojiAnimClass } from '../utils/colorEmojis'
@@ -212,8 +226,9 @@ const props = defineProps({
 
 defineEmits(['preview-image', 'jump-to-message', 'image-contextmenu'])
 
-const { state } = useImStore()
+const { state, showToast, persistAll } = useImStore()
 const isElectron = typeof window !== 'undefined' && !!window.electronAPI?.isElectron
+const downloadingPending = ref(false)
 
 const isUnsupportedVersion = computed(() => {
   const knownTypes = ['text', 'image', 'mixed', 'forward', 'file', 'system', 'shake']
@@ -255,6 +270,33 @@ function formatForwardItemPreview(item) {
 function openSavedFolder() {
   if (props.msg.savedLocalPath && window.electronAPI?.openPathInFolder) {
     window.electronAPI.openPathInFolder(props.msg.savedLocalPath)
+  }
+}
+
+async function handleDownloadPending() {
+  if (downloadingPending.value || !window.electronAPI?.downloadPendingFile) return
+  downloadingPending.value = true
+  try {
+    const res = await window.electronAPI.downloadPendingFile({
+      senderIp: props.msg.senderIp,
+      senderPort: props.msg.senderPort || 3001,
+      p2pFileId: props.msg.p2pFileId,
+      fileName: props.msg.fileName,
+      senderName: props.msg.senderName,
+      relativePath: props.msg.relativePath,
+      ipmsgOffer: props.msg.ipmsgOffer || null
+    })
+    if (res?.ok && res.localPath) {
+      props.msg.savedLocalPath = res.localPath
+      props.msg.pendingDownload = false
+      props.msg.skipReason = ''
+      persistAll()
+      showToast('文件已下载并保存')
+    } else {
+      showToast(res?.error || '文件下载失败，请确认对方在线')
+    }
+  } finally {
+    downloadingPending.value = false
   }
 }
 

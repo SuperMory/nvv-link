@@ -3,7 +3,7 @@
     <button
       type="button"
       class="flex h-7 w-8 items-center justify-center rounded text-[#5C6B7F] hover:bg-[#E2E4E8] hover:text-[#1F2329] transition"
-      title="最小化"
+      :title="$t('最小化')"
       @click="minimize"
     >
       <Minus class="h-3.5 w-3.5" />
@@ -11,7 +11,7 @@
     <button
       type="button"
       class="flex h-7 w-8 items-center justify-center rounded text-[#5C6B7F] hover:bg-[#E2E4E8] hover:text-[#1F2329] transition"
-      :title="state.isMaximized ? '还原' : '最大化'"
+      :title="state.isMaximized ? $t('还原') : $t('最大化')"
       @click="toggleMaximize"
     >
       <Copy v-if="state.isMaximized" class="h-3 w-3 rotate-90" />
@@ -20,7 +20,7 @@
     <button
       type="button"
       class="flex h-7 w-8 items-center justify-center rounded text-[#5C6B7F] hover:bg-[#FA5151] hover:text-white transition"
-      title="最小化到托盘"
+      :title="$t('最小化到托盘')"
       @click="close"
     >
       <X class="h-3.5 w-3.5" />

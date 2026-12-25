@@ -47,7 +47,7 @@
           </div>
 
           <div class="mt-2.5 space-y-2">
-            <div class="text-[11px] font-medium text-[#8F959E]">在线状态</div>
+            <div class="text-[11px] font-medium text-[#8F959E]">{{ $t('在线状态') }}</div>
             <div class="grid grid-cols-3 gap-1.5">
               <button
                 v-for="opt in statusOptions"
@@ -62,13 +62,13 @@
                 @click="changeStatus(opt.value)"
               >
                 <span class="h-2 w-2 rounded-full" :class="opt.dot" />
-                {{ opt.label }}
+                {{ $t(opt.label) }}
               </button>
             </div>
 
             <div class="pt-1 space-y-2">
               <div>
-                <label class="block text-[11px] font-medium text-[#8F959E] mb-1">姓名 / 昵称</label>
+                <label class="block text-[11px] font-medium text-[#8F959E] mb-1">{{ $t('姓名 / 昵称') }}</label>
                 <input
                   v-model="draftName"
                   type="text"
@@ -79,35 +79,35 @@
               </div>
               <div class="grid grid-cols-2 gap-1.5">
                 <div>
-                  <label class="block text-[11px] font-medium text-[#8F959E] mb-1">工号</label>
+                  <label class="block text-[11px] font-medium text-[#8F959E] mb-1">{{ $t('工号') }}</label>
                   <input
                     v-model="draftEmpId"
                     type="text"
                     maxlength="20"
-                    placeholder="选填"
+                    :placeholder="$t('选填')"
                     class="w-full rounded border border-[#E5E6EB] px-2 py-1 text-[12px] focus:border-[#2F7CF6] focus:outline-none"
                     @keyup.enter="saveQuickProfile"
                   />
                 </div>
                 <div>
-                  <label class="block text-[11px] font-medium text-[#8F959E] mb-1">部门/终端</label>
+                  <label class="block text-[11px] font-medium text-[#8F959E] mb-1">{{ $t('部门/终端') }}</label>
                   <input
                     v-model="draftDept"
                     type="text"
                     maxlength="30"
-                    placeholder="选填"
+                    :placeholder="$t('选填')"
                     class="w-full rounded border border-[#E5E6EB] px-2 py-1 text-[12px] focus:border-[#2F7CF6] focus:outline-none"
                     @keyup.enter="saveQuickProfile"
                   />
                 </div>
               </div>
               <div>
-                <label class="block text-[11px] font-medium text-[#8F959E] mb-1">拍一拍后缀</label>
+                <label class="block text-[11px] font-medium text-[#8F959E] mb-1">{{ $t('拍一拍后缀') }}</label>
                 <input
                   v-model="draftNudgeSuffix"
                   type="text"
                   maxlength="20"
-                  placeholder="例如：的肩膀（选填）"
+                  :placeholder="$t('例如：的肩膀（选填）')"
                   class="w-full rounded border border-[#E5E6EB] px-2 py-1 text-[12px] focus:border-[#2F7CF6] focus:outline-none"
                   @keyup.enter="saveQuickProfile"
                 />
@@ -118,14 +118,14 @@
                   class="flex-1 rounded bg-[#2F7CF6] py-1 text-[12px] text-white hover:bg-[#256AE0]"
                   @click="saveQuickProfile"
                 >
-                  保存资料
+                  {{ $t('保存资料') }}
                 </button>
                 <button
                   type="button"
                   class="rounded border border-[#E5E6EB] px-2.5 py-1 text-[12px] text-[#5C6B7F] hover:bg-[#F5F6F7]"
                   @click="openProfileSettings"
                 >
-                  更多设置
+                  {{ $t('更多设置') }}
                 </button>
               </div>
             </div>
@@ -136,7 +136,7 @@
             class="mt-3 w-full rounded border border-[#E5E6EB] py-1 text-[12px] text-[#646A73] hover:bg-[#F5F6F7]"
             @click="showProfilePopover = false"
           >
-            关闭
+            {{ $t('关闭') }}
           </button>
         </div>
       </div>
@@ -158,7 +158,7 @@
             class="h-[22px] w-[22px]"
             :stroke-width="state.activeNav === 'messages' ? 2.2 : 1.8"
           />
-          <span class="mt-0.5 text-[11px] leading-tight font-medium">消息</span>
+          <span class="mt-0.5 text-[11px] leading-tight font-medium">{{ t('nav.messages') }}</span>
 
           <!-- Unread Badge -->
           <span
@@ -184,7 +184,7 @@
             class="h-[22px] w-[22px]"
             :stroke-width="state.activeNav === 'contacts' ? 2.2 : 1.8"
           />
-          <span class="mt-0.5 text-[11px] leading-tight font-medium">通讯录</span>
+          <span class="mt-0.5 text-[11px] leading-tight font-medium">{{ t('nav.contacts') }}</span>
         </button>
 
         <!-- Efficiency Tools Tab -->
@@ -202,7 +202,7 @@
             class="h-[22px] w-[22px]"
             :stroke-width="state.activeNav === 'tools' ? 2.2 : 1.8"
           />
-          <span class="mt-0.5 text-[11px] leading-tight font-medium">效率工具</span>
+          <span class="mt-0.5 text-[11px] leading-tight font-medium">{{ t('nav.tools') }}</span>
         </button>
       </nav>
     </div>
@@ -213,11 +213,11 @@
       <button
         type="button"
         class="nvv-support-btn relative flex w-full flex-col items-center justify-center rounded-[8px] py-2 text-[#5C6B7F]"
-        title="开源支持 · 点亮 Star、提 Issue 与赞赏支持"
+        :title="$t('开源支持 · 点亮 Star、提 Issue 与赞赏支持')"
         @click="openSupportModal('opensource')"
       >
         <Star class="nvv-support-star h-[18px] w-[18px]" :stroke-width="1.75" />
-        <span class="mt-0.5 text-[11px] leading-tight font-medium">开源支持</span>
+        <span class="mt-0.5 text-[11px] leading-tight font-medium">{{ $t('开源支持') }}</span>
       </button>
 
       <!-- Centered 24px Divider -->
@@ -230,7 +230,7 @@
           v-if="isPanelItemVisible('status')"
           type="button"
           class="flex flex-col items-center gap-1 rounded-md px-1 py-1 hover:bg-[#D4DFEB] transition w-full"
-          :title="connectionTooltip"
+          :title="$t(connectionTooltip)"
           @click="openModeSettings"
         >
           <span class="relative inline-flex items-center justify-center">
@@ -247,7 +247,7 @@
             </span>
           </span>
           <span class="text-[10px] leading-tight text-[#5C6B7F] scale-95 whitespace-nowrap">
-            {{ connShortLabel }}
+            {{ $t(connShortLabel) }}
           </span>
         </button>
 
@@ -256,7 +256,7 @@
           v-if="isPanelItemVisible('refresh')"
           type="button"
           class="flex h-8 w-8 items-center justify-center rounded-[8px] text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#2B7CD3] transition"
-          title="刷新网络状态与在线用户列表"
+          :title="$t('刷新网络状态与在线用户列表')"
           @click="refreshNetworkAndPeers"
         >
           <RefreshCw class="h-[18px] w-[18px]" :stroke-width="1.8" />
@@ -267,7 +267,7 @@
           v-if="isPanelItemVisible('lock')"
           type="button"
           class="flex h-8 w-8 items-center justify-center rounded-[8px] text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#2B7CD3] transition"
-          title="锁定界面"
+          :title="$t('锁定界面')"
           @click="lockScreen"
         >
           <Lock class="h-[18px] w-[18px]" :stroke-width="1.8" />
@@ -278,7 +278,7 @@
           v-if="isPanelItemVisible('chatFiles')"
           type="button"
           class="flex h-8 w-8 items-center justify-center rounded-[8px] text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#2B7CD3] transition"
-          title="聊天文件"
+          :title="$t('聊天文件')"
           @click="openChatFilesModal"
         >
           <FolderOpen class="h-[18px] w-[18px]" :stroke-width="1.8" />
@@ -289,7 +289,7 @@
           type="button"
           class="relative flex h-8 w-8 items-center justify-center rounded-[8px] text-[#5C6B7F] hover:bg-[#D4DFEB] hover:text-[#2B7CD3] transition"
           :class="showMainMenu ? 'bg-[#D4DFEB] text-[#2B7CD3]' : ''"
-          :title="hasUnreadUpdate ? '菜单（发现新版本）' : '菜单'"
+          :title="hasUnreadUpdate ? $t('菜单（发现新版本）') : $t('菜单')"
           @click.stop="showMainMenu = !showMainMenu"
         >
           <Menu class="h-[19px] w-[19px]" :stroke-width="1.9" />
@@ -316,21 +316,21 @@
           class="flex w-full items-center gap-2.5 px-4 py-2 text-left text-[13px] text-[#1F2329] hover:bg-[#F5F6F7] transition"
           @click="handleMenuAction('chatFiles')"
         >
-          <span>聊天文件</span>
+          <span>{{ $t('聊天文件') }}</span>
         </button>
         <button
           type="button"
           class="flex w-full items-center gap-2.5 px-4 py-2 text-left text-[13px] text-[#1F2329] hover:bg-[#F5F6F7] transition"
           @click="handleMenuAction('lock')"
         >
-          <span>锁定</span>
+          <span>{{ $t('锁定') }}</span>
         </button>
         <button
           type="button"
           class="flex w-full items-center gap-2.5 px-4 py-2 text-left text-[13px] text-[#1F2329] hover:bg-[#F5F6F7] transition"
           @click="handleMenuAction('support')"
         >
-          <span>支持作者</span>
+          <span>{{ $t('支持作者') }}</span>
         </button>
         <div class="my-1 border-t border-[#F0F1F5]" />
         <button
@@ -338,7 +338,7 @@
           class="flex w-full items-center justify-between px-4 py-2 text-left text-[13px] text-[#1F2329] hover:bg-[#F5F6F7] transition"
           @click="handleMenuAction('settings')"
         >
-          <span>设置</span>
+          <span>{{ $t('设置') }}</span>
           <span v-if="hasUnreadUpdate" class="h-2 w-2 rounded-full bg-[#FA5151]" />
         </button>
       </div>
@@ -351,6 +351,7 @@ import { ref, computed, watch } from 'vue'
 import { MessageCircle, Network, LayoutGrid, Lock, Heart, RefreshCw, Menu, FolderOpen, Star, Wifi, Server, MonitorPlay } from 'lucide-vue-next'
 import Avatar from './Avatar.vue'
 import { useImStore } from '../stores/useImStore'
+import { t } from '../utils/i18n'
 
 const { state, totalUnreadBadge, hasUnreadUpdate, updateProfile, lockScreen, refreshNetworkAndPeers, openSettings, openSupportModal, openChatFilesModal } = useImStore()
 

@@ -27,15 +27,15 @@
                   class="shrink-0 rounded px-1.5 py-0.5 text-[10.5px] font-medium"
                   :class="user.online ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-500'"
                 >
-                  {{ user.online ? '在线' : '离线' }}
+                  {{ user.online ? $t('在线') : $t('离线') }}
                 </span>
               </div>
               <div v-if="hasRemark" class="mt-1 text-[12.5px] text-[#8F959E] truncate">
-                昵称：{{ user.name }}
+                {{ $t('昵称：') }}{{ user.name }}
               </div>
               <div class="mt-0.5 text-[12.5px] text-[#8F959E] truncate">
-                {{ user.dept || '内网部门' }}
-                <span v-if="user.empId"> · 工号 {{ user.empId }}</span>
+                {{ user.dept || $t('内网部门') }}
+                <span v-if="user.empId"> · {{ $t('工号') }} {{ user.empId }}</span>
               </div>
             </div>
           </div>
@@ -44,7 +44,7 @@
             <button
               type="button"
               class="flex h-8 w-8 items-center justify-center rounded-md text-[#8F959E] hover:bg-[#F2F3F5] hover:text-[#1F2329] transition"
-              title="更多操作"
+              :title="$t('更多操作')"
               @click.stop="showMoreMenu = !showMoreMenu"
             >
               <MoreHorizontal class="h-4 w-4" />
@@ -61,7 +61,7 @@
                 @click="showMoreMenu = false; startEditRemark()"
               >
                 <Pencil class="h-3.5 w-3.5 text-[#5C6B7F]" />
-                设置备注
+                {{ $t('设置备注') }}
               </button>
               <button
                 type="button"
@@ -69,7 +69,7 @@
                 @click="showMoreMenu = false; confirmDelete = true"
               >
                 <Trash2 class="h-3.5 w-3.5" />
-                删除好友
+                {{ $t('删除好友') }}
               </button>
             </div>
           </div>
@@ -77,17 +77,17 @@
 
         <!-- Section 1: Friend Profile (朋友资料) -->
         <div class="py-5 border-b border-[#EBEEF5] space-y-3 text-[13px]">
-          <div class="text-[12px] text-[#8F959E]">朋友资料</div>
+          <div class="text-[12px] text-[#8F959E]">{{ $t('朋友资料') }}</div>
 
           <div v-if="!isSelf" class="flex items-center gap-6">
-            <span class="w-16 shrink-0 text-[#8F959E]">备注</span>
+            <span class="w-16 shrink-0 text-[#8F959E]">{{ $t('备注') }}</span>
             <div v-if="editingRemark" class="flex flex-1 items-center gap-2">
               <input
                 ref="remarkInputRef"
                 v-model="remarkDraft"
                 type="text"
                 maxlength="24"
-                placeholder="输入备注名（留空恢复原名）"
+                :placeholder="$t('输入备注名（留空恢复原名）')"
                 class="flex-1 rounded border border-[#2F7CF6] bg-white px-2 py-1 text-[12.5px] text-[#1F2329] focus:outline-none"
                 @keydown.enter.prevent="saveRemark"
                 @keydown.esc.prevent="editingRemark = false"
@@ -97,14 +97,14 @@
                 class="rounded bg-[#2F7CF6] px-2.5 py-1 text-[12px] text-white hover:bg-[#246BE0]"
                 @click="saveRemark"
               >
-                确定
+                {{ $t('确定') }}
               </button>
               <button
                 type="button"
                 class="rounded border border-[#E5E6EB] px-2 py-1 text-[12px] text-[#5C6B7F] hover:bg-[#F5F6F7]"
                 @click="editingRemark = false"
               >
-                取消
+                {{ $t('取消') }}
               </button>
             </div>
             <button
@@ -114,33 +114,33 @@
               :class="hasRemark ? 'text-[#1F2329]' : 'text-[#8F959E]'"
               @click="startEditRemark"
             >
-              <span class="truncate">{{ currentRemark || '点击添加备注' }}</span>
+              <span class="truncate">{{ currentRemark || $t('点击添加备注') }}</span>
               <Pencil class="h-3 w-3 shrink-0 text-[#8F959E] opacity-70 group-hover:text-[#2F7CF6]" />
             </button>
           </div>
 
           <div class="flex items-center gap-6">
-            <span class="w-16 shrink-0 text-[#8F959E]">部门</span>
+            <span class="w-16 shrink-0 text-[#8F959E]">{{ $t('部门') }}</span>
             <span class="text-[#1F2329] truncate">{{ user.dept || '内网部门' }}</span>
           </div>
 
           <div class="flex items-center gap-6">
-            <span class="w-16 shrink-0 text-[#8F959E]">工号</span>
+            <span class="w-16 shrink-0 text-[#8F959E]">{{ $t('工号') }}</span>
             <span class="text-[#1F2329] truncate">{{ user.empId || '未设置' }}</span>
           </div>
         </div>
 
         <!-- Section 2: More Info (更多信息) -->
         <div class="py-5 border-b border-[#EBEEF5] space-y-3 text-[13px]">
-          <div class="text-[12px] text-[#8F959E]">更多信息</div>
+          <div class="text-[12px] text-[#8F959E]">{{ $t('更多信息') }}</div>
 
           <div class="flex items-center gap-6">
-            <span class="w-16 shrink-0 text-[#8F959E]">内网 IP</span>
+            <span class="w-16 shrink-0 text-[#8F959E]">{{ $t('内网 IP') }}</span>
             <button
               v-if="user.ip"
               type="button"
               class="font-mono text-[#1F2329] hover:text-[#2F7CF6] hover:underline cursor-pointer truncate"
-              title="点击复制 IP"
+              :title="$t('点击复制 IP')"
               @click="copyIp(user.ip)"
             >
               {{ user.ip }}
@@ -149,7 +149,7 @@
           </div>
 
           <div class="flex items-center gap-6">
-            <span class="w-16 shrink-0 text-[#8F959E]">协议类型</span>
+            <span class="w-16 shrink-0 text-[#8F959E]">{{ $t('协议类型') }}</span>
             <span class="text-[#1F2329]">
               {{ isIpmsgUser ? '飞鸽 / 内网通 (2425)' : '内网Link 直连' }}
             </span>
@@ -158,14 +158,14 @@
           <div class="flex items-center gap-6">
             <span class="w-16 shrink-0 text-[#8F959E]">{{ isSelf ? '本机版本' : '客户端版本' }}</span>
             <span class="font-mono text-[#1F2329]">
-              <template v-if="isIpmsgUser">非内网Link客户端</template>
+              <template v-if="isIpmsgUser">{{ $t('非内网Link客户端') }}</template>
               <template v-else-if="isSelf">{{ formatVersion(state.currentUser.appVersion) }}</template>
               <template v-else>{{ user.appVersion ? formatVersion(user.appVersion) : '未知（旧版本）' }}</template>
             </span>
           </div>
 
           <div class="flex items-start gap-6">
-            <span class="w-16 shrink-0 text-[#8F959E]">个人介绍</span>
+            <span class="w-16 shrink-0 text-[#8F959E]">{{ $t('个人介绍') }}</span>
             <span
               class="flex-1 leading-relaxed whitespace-pre-wrap break-words"
               :class="user.bio ? 'text-[#1F2329]' : 'text-[#BBBFC4]'"
@@ -185,7 +185,7 @@
             <span class="flex h-10 w-10 items-center justify-center rounded-full bg-[#F5F6F7] group-hover:bg-[#E8F3FF] transition">
               <MessageCircle class="h-5 w-5" />
             </span>
-            <span class="text-[12.5px]">发消息</span>
+            <span class="text-[12.5px]">{{ $t('发消息') }}</span>
           </button>
 
           <button
@@ -196,7 +196,7 @@
             <span class="flex h-10 w-10 items-center justify-center rounded-full bg-[#F5F6F7] group-hover:bg-[#E8F3FF] transition">
               <Smile class="h-5 w-5" />
             </span>
-            <span class="text-[12.5px]">拍一拍</span>
+            <span class="text-[12.5px]">{{ $t('拍一拍') }}</span>
           </button>
 
           <button
@@ -207,7 +207,7 @@
             <span class="flex h-10 w-10 items-center justify-center rounded-full bg-[#F5F6F7] group-hover:bg-red-50 transition">
               <Trash2 class="h-5 w-5" />
             </span>
-            <span class="text-[12.5px]">删除好友</span>
+            <span class="text-[12.5px]">{{ $t('删除好友') }}</span>
           </button>
         </div>
       </div>
@@ -220,9 +220,9 @@
       @click.self="confirmDelete = false"
     >
       <div class="w-[340px] rounded-lg bg-white p-5 shadow-2xl border border-[#E5E6EB]">
-        <h4 class="text-[15px] font-semibold text-[#1F2329]">删除好友</h4>
+        <h4 class="text-[15px] font-semibold text-[#1F2329]">{{ $t('删除好友') }}</h4>
         <p class="mt-2 text-[12.5px] leading-relaxed text-[#5C6B7F]">
-          确定要将 <span class="font-medium text-[#1F2329]">{{ displayName }}</span> 从通讯录中删除吗？同时会清除与该好友的本地私聊会话与聊天记录。
+          {{ $t('确定要将') }} <span class="font-medium text-[#1F2329]">{{ displayName }}</span> {{ $t('从通讯录中删除吗？同时会清除与该好友的本地私聊会话与聊天记录。') }}
         </p>
         <div class="mt-4 flex justify-end gap-2">
           <button
@@ -230,14 +230,14 @@
             class="rounded border border-[#E5E6EB] px-3 py-1.5 text-[12.5px] text-[#5C6B7F] hover:bg-[#F5F6F7]"
             @click="confirmDelete = false"
           >
-            取消
+            {{ $t('取消') }}
           </button>
           <button
             type="button"
             class="rounded bg-red-600 px-3 py-1.5 text-[12.5px] text-white hover:bg-red-700"
             @click="confirmDeleteFriend"
           >
-            确认删除
+            {{ $t('确认删除') }}
           </button>
         </div>
       </div>

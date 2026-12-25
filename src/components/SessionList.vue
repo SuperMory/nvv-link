@@ -8,7 +8,7 @@
     <div
       class="absolute right-0 top-0 bottom-0 z-20 w-1 cursor-ew-resize hover:bg-[#2F7CF6]/40 transition-colors"
       :class="isResizingSessionList ? 'bg-[#2F7CF6]/50' : ''"
-      title="拖动调整列表宽度"
+      :title="$t('拖动调整列表宽度')"
       @mousedown="startResizeSessionList"
     />
     <!-- Top Search Bar -->
@@ -21,7 +21,7 @@
           ref="searchInputRef"
           v-model="state.searchQuery"
           type="text"
-          placeholder="搜索联系人、群聊或消息"
+          :placeholder="t('search.placeholder')"
           class="w-full min-w-0 bg-transparent text-[12px] text-[#1F2329] placeholder-[#8F959E] focus:outline-none"
         />
         <button
@@ -37,7 +37,7 @@
       <button
         type="button"
         class="flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[4px] bg-[#EAEBEE] text-[#5C6B7F] hover:bg-[#DFE1E5] hover:text-[#1F2329] transition app-no-drag"
-        title="发起单聊 / 创建群聊"
+        :title="t('session.createChat')"
         @click="openCreateChat"
       >
         <Plus class="h-4 w-4" />
@@ -56,7 +56,7 @@
       <!-- Contacts -->
       <template v-if="searchContacts.length > 0">
         <div class="px-3 pt-2.5 pb-1 text-[11px] font-medium text-[#8F959E]">
-          联系人 ({{ searchContacts.length }})
+          {{ $t('联系人') }} ({{ searchContacts.length }})
         </div>
         <div
           v-for="contact in searchContacts"
@@ -82,7 +82,7 @@
                 </span>
               </span>
               <span class="shrink-0 text-[10.5px]" :class="contact.online ? 'text-emerald-600' : 'text-[#8F959E]'">
-                {{ contact.online ? '在线' : '离线' }}
+                {{ contact.online ? $t('在线') : $t('离线') }}
               </span>
             </div>
             <div class="truncate text-[11px] text-[#8F959E]">
@@ -95,7 +95,7 @@
       <!-- Groups -->
       <template v-if="searchGroups.length > 0">
         <div class="px-3 pt-2.5 pb-1 text-[11px] font-medium text-[#8F959E]">
-          群聊 ({{ searchGroups.length }})
+          {{ $t('群聊') }} ({{ searchGroups.length }})
         </div>
         <div
           v-for="session in searchGroups"
@@ -122,7 +122,7 @@
       <!-- Chat Messages -->
       <template v-if="searchMessages.length > 0">
         <div class="px-3 pt-2.5 pb-1 text-[11px] font-medium text-[#8F959E]">
-          聊天记录 ({{ searchMessages.length }})
+          {{ $t('聊天记录') }} ({{ searchMessages.length }})
         </div>
         <div
           v-for="item in searchMessages"
@@ -185,14 +185,14 @@
               class="rounded bg-[#2F7CF6] px-2.5 py-1 text-[11.5px] text-white hover:bg-[#246BE0]"
               @click="retryInitStore"
             >
-              重试恢复
+              {{ $t('重试恢复') }}
             </button>
             <button
               type="button"
               class="rounded border border-[#E5E6EB] bg-white px-2.5 py-1 text-[11.5px] text-[#5C6B7F] hover:bg-[#F5F6F7]"
               @click="skipInitAndEnter"
             >
-              跳过直接进入
+              {{ $t('跳过直接进入') }}
             </button>
           </div>
         </div>
@@ -202,7 +202,7 @@
         v-else-if="sortedSessions.length === 0"
         class="px-4 py-10 text-center text-[12px] text-[#8F959E]"
       >
-        {{ state.searchQuery ? '未找到匹配的会话或消息' : '暂无会话，点击右上角 + 发起聊天' }}
+        {{ state.searchQuery ? $t('暂无聊天会话') : $t('暂无聊天会话') }}
       </div>
 
       <div
@@ -239,7 +239,7 @@
               state.activeSessionId === session.id ? 'border-[#2F7CF6]' : 'border-[#F5F6F7]',
               getPeerForDm(session)?.online ? 'bg-emerald-500' : 'bg-slate-300'
             ]"
-            :title="getPeerForDm(session)?.online ? '在线' : '离线'"
+            :title="getPeerForDm(session)?.online ? $t('在线') : $t('离线')"
           />
 
           <!-- Red Dot (muted unread) or Numeric Badge -->
@@ -289,16 +289,16 @@
                 {{ session.mentionLabel || '[@所有人]' }}
               </span>
               <template v-if="state.activeSessionId !== session.id && state.draftsBySession[session.id]?.text?.trim()">
-                <span class="text-[#FA5151] font-medium mr-0.5">[草稿]</span>{{ state.draftsBySession[session.id].text }}
+                <span class="text-[#FA5151] font-medium mr-0.5">{{ $t('[草稿]') }}</span>{{ state.draftsBySession[session.id].text }}
               </template>
               <template v-else>
-                {{ getLastPreview(session) || '暂无消息' }}
+                {{ getLastPreview(session) || $t('暂无消息') }}
               </template>
             </p>
             <span
               v-if="session.hasMention && session.unreadCount > 0 && state.activeSessionId !== session.id"
               class="inline-flex h-4 items-center rounded bg-[#FA5151] px-1 text-[10px] font-bold text-white shrink-0"
-              title="群里有人 @你 / @所有人"
+              :title="$t('群里有人 @你 / @所有人')"
             >
               @
             </span>
@@ -322,7 +322,7 @@
         >
           <span class="flex items-center gap-2">
             <Users class="h-4 w-4 text-[#2F7CF6]" />
-            发起内网群聊 / 添加成员
+            {{ $t('发起内网群聊 / 添加成员') }}
           </span>
           <ChevronRight class="h-4 w-4 text-[#8F959E]" />
         </button>
@@ -339,7 +339,7 @@
             class="h-3.5 w-3.5 transition-transform"
             :class="showOnlineGroup ? '' : '-rotate-90'"
           />
-          在线成员 ({{ onlineContacts.length }})
+          {{ $t('在线成员') }} ({{ onlineContacts.length }})
         </span>
       </button>
 
@@ -370,7 +370,7 @@
                     ({{ contact.name }})
                   </span>
                 </span>
-                <span class="text-[10.5px] text-emerald-600 shrink-0">在线</span>
+                <span class="text-[10.5px] text-emerald-600 shrink-0">{{ $t('在线') }}</span>
               </div>
               <div class="truncate text-[11.5px] text-[#8F959E]">
                 {{ contact.dept || '内网部门' }}
@@ -392,7 +392,7 @@
             class="h-3.5 w-3.5 transition-transform"
             :class="showOfflineGroup ? '' : '-rotate-90'"
           />
-          离线成员 ({{ offlineContacts.length }})
+          {{ $t('离线成员') }} ({{ offlineContacts.length }})
         </span>
       </button>
 
@@ -423,7 +423,7 @@
                     ({{ contact.name }})
                   </span>
                 </span>
-                <span class="text-[10.5px] text-[#8F959E] shrink-0">离线</span>
+                <span class="text-[10.5px] text-[#8F959E] shrink-0">{{ $t('离线') }}</span>
               </div>
               <div class="truncate text-[11.5px] text-[#8F959E]">
                 {{ contact.dept || '内网部门' }}
@@ -448,7 +448,7 @@
         @click="onPopoutSession"
       >
         <ExternalLink class="h-3.5 w-3.5 text-[#5C6B7F]" />
-        独立窗口打开
+        {{ $t('独立窗口打开') }}
       </button>
       <button
         v-if="sessionMenu.session.type === 'dm'"
@@ -457,7 +457,7 @@
         @click="onEditSessionPeerRemark"
       >
         <Pencil class="h-3.5 w-3.5 text-[#5C6B7F]" />
-        设置备注
+        {{ $t('设置备注') }}
       </button>
       <button
         v-if="sessionMenu.session.type === 'dm'"
@@ -466,7 +466,7 @@
         @click="onNudgeSessionPeer"
       >
         <Smile class="h-3.5 w-3.5 text-[#2F7CF6]" />
-        拍一拍
+        {{ $t('拍一拍') }}
       </button>
       <button
         type="button"
@@ -474,7 +474,7 @@
         @click="onToggleUnread"
       >
         <MailOpen class="h-3.5 w-3.5 text-[#5C6B7F]" />
-        {{ (sessionMenu.session.unreadCount || 0) > 0 ? '标为已读' : '标为未读' }}
+        {{ (sessionMenu.session.unreadCount || 0) > 0 ? $t('标为已读') : $t('标为未读') }}
       </button>
       <button
         type="button"
@@ -482,7 +482,7 @@
         @click="onTogglePin"
       >
         <Pin class="h-3.5 w-3.5 text-[#5C6B7F]" />
-        {{ sessionMenu.session.pinned ? '取消置顶' : '置顶聊天' }}
+        {{ sessionMenu.session.pinned ? $t('取消置顶') : $t('置顶') }}
       </button>
       <button
         type="button"
@@ -490,7 +490,7 @@
         @click="onToggleMute"
       >
         <BellOff class="h-3.5 w-3.5 text-[#5C6B7F]" />
-        {{ sessionMenu.session.muted ? '开启新消息提醒' : '消息免打扰' }}
+        {{ sessionMenu.session.muted ? $t('取消免打扰') : $t('消息免打扰') }}
       </button>
       <button
         type="button"
@@ -498,7 +498,7 @@
         @click="onHideSession"
       >
         <EyeOff class="h-3.5 w-3.5 text-[#5C6B7F]" />
-        不显示该聊天
+        {{ $t('不显示该聊天') }}
       </button>
       <div class="my-1 border-t border-[#F0F1F4]" />
       <button
@@ -507,7 +507,7 @@
         @click="onClearMessages"
       >
         <Eraser class="h-3.5 w-3.5 text-[#5C6B7F]" />
-        清空聊天记录
+        {{ $t('清空聊天记录') }}
       </button>
       <button
         type="button"
@@ -515,7 +515,7 @@
         @click="onDeleteSession"
       >
         <Trash2 class="h-3.5 w-3.5" />
-        删除聊天
+        {{ $t('删除聊天') }}
       </button>
     </div>
 
@@ -532,7 +532,7 @@
         @click="onContactSendMessage"
       >
         <MessageSquareText class="h-3.5 w-3.5 text-[#2F7CF6]" />
-        发送消息
+        {{ $t('发送消息') }}
       </button>
       <button
         type="button"
@@ -540,7 +540,7 @@
         @click="onContactNudge"
       >
         <Smile class="h-3.5 w-3.5 text-[#2F7CF6]" />
-        拍一拍
+        {{ $t('拍一拍') }}
       </button>
       <button
         type="button"
@@ -548,7 +548,7 @@
         @click="onContactEditRemark"
       >
         <Pencil class="h-3.5 w-3.5 text-[#5C6B7F]" />
-        {{ state.contactRemarks?.[contactMenu.contact.id] ? '修改备注' : '设置备注' }}
+        {{ state.contactRemarks?.[contactMenu.contact.id] ? $t('修改备注') : $t('设置备注') }}
       </button>
       <button
         type="button"
@@ -556,7 +556,7 @@
         @click="onContactViewProfile"
       >
         <User class="h-3.5 w-3.5 text-[#5C6B7F]" />
-        查看资料
+        {{ $t('查看资料') }}
       </button>
       <div class="my-1 border-t border-[#F0F1F4]" />
       <button
@@ -565,7 +565,7 @@
         @click="onContactDeletePrompt"
       >
         <Trash2 class="h-3.5 w-3.5" />
-        删除好友
+        {{ $t('删除好友') }}
       </button>
     </div>
 
@@ -577,7 +577,7 @@
     >
       <div class="w-full max-w-[340px] rounded-lg border border-[#E5E6EB] bg-white p-4 shadow-2xl space-y-3" @click.stop>
         <div class="flex items-center justify-between">
-          <h4 class="text-[14px] font-semibold text-[#1F2329]">设置备注名</h4>
+          <h4 class="text-[14px] font-semibold text-[#1F2329]">{{ $t('设置备注名') }}</h4>
           <button
             type="button"
             class="rounded p-1 text-[#8F959E] hover:bg-[#F5F6F7] hover:text-[#1F2329]"
@@ -587,14 +587,14 @@
           </button>
         </div>
         <div class="text-[12px] text-[#8F959E]">
-          联系人昵称：<span class="text-[#1F2329] font-medium">{{ remarkModal.contact.name }}</span>
+          {{ $t('联系人昵称：') }}<span class="text-[#1F2329] font-medium">{{ remarkModal.contact.name }}</span>
         </div>
         <input
           ref="remarkInputRef"
           v-model="remarkModal.draft"
           type="text"
           maxlength="24"
-          placeholder="输入备注名（留空则恢复原昵称）"
+          :placeholder="$t('输入备注名（留空则恢复原昵称）')"
           class="w-full rounded-[4px] border border-[#E5E6EB] px-3 py-1.5 text-[13px] text-[#1F2329] focus:border-[#2F7CF6] focus:outline-none"
           @keydown.enter.prevent="saveRemarkModal"
           @keydown.esc.prevent="remarkModal.visible = false"
@@ -605,14 +605,14 @@
             class="rounded-[4px] border border-[#E5E6EB] px-3 py-1.5 text-[12px] text-[#5C6B7F] hover:bg-[#F5F6F7]"
             @click="remarkModal.visible = false"
           >
-            取消
+            {{ $t('取消') }}
           </button>
           <button
             type="button"
             class="rounded-[4px] bg-[#2F7CF6] px-3.5 py-1.5 text-[12px] text-white hover:bg-[#246BE0]"
             @click="saveRemarkModal"
           >
-            保存
+            {{ $t('保存') }}
           </button>
         </div>
       </div>
@@ -625,9 +625,9 @@
       @click.self="deleteFriendModal.visible = false"
     >
       <div class="w-full max-w-[340px] rounded-lg border border-[#E5E6EB] bg-white p-4 shadow-2xl space-y-3" @click.stop>
-        <h4 class="text-[14px] font-semibold text-[#1F2329]">删除好友</h4>
+        <h4 class="text-[14px] font-semibold text-[#1F2329]">{{ $t('删除好友') }}</h4>
         <p class="text-[12.5px] leading-[1.6] text-[#5C6B7F]">
-          确定删除好友 <span class="font-medium text-[#1F2329]">「{{ getContactDisplayName(deleteFriendModal.contact) }}」</span> 吗？将同时删除与其相关的单聊会话记录。
+          {{ $t('确定删除好友') }} <span class="font-medium text-[#1F2329]">「{{ getContactDisplayName(deleteFriendModal.contact) }}」</span> {{ $t('吗？将同时删除与其相关的单聊会话记录。') }}
         </p>
         <div class="flex justify-end gap-2 pt-1">
           <button
@@ -635,14 +635,14 @@
             class="rounded-[4px] border border-[#E5E6EB] px-3 py-1.5 text-[12px] text-[#5C6B7F] hover:bg-[#F5F6F7]"
             @click="deleteFriendModal.visible = false"
           >
-            取消
+            {{ $t('取消') }}
           </button>
           <button
             type="button"
             class="rounded-[4px] bg-[#FA5151] px-3.5 py-1.5 text-[12px] text-white hover:bg-[#E04343]"
             @click="confirmDeleteFriend"
           >
-            确认删除
+            {{ $t('确认删除') }}
           </button>
         </div>
       </div>
@@ -652,6 +652,7 @@
 
 <script setup>
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
+import { t } from '../utils/i18n'
 import {
   Search,
   Plus,

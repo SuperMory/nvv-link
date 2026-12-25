@@ -4,133 +4,124 @@
     class="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4"
     @click.self="state.profileModalUser = null"
   >
-    <div class="w-full max-w-[340px] rounded-lg border border-[#E5E6EB] bg-white shadow-2xl overflow-hidden">
-      <div class="flex h-[46px] items-center border-b border-[#E5E6EB] px-4">
-        <span class="text-[14px] font-semibold text-[#1F2329]">个人资料</span>
+    <div class="w-full max-w-[320px] rounded-[10px] border border-[#E5E6EB] bg-white shadow-2xl overflow-hidden">
+      <div class="p-5 flex items-start gap-3.5">
+        <Avatar
+          :name="state.profileModalUser.name"
+          :color="state.profileModalUser.avatarColor"
+          :avatar="state.profileModalUser.avatar"
+          :size="52"
+          class="shrink-0 rounded-[8px]"
+        />
+        <div class="min-w-0 flex-1 space-y-0.5">
+          <div class="flex items-center gap-1.5">
+            <span class="truncate text-[15.5px] font-semibold text-[#1F2329]">
+              {{ displayName }}
+            </span>
+            <span
+              class="h-2 w-2 shrink-0 rounded-full"
+              :class="state.profileModalUser.online ? 'bg-[#07C160]' : 'bg-[#C9CDD4]'"
+              :title="state.profileModalUser.online ? $t('在线') : $t('离线')"
+            />
+          </div>
+          <div v-if="hasRemark" class="truncate text-[11.5px] text-[#8F959E]">
+            {{ $t('昵称：') }}{{ state.profileModalUser.name }}
+          </div>
+          <div class="truncate text-[12px] text-[#8F959E]">
+            {{ state.profileModalUser.dept || $t('内网同事') }}
+          </div>
+        </div>
       </div>
 
-      <div class="p-5 space-y-4">
-        <div class="flex items-center gap-3.5">
-          <Avatar
-            :name="state.profileModalUser.name"
-            :color="state.profileModalUser.avatarColor"
-            :avatar="state.profileModalUser.avatar"
-            :size="52"
-          />
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2">
-              <span class="truncate text-[16px] font-semibold text-[#1F2329]">
-                {{ displayName }}
-              </span>
-              <span
-                class="shrink-0 rounded px-1.5 py-0.5 text-[10.5px]"
-                :class="
-                  state.profileModalUser.online
-                    ? 'bg-emerald-50 text-emerald-600'
-                    : 'bg-slate-100 text-slate-500'
-                "
-              >
-                {{ state.profileModalUser.online ? '在线' : '离线' }}
-              </span>
-            </div>
-            <div v-if="hasRemark" class="mt-0.5 text-[11.5px] text-[#8F959E] truncate">
-              昵称：{{ state.profileModalUser.name }}
-            </div>
-            <div class="mt-1 text-[12px] text-[#8F959E] truncate">
-              {{ state.profileModalUser.dept || '内网同事' }}
-            </div>
-          </div>
-        </div>
-
-        <div class="rounded-md border border-[#E5E6EB] bg-[#F7F8FA] p-3 space-y-2 text-[12.5px]">
-          <div v-if="!isSelf" class="flex items-center justify-between gap-2 pb-2 border-b border-[#E5E6EB]">
-            <span class="text-[#8F959E] shrink-0">备注名</span>
-            <div v-if="editingRemark" class="flex flex-1 items-center justify-end gap-1.5">
-              <input
-                ref="remarkInputRef"
-                v-model="remarkDraft"
-                type="text"
-                maxlength="24"
-                placeholder="输入备注名（留空清除）"
-                class="w-36 rounded border border-[#2F7CF6] bg-white px-2 py-0.5 text-[12px] text-[#1F2329] focus:outline-none"
-                @keydown.enter.prevent="saveRemark"
-                @keydown.esc.prevent="editingRemark = false"
-              />
-              <button
-                type="button"
-                class="rounded bg-[#2F7CF6] px-2 py-0.5 text-[11.5px] text-white hover:bg-[#246BE0]"
-                @click="saveRemark"
-              >
-                保存
-              </button>
-            </div>
+      <div class="border-t border-[#F2F3F5] px-5 py-3 space-y-2 text-[12.5px]">
+        <div v-if="!isSelf" class="flex items-center justify-between gap-2 pb-2 border-b border-[#F2F3F5]">
+          <span class="text-[#8F959E] shrink-0">{{ $t('备注名') }}</span>
+          <div v-if="editingRemark" class="flex flex-1 items-center justify-end gap-1.5">
+            <input
+              ref="remarkInputRef"
+              v-model="remarkDraft"
+              type="text"
+              maxlength="24"
+              :placeholder="$t('输入备注名（留空清除）')"
+              class="w-36 rounded border border-[#2F7CF6] bg-white px-2 py-0.5 text-[12px] text-[#1F2329] focus:outline-none"
+              @keydown.enter.prevent="saveRemark"
+              @keydown.esc.prevent="editingRemark = false"
+            />
             <button
-              v-else
               type="button"
-              class="flex items-center gap-1 hover:text-[#2F7CF6] transition truncate max-w-[190px]"
-              :class="hasRemark ? 'text-[#1F2329] font-medium' : 'text-[#8F959E]'"
-              title="点击设置备注名"
-              @click="startEditRemark"
+              class="text-[11.5px] text-[#2F7CF6] hover:underline shrink-0"
+              @click="saveRemark"
             >
-              <span class="truncate">{{ currentRemark || '设置备注名' }}</span>
-              <Pencil class="h-3.5 w-3.5 shrink-0 text-[#8F959E]" />
+              {{ $t('保存') }}
             </button>
           </div>
-          <div class="flex justify-between">
-            <span class="text-[#8F959E]">工号</span>
-            <span class="text-[#1F2329]">{{ state.profileModalUser.empId || '未设置' }}</span>
-          </div>
-          <div class="flex justify-between">
-            <span class="text-[#8F959E]">内网 IP</span>
-            <button
-              v-if="state.profileModalUser.ip"
-              type="button"
-              class="font-mono text-[#1F2329] hover:text-[#2F7CF6] hover:underline cursor-pointer"
-              title="点击复制 IP"
-              @click="copyIp(state.profileModalUser.ip)"
-            >
-              {{ state.profileModalUser.ip }}
-            </button>
-            <span v-else class="font-mono text-[#1F2329]">-</span>
-          </div>
-          <div class="flex justify-between">
-            <span class="text-[#8F959E]">协议类型</span>
-            <span class="text-[#1F2329]">
-              {{ isIpmsgUser ? '飞鸽 / 内网通 (2425)' : '内网Link 直连' }}
-            </span>
-          </div>
-          <div class="flex justify-between">
-            <span class="text-[#8F959E]">{{ isSelf ? '本机 Link 版本' : '对方 Link 版本' }}</span>
-            <span class="font-mono text-[#1F2329]">
-              <template v-if="isIpmsgUser">非内网Link客户端</template>
-              <template v-else-if="isSelf">{{ formatVersion(state.currentUser.appVersion) }}</template>
-              <template v-else>{{ state.profileModalUser.appVersion ? formatVersion(state.profileModalUser.appVersion) : '未知（旧版本）' }}</template>
-            </span>
-          </div>
-          <div v-if="!isSelf" class="flex justify-between">
-            <span class="text-[#8F959E]">我方 Link 版本</span>
-            <span class="font-mono text-[#1F2329]">{{ formatVersion(state.currentUser.appVersion) }}</span>
-          </div>
-          <div class="border-t border-[#E5E6EB] pt-2">
-            <div class="text-[#8F959E] mb-1">个人介绍</div>
-            <div
-              class="text-[12px] leading-[1.5] whitespace-pre-wrap break-words"
-              :class="state.profileModalUser.bio ? 'text-[#1F2329]' : 'text-[#BBBFC4]'"
-            >
-              {{ state.profileModalUser.bio || '未填写个人介绍' }}
-            </div>
-          </div>
-        </div>
-
-        <div v-if="state.profileModalUser.id !== state.currentUser.id" class="flex">
           <button
+            v-else
             type="button"
-            class="flex-1 rounded-[4px] bg-[#2F7CF6] py-2 text-[13px] font-medium text-white hover:bg-[#246BE0] transition"
-            @click="startDm"
+            class="flex items-center gap-1 hover:text-[#2F7CF6] transition truncate max-w-[190px]"
+            :class="hasRemark ? 'text-[#1F2329] font-medium' : 'text-[#8F959E]'"
+            :title="$t('点击设置备注')"
+            @click="startEditRemark"
           >
-            发送消息
+            <span class="truncate">{{ currentRemark || $t('点击设置备注') }}</span>
+            <Pencil class="h-3 w-3 shrink-0 text-[#8F959E]" />
           </button>
         </div>
+        <div class="flex justify-between gap-2">
+          <span class="text-[#8F959E]">{{ $t('工号') }}</span>
+          <span class="text-[#1F2329]">{{ state.profileModalUser.empId || $t('未设置') }}</span>
+        </div>
+        <div class="flex justify-between gap-2">
+          <span class="text-[#8F959E]">{{ $t('内网 IP') }}</span>
+          <button
+            v-if="state.profileModalUser.ip"
+            type="button"
+            class="font-mono text-[#1F2329] hover:text-[#2F7CF6] hover:underline cursor-pointer"
+            :title="$t('点击复制 IP')"
+            @click="copyIp(state.profileModalUser.ip)"
+          >
+            {{ state.profileModalUser.ip }}
+          </button>
+          <span v-else class="font-mono text-[#1F2329]">-</span>
+        </div>
+        <div class="flex justify-between gap-2">
+          <span class="text-[#8F959E]">{{ $t('协议类型') }}</span>
+          <span class="text-[#1F2329]">
+            {{ isIpmsgUser ? $t('飞鸽 / 内网通 (2425)') : $t('内网Link 直连') }}
+          </span>
+        </div>
+        <div class="flex justify-between gap-2">
+          <span class="text-[#8F959E]">{{ isSelf ? $t('本机版本') : $t('对方版本') }}</span>
+          <span class="font-mono text-[#1F2329]">
+            <template v-if="isIpmsgUser">{{ $t('非内网Link客户端') }}</template>
+            <template v-else-if="isSelf">{{ formatVersion(state.currentUser.appVersion) }}</template>
+            <template v-else>{{ state.profileModalUser.appVersion ? formatVersion(state.profileModalUser.appVersion) : $t('未知（旧版本）') }}</template>
+          </span>
+        </div>
+        <div v-if="!isSelf" class="flex justify-between gap-2">
+          <span class="text-[#8F959E]">{{ $t('我方版本') }}</span>
+          <span class="font-mono text-[#1F2329]">{{ formatVersion(state.currentUser.appVersion) }}</span>
+        </div>
+      </div>
+
+      <div class="border-t border-[#F2F3F5] px-5 py-3">
+        <div class="text-[11.5px] text-[#8F959E] mb-1">{{ $t('个人介绍') }}</div>
+        <div
+          class="text-[12px] leading-[1.5] whitespace-pre-wrap break-words max-h-24 overflow-y-auto"
+          :class="state.profileModalUser.bio ? 'text-[#1F2329]' : 'text-[#BBBFC4]'"
+        >
+          {{ state.profileModalUser.bio || $t('未填写个人介绍') }}
+        </div>
+      </div>
+
+      <div v-if="state.profileModalUser.id !== state.currentUser.id" class="border-t border-[#F2F3F5] bg-[#FAFBFD]">
+        <button
+          type="button"
+          class="w-full py-2.5 text-[13px] font-medium text-[#576B95] hover:bg-[#F2F3F5] transition"
+          @click="startDm"
+        >
+          {{ $t('发消息') }}
+        </button>
       </div>
     </div>
   </div>

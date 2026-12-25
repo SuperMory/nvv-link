@@ -5,7 +5,7 @@ const fs = require('fs')
 const path = require('path')
 const iconv = require('iconv-lite')
 const { isIpInSubnets, getNetworkInterfacesList, resolvePeerSaveTarget } = require('./lanP2p.cjs')
-const { sanitizeFilename, resolveSafeChildPath } = require('./pathSecurity.cjs')
+const { sanitizeFilename, resolveSafeChildPath, isDangerousFileExtension } = require('./pathSecurity.cjs')
 
 const IPMSG_PORT = 2425
 const IPMSG_VERSION = 1
@@ -137,6 +137,8 @@ class IpmsgCompatEngine {
       port: IPMSG_PORT,
       whitelistSubnets: ['192.168.0.0/16', '10.0.0.0/8', '172.16.0.0/12'],
       autoAcceptFiles: true,
+      autoAcceptMaxMB: 50,
+      blockDangerousAutoAccept: true,
       autoSaveDir: ''
     }
     this.selfUser = {
@@ -472,14 +474,67 @@ class IpmsgCompatEngine {
         })
       }
 
-      // Fetch any attached files over TCP 2425
+      // Fetch any attached files over TCP 2425 (respecting autoAcceptFiles, size limit, and security policy)
+      const maxMB = Math.max(1, Math.min(2048, Number(this.config.autoAcceptMaxMB) || 50))
+      const maxAutoBytes = maxMB * 1024 * 1024
       for (const att of pkt.attachments) {
-        this._downloadIpmsgFile(peerIp, pkt.packetNo, att, peerId, resolvedName, sessionId)
+        const ext = path.extname(att.fileName || '').toLowerCase()
+        const isImage = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'].includes(ext)
+        const blockedByExt =
+          this.config.blockDangerousAutoAccept !== false &&
+          isDangerousFileExtension(att.fileName)
+        const shouldAutoAccept =
+          isImage
+            ? att.fileSize <= maxAutoBytes
+            : Boolean(this.config.autoAcceptFiles && this.config.autoSaveDir) &&
+              att.fileSize <= maxAutoBytes &&
+              !blockedByExt
+        if (shouldAutoAccept) {
+          this._downloadIpmsgFile(peerIp, pkt.packetNo, att, peerId, resolvedName, sessionId, { maxAutoBytes })
+        } else {
+          const skipReason = !this.config.autoAcceptFiles
+            ? 'auto_accept_disabled'
+            : blockedByExt
+              ? 'dangerous_ext'
+              : 'exceeds_max_size'
+          this.onIncomingMessage({
+            id: `ipmsg-file-${packetNo}-${att.fileId}`,
+            sessionId,
+            senderId: peerId,
+            senderName: resolvedName,
+            senderIp: peerIp,
+            msgType: 'file',
+            content: '',
+            fileName: att.fileName,
+            fileSize: att.fileSize,
+            savedLocalPath: '',
+            pendingDownload: true,
+            skipReason,
+            ipmsgOffer: {
+              peerIp,
+              packetNo,
+              fileId: att.fileId,
+              fileName: att.fileName,
+              fileSize: att.fileSize,
+              senderName: resolvedName
+            },
+            timestamp: Date.now(),
+            status: 'sent',
+            recalled: false,
+            sessionMeta: {
+              id: sessionId,
+              type: 'dm',
+              name: resolvedName,
+              memberIds: [this.selfUser.id, peerId],
+              updatedAt: Date.now()
+            }
+          })
+        }
       }
     }
   }
 
-  _downloadIpmsgFile(peerIp, packetNo, att, peerId, senderName, sessionId) {
+  _downloadIpmsgFile(peerIp, packetNo, att, peerId, senderName, sessionId, opts = {}) {
     const client = new net.Socket()
     const ext = path.extname(att.fileName || '').toLowerCase()
     const imageMimeMap = {
@@ -568,6 +623,13 @@ class IpmsgCompatEngine {
       client.on('data', (d) => {
         if (completed || !d?.length) return
         let chunk = d
+        if (opts.maxAutoBytes && receivedBytes + chunk.length > opts.maxAutoBytes) {
+          finishStream()
+          try {
+            if (savedLocalPath && fs.existsSync(savedLocalPath)) fs.unlinkSync(savedLocalPath)
+          } catch {}
+          return
+        }
         if (expectedSize > 0) {
           const remaining = expectedSize - receivedBytes
           if (remaining <= 0) {
@@ -603,11 +665,11 @@ class IpmsgCompatEngine {
         closeSocket()
         const buf = Buffer.concat(chunks)
         if (!buf.length) return
-        if (this.config.autoAcceptFiles && this.config.autoSaveDir) {
-          savedLocalPath = resolvePeerSaveTarget(baseSaveDir, senderName, peerIp, safeFileName)
-          fs.mkdirSync(path.dirname(savedLocalPath), { recursive: true })
-          fs.writeFileSync(savedLocalPath, buf)
-        }
+      if (this.config.autoAcceptFiles && this.config.autoSaveDir && !(opts.maxAutoBytes && buf.length > opts.maxAutoBytes)) {
+        savedLocalPath = resolvePeerSaveTarget(baseSaveDir, senderName, peerIp, safeFileName)
+        fs.mkdirSync(path.dirname(savedLocalPath), { recursive: true })
+        fs.writeFileSync(savedLocalPath, buf)
+      }
         const mime = imageMimeMap[ext] || 'application/octet-stream'
         const dataUrl = `data:${mime};base64,${buf.toString('base64')}`
         this.onIncomingMessage({
@@ -636,6 +698,13 @@ class IpmsgCompatEngine {
       client.on('data', (d) => {
         if (completed || !d?.length) return
         let chunk = d
+        if (opts.maxAutoBytes && receivedBytes + chunk.length > opts.maxAutoBytes) {
+          finishStream()
+          try {
+            if (savedLocalPath && fs.existsSync(savedLocalPath)) fs.unlinkSync(savedLocalPath)
+          } catch {}
+          return
+        }
         if (expectedSize > 0) {
           const remaining = expectedSize - receivedBytes
           if (remaining <= 0) {
@@ -770,6 +839,90 @@ class IpmsgCompatEngine {
       if (!oldestKey) break
       this.outgoingFiles.delete(oldestKey)
     }
+  }
+
+  downloadOfferedFile(offer = {}) {
+    return new Promise((resolve) => {
+      const { peerIp, packetNo, fileId, fileName, fileSize, senderName } = offer
+      if (!peerIp || !packetNo || fileId === undefined || fileId === null) {
+        resolve({ ok: false, error: '缺少飞鸽文件下载参数' })
+        return
+      }
+      if (!isIpInSubnets(peerIp, this.config.whitelistSubnets)) {
+        resolve({ ok: false, error: '发送方 IP 不在白名单网段内，已拒绝下载' })
+        return
+      }
+      const baseSaveDir = this.config.autoSaveDir || path.join(os.tmpdir(), 'NVV-Link')
+      const safeFileName = sanitizeFilename(fileName, `file-${Date.now()}.bin`)
+      let targetPath = ''
+      try {
+        targetPath = resolvePeerSaveTarget(baseSaveDir, senderName || peerIp, peerIp, safeFileName)
+      } catch {
+        resolve({ ok: false, error: '非法的目标文件路径' })
+        return
+      }
+      fs.mkdirSync(path.dirname(targetPath), { recursive: true })
+      const writeStream = fs.createWriteStream(targetPath)
+      const client = new net.Socket()
+      const expectedSize = Math.max(0, Number(fileSize) || 0)
+      let receivedBytes = 0
+      let settled = false
+
+      const done = (resObj) => {
+        if (settled) return
+        settled = true
+        try { client.destroy() } catch {}
+        resolve(resObj)
+      }
+
+      client.setTimeout(30000)
+      client.connect(this.getPort(), peerIp, () => {
+        const pktNoHex = Number(packetNo).toString(16)
+        const fileIdHex = Number(fileId).toString(16)
+        const req = buildIpmsgPacket({
+          packetNo: this.nextPacketNo(),
+          senderName: this.selfUser.name,
+          hostName: os.hostname(),
+          command: IPMSG_GETFILEDATA | IPMSG_UTF8OPT,
+          extra: `${pktNoHex}:${fileIdHex}:0:`
+        })
+        client.write(req)
+      })
+      client.on('data', (d) => {
+        if (settled || !d?.length) return
+        let chunk = d
+        if (expectedSize > 0) {
+          const remaining = expectedSize - receivedBytes
+          if (remaining <= 0) {
+            writeStream.end()
+            return
+          }
+          if (chunk.length > remaining) chunk = chunk.subarray(0, remaining)
+        }
+        receivedBytes += chunk.length
+        const ok = writeStream.write(chunk)
+        if (expectedSize > 0 && receivedBytes >= expectedSize) {
+          writeStream.end()
+        } else if (!ok) {
+          client.pause()
+        }
+      })
+      writeStream.on('drain', () => {
+        if (!settled) client.resume()
+      })
+      writeStream.on('finish', () => {
+        if (receivedBytes > 0) {
+          done({ ok: true, localPath: targetPath })
+        } else {
+          try { if (fs.existsSync(targetPath)) fs.unlinkSync(targetPath) } catch {}
+          done({ ok: false, error: '未收到文件数据，可能发送方已取消或离线' })
+        }
+      })
+      writeStream.on('error', (err) => done({ ok: false, error: err.message }))
+      client.on('end', () => writeStream.end())
+      client.on('timeout', () => done({ ok: false, error: '连接飞鸽发送方超时' }))
+      client.on('error', (err) => done({ ok: false, error: `连接发送方失败：${err.message}` }))
+    })
   }
 
   getStatus() {

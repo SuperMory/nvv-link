@@ -109,6 +109,8 @@ const DEFAULT_DESKTOP_CONFIG = {
   bindInterface: '0.0.0.0',
   serverPort: 3001,
   autoAcceptFiles: true,
+  autoAcceptMaxMB: 50,
+  blockDangerousAutoAccept: true,
   autoSaveDir: '',
   chatStoreDir: '',
   ipmsg2425Enabled: true,
@@ -125,7 +127,8 @@ const DEFAULT_DESKTOP_CONFIG = {
   lastSeenWhatsNewVersion: '',
   lastUserProfile: null,
   autoDeleteInactiveFriends: false,
-  autoDeleteInactiveDays: 30
+  autoDeleteInactiveDays: 30,
+  language: 'zh-CN'
 }
 
 let desktopConfig = { ...DEFAULT_DESKTOP_CONFIG }
@@ -421,12 +424,18 @@ async function saveDesktopConfig(nextConfig) {
   }
 
   registerGlobalHotkeys()
+  if (remoteHostBarWindow && !remoteHostBarWindow.isDestroyed() && !remoteHostBarWindow.webContents.isLoading()) {
+    remoteHostBarState.language = desktopConfig.language || 'zh-CN'
+    remoteHostBarWindow.webContents.send('remote-host-bar:state', remoteHostBarState)
+  }
   try {
     await lanP2p.updateConfig({
       bindInterface: desktopConfig.bindInterface,
       port: desktopConfig.serverPort,
       whitelistSubnets: desktopConfig.whitelistSubnets,
       autoAcceptFiles: desktopConfig.autoAcceptFiles,
+      autoAcceptMaxMB: desktopConfig.autoAcceptMaxMB,
+      blockDangerousAutoAccept: desktopConfig.blockDangerousAutoAccept,
       autoSaveDir: desktopConfig.autoSaveDir
     })
   } catch (err) {
@@ -438,6 +447,8 @@ async function saveDesktopConfig(nextConfig) {
       port: Number(desktopConfig.ipmsgPort) || 2425,
       whitelistSubnets: desktopConfig.whitelistSubnets,
       autoAcceptFiles: desktopConfig.autoAcceptFiles,
+      autoAcceptMaxMB: desktopConfig.autoAcceptMaxMB,
+      blockDangerousAutoAccept: desktopConfig.blockDangerousAutoAccept,
       autoSaveDir: desktopConfig.autoSaveDir
     })
   } catch (err) {
@@ -1545,6 +1556,17 @@ function createWindow() {
     }
     return { action: 'deny' }
   })
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    const isAllowedLocal =
+      url.startsWith('file://') ||
+      (isDev && /^http:\/\/(localhost|127\.0\.0\.1):5173(\/|$)/i.test(url))
+    if (!isAllowedLocal) {
+      event.preventDefault()
+      if (/^https?:\/\//i.test(url)) {
+        shell.openExternal(url).catch(() => {})
+      }
+    }
+  })
   mainWindow.webContents.on('did-fail-load', (_event, code, desc, url, isMainFrame) => {
     logStartup(`[Main] did-fail-load: ${code} ${desc} (${url})`)
     if (isMainFrame && code !== -3) {
@@ -2020,6 +2042,10 @@ if (!gotLock) {
       logStartup(`[Tray] createTray warning: ${err.message}`)
     }
     registerGlobalHotkeys()
+  if (remoteHostBarWindow && !remoteHostBarWindow.isDestroyed() && !remoteHostBarWindow.webContents.isLoading()) {
+    remoteHostBarState.language = desktopConfig.language || 'zh-CN'
+    remoteHostBarWindow.webContents.send('remote-host-bar:state', remoteHostBarState)
+  }
 
     const currentAppVer = app.getVersion()
     if (desktopConfig.lastSeenWhatsNewVersion !== currentAppVer) {
@@ -2043,6 +2069,8 @@ if (!gotLock) {
           port: desktopConfig.serverPort,
           whitelistSubnets: desktopConfig.whitelistSubnets,
           autoAcceptFiles: desktopConfig.autoAcceptFiles,
+          autoAcceptMaxMB: desktopConfig.autoAcceptMaxMB,
+          blockDangerousAutoAccept: desktopConfig.blockDangerousAutoAccept,
           autoSaveDir: desktopConfig.autoSaveDir,
           groupFilesIndexPath: path.join(app.getPath('userData'), 'group-files.json')
         },
@@ -2064,6 +2092,8 @@ if (!gotLock) {
           port: Number(desktopConfig.ipmsgPort) || 2425,
           whitelistSubnets: desktopConfig.whitelistSubnets,
           autoAcceptFiles: desktopConfig.autoAcceptFiles,
+          autoAcceptMaxMB: desktopConfig.autoAcceptMaxMB,
+          blockDangerousAutoAccept: desktopConfig.blockDangerousAutoAccept,
           autoSaveDir: desktopConfig.autoSaveDir,
           groupFilesIndexPath: path.join(app.getPath('userData'), 'group-files.json')
         },
@@ -2931,7 +2961,8 @@ function showRemoteHostBar(payload = {}) {
     peerName: String(payload.peerName || '同事'),
     allowControl: Boolean(payload.allowControl),
     expanded: false,
-    pinned: false
+    pinned: false,
+    language: desktopConfig.language || 'zh-CN'
   }
   registerRemoteHostHotkeys()
   if (!remoteHostBarWindow || remoteHostBarWindow.isDestroyed()) {
@@ -3015,7 +3046,8 @@ ipcMain.on('remote:update-host-bar', (_event, payload) => {
   remoteHostBarState = {
     ...remoteHostBarState,
     peerName: payload?.peerName !== undefined ? String(payload.peerName) : remoteHostBarState.peerName,
-    allowControl: payload?.allowControl !== undefined ? Boolean(payload.allowControl) : remoteHostBarState.allowControl
+    allowControl: payload?.allowControl !== undefined ? Boolean(payload.allowControl) : remoteHostBarState.allowControl,
+    language: desktopConfig.language || 'zh-CN'
   }
   if (!remoteHostBarWindow.webContents.isLoading()) {
     remoteHostBarWindow.webContents.send('remote-host-bar:state', remoteHostBarState)
@@ -3230,6 +3262,13 @@ ipcMain.handle('lan:unregister-group-file', (_event, fileId) => {
 ipcMain.handle('lan:download-group-file', (_event, payload) => {
   return lanP2p.downloadGroupFile(payload || {})
 })
+ipcMain.handle('lan:download-pending-file', (_event, payload) => {
+  const p = payload || {}
+  if (p.ipmsgOffer) {
+    return ipmsgCompat.downloadOfferedFile(p.ipmsgOffer)
+  }
+  return lanP2p.downloadDeferredFile(p)
+})
 
 function runExecFile(bin, args = []) {
   return new Promise((resolve) => {
@@ -3308,6 +3347,8 @@ ipcMain.handle('compat:force-recover', async (_event, port) => {
       port: targetPort,
       whitelistSubnets: desktopConfig.whitelistSubnets,
       autoAcceptFiles: desktopConfig.autoAcceptFiles,
+      autoAcceptMaxMB: desktopConfig.autoAcceptMaxMB,
+      blockDangerousAutoAccept: desktopConfig.blockDangerousAutoAccept,
       autoSaveDir: desktopConfig.autoSaveDir
     }
   })

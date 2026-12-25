@@ -9,7 +9,7 @@
             v-model="newTodoText"
             type="text"
             maxlength="120"
-            placeholder="输入今日待办事项，按回车快速添加..."
+            :placeholder="$t('输入今日待办事项，按回车快速添加...')"
             class="flex-1 rounded-[6px] border border-[#E5E6EB] bg-white px-3 py-1.5 text-[13px] text-[#1F2329] placeholder:text-[#BBBFC4] focus:border-[#2F7CF6] focus:outline-none"
             @keydown.enter.prevent="addTodo"
           />
@@ -18,7 +18,7 @@
             class="rounded-[6px] bg-[#2F7CF6] px-3.5 py-1.5 text-[12.5px] font-medium text-white hover:bg-[#246BE0] transition shrink-0"
             @click="addTodo"
           >
-            添加
+            {{ $t('添加') }}
           </button>
         </div>
 
@@ -43,7 +43,7 @@
             class="text-[11.5px] text-[#8F959E] hover:text-red-600 transition"
             @click="clearCompleted"
           >
-            清理已完成
+            {{ $t('清理已完成') }}
           </button>
         </div>
       </div>
@@ -86,7 +86,7 @@
             <button
               type="button"
               class="hidden group-hover:flex h-6 w-6 items-center justify-center rounded text-[#8F959E] hover:bg-red-50 hover:text-red-600"
-              title="删除"
+              :title="$t('删除')"
               @click="deleteTodo(item.id)"
             >
               <Trash2 class="h-3.5 w-3.5" />
@@ -101,7 +101,7 @@
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-1.5">
           <FileText class="h-4 w-4 text-[#2F7CF6]" />
-          <h3 class="text-[14px] font-semibold text-[#1F2329]">每日工作日报生成器</h3>
+          <h3 class="text-[14px] font-semibold text-[#1F2329]">{{ $t('每日工作日报生成器') }}</h3>
         </div>
         <div class="flex items-center gap-1 rounded-[5px] bg-[#E8ECF2] p-0.5 text-[11px]">
           <button
@@ -118,7 +118,7 @@
             :class="reportFormat === 'plain' ? 'bg-white text-[#1677FF]' : 'text-[#5C6B7F]'"
             @click="reportFormat = 'plain'; generateReport()"
           >
-            纯文本
+            {{ $t('纯文本') }}
           </button>
         </div>
       </div>
@@ -131,7 +131,7 @@
             class="rounded border-[#D1D5DB] text-[#2F7CF6]"
             @change="generateReport"
           />
-          <span>将未完成待办列入「明日计划」</span>
+          <span>{{ $t('将未完成待办列入「明日计划」') }}</span>
         </label>
       </div>
 
@@ -141,13 +141,13 @@
         @click="generateReport(true)"
       >
         <Sparkles class="h-3.5 w-3.5" />
-        一键生成今日工作日报
+        {{ $t('一键生成今日工作日报') }}
       </button>
 
       <textarea
         v-model="reportContent"
         spellcheck="false"
-        placeholder="点击上方按钮，自动汇总今日勾选完成的待办事项..."
+        :placeholder="$t('点击上方按钮，自动汇总今日勾选完成的待办事项...')"
         class="mt-3 flex-1 w-full resize-none rounded-[8px] border border-[#E5E6EB] bg-white p-3 font-mono text-[12px] leading-[1.6] text-[#1F2329] focus:border-[#2F7CF6] focus:outline-none"
       />
 
@@ -158,7 +158,7 @@
             v-model="selectedRecipientId"
             class="flex-1 rounded-[6px] border border-[#E5E6EB] bg-white px-2.5 py-1.5 text-[12px] text-[#1F2329] focus:border-[#2F7CF6] focus:outline-none"
           >
-            <option value="">选择发送对象（同事/组长/群聊）</option>
+            <option value="">{{ $t('选择发送对象（同事/组长/群聊）') }}</option>
             <option v-for="c in sendableContacts" :key="c.id" :value="`contact:${c.id}`">
               [同事] {{ getContactDisplayName(c) }}
             </option>
@@ -175,7 +175,7 @@
             @click="copyReport"
           >
             <Copy class="h-3.5 w-3.5" />
-            复制日报
+            {{ $t('复制日报') }}
           </button>
           <button
             type="button"
@@ -184,7 +184,7 @@
             @click="sendReportToRecipient"
           >
             <Send class="h-3.5 w-3.5" />
-            发送给TA
+            {{ $t('发送给TA') }}
           </button>
         </div>
       </div>

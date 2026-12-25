@@ -1,3 +1,5 @@
+import { currentLocale } from './i18n'
+
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -39,23 +41,26 @@ export function formatSessionTime(ts, nowTs = Date.now()) {
   const now = getBeijingParts(nowTs)
   if (!date || !now) return ''
 
+  const isEn = currentLocale.value === 'en-US'
   const diffMs = now.ms - date.ms
   if (diffMs >= 0 && diffMs < 60 * 1000) {
-    return '刚刚'
+    return isEn ? 'Just now' : '刚刚'
   }
-  if (diffMs >= 60 * 1000 && diffMs < 60 * 60 * 1000 && isSameDay(now.ms, date.ms)) {
+  if (diffMs >= 0 && diffMs >= 60 * 1000 && diffMs < 60 * 60 * 1000 && isSameDay(now.ms, date.ms)) {
     const mins = Math.floor(diffMs / 60000)
-    return `${mins}分钟前`
+    return isEn ? `${mins}m ago` : `${mins}分钟前`
   }
   if (isSameDay(now.ms, date.ms)) {
     return formatHM(date.ms)
   }
 
   if (isSameDay(now.ms - DAY_MS, date.ms)) {
-    return '昨天'
+    return isEn ? 'Yesterday' : '昨天'
   }
 
-  const weekDays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+  const weekDays = isEn
+    ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+    : ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
   if (diffMs >= 0 && diffMs < 7 * DAY_MS) {
     return weekDays[date.weekday]
   }
@@ -70,14 +75,17 @@ export function formatMessageTime(ts, nowTs = Date.now()) {
   const date = getBeijingParts(ts)
   const now = getBeijingParts(nowTs)
   if (!date || !now) return ''
+  const isEn = currentLocale.value === 'en-US'
 
   if (isSameDay(now.ms, date.ms)) {
     return formatHM(date.ms)
   }
   if (isSameDay(now.ms - DAY_MS, date.ms)) {
-    return `昨天 ${formatHM(date.ms)}`
+    return isEn ? `Yesterday ${formatHM(date.ms)}` : `昨天 ${formatHM(date.ms)}`
   }
-  return `${date.month}月${date.day}日 ${formatHM(date.ms)}`
+  return isEn
+    ? `${pad2(date.month)}/${pad2(date.day)} ${formatHM(date.ms)}`
+    : `${date.month}月${date.day}日 ${formatHM(date.ms)}`
 }
 
 export function formatHM(input) {

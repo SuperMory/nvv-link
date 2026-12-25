@@ -8,9 +8,9 @@
       <!-- Header -->
       <div class="flex h-[46px] shrink-0 items-center justify-between border-b border-[#E5E6EB] px-4">
         <div class="flex items-center gap-2">
-          <span class="text-[14px] font-semibold text-[#1F2329]">选择头像</span>
+          <span class="text-[14px] font-semibold text-[#1F2329]">{{ $t('选择头像') }}</span>
           <span class="rounded bg-[#EEF5FF] px-1.5 py-0.5 text-[11px] font-medium text-[#2F7CF6]">
-            共 {{ AVATAR_PRESETS.length }} 款
+            {{ currentLocale === 'en-US' ? `${AVATAR_PRESETS.length} presets` : `共 ${AVATAR_PRESETS.length} 款` }}
           </span>
         </div>
         <button
@@ -29,7 +29,7 @@
           <input
             v-model="query"
             type="text"
-            placeholder="搜索头像名称或风格（如：橘猫、赛博、富士山）..."
+            :placeholder="$t('搜索头像名称或风格（如：橘猫、赛博、富士山）...')"
             class="w-full bg-transparent text-[12.5px] text-[#1F2329] placeholder-[#BBBFC4] focus:outline-none"
           />
           <button
@@ -55,7 +55,7 @@
             "
             @click="activeCategory = cat.id"
           >
-            {{ cat.label }}
+            {{ $t(cat.label) }}
             <span class="opacity-75 text-[10.5px]">({{ getCategoryCount(cat.id) }})</span>
           </button>
         </div>
@@ -64,7 +64,7 @@
       <!-- Avatar Grid -->
       <div class="h-[300px] overflow-y-auto p-4">
         <div v-if="filteredAvatars.length === 0" class="flex h-full items-center justify-center text-[13px] text-[#8F959E]">
-          没有匹配的头像
+          {{ $t('没有匹配的头像') }}
         </div>
         <div v-else class="grid grid-cols-8 gap-2.5">
           <button
@@ -108,9 +108,9 @@
           />
           <div class="min-w-0">
             <div class="truncate text-[12.5px] font-medium text-[#1F2329]">
-              {{ selectedLabel }}
+              {{ $t(selectedLabel) }}
             </div>
-            <div class="text-[11px] text-[#8F959E]">双击头像可直接应用</div>
+            <div class="text-[11px] text-[#8F959E]">{{ $t('双击头像可直接应用') }}</div>
           </div>
         </div>
 
@@ -121,21 +121,21 @@
             class="rounded-[4px] border border-[#E5E6EB] bg-white px-2.5 py-1.5 text-[12px] text-[#5C6B7F] hover:bg-[#F5F6F7]"
             @click="confirmWith('')"
           >
-            恢复默认
+            {{ $t('恢复默认') }}
           </button>
           <button
             type="button"
             class="rounded-[4px] border border-[#DCE1E8] bg-white px-3 py-1.5 text-[12.5px] text-[#5C6B7F] hover:bg-[#F5F6F7]"
             @click="close"
           >
-            取消
+            {{ $t('取消') }}
           </button>
           <button
             type="button"
             class="rounded-[4px] bg-[#2F7CF6] px-4 py-1.5 text-[12.5px] font-medium text-white hover:bg-[#246BE0]"
             @click="confirmWith(draftAvatar)"
           >
-            确定
+            {{ $t('确定') }}
           </button>
         </div>
       </div>
@@ -148,6 +148,7 @@ import { ref, computed, watch } from 'vue'
 import { X, Search, Check } from 'lucide-vue-next'
 import Avatar from './Avatar.vue'
 import { AVATAR_PRESETS, AVATAR_CATEGORIES } from '../utils/avatarPresets'
+import { currentLocale } from '../utils/i18n'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

@@ -8,11 +8,11 @@
     <div
       class="absolute left-0 top-0 bottom-0 z-20 w-1 cursor-ew-resize hover:bg-[#2F7CF6]/40 transition-colors"
       :class="isResizingDrawer ? 'bg-[#2F7CF6]/50' : ''"
-      title="拖动调整面板宽度"
+      :title="$t('拖动调整面板宽度')"
       @mousedown="startResizeDrawer"
     />
     <div class="flex h-[56px] shrink-0 items-center justify-between border-b border-[#E5E6EB] px-4">
-      <span class="text-[14px] font-semibold text-[#1F2329]">聊天记录查询</span>
+      <span class="text-[14px] font-semibold text-[#1F2329]">{{ $t('聊天记录查询') }}</span>
       <button
         type="button"
         class="rounded p-1 text-[#8F959E] hover:bg-[#F5F6F7] hover:text-[#1F2329]"
@@ -29,7 +29,7 @@
         <input
           v-model="keyword"
           type="text"
-          placeholder="搜索聊天关键词或文件名"
+          :placeholder="$t('搜索聊天关键词或文件名')"
           class="w-full bg-transparent text-[12px] focus:outline-none"
         />
       </div>
@@ -47,7 +47,7 @@
           "
           @click="filterType = tab.value"
         >
-          {{ tab.label }}
+          {{ $t(tab.label) }}
         </button>
       </div>
 
@@ -56,9 +56,9 @@
         <select
           v-model="senderFilter"
           class="h-7 rounded border border-[#E5E6EB] bg-white px-2 text-[#1F2329] focus:border-[#2F7CF6] focus:outline-none truncate"
-          title="按发送人筛选"
+          :title="$t('按发送人筛选')"
         >
-          <option value="all">全部发送人</option>
+          <option value="all">{{ $t('全部发送人') }}</option>
           <option v-for="s in senderOptions" :key="s.id" :value="s.id">
             {{ s.name }}
           </option>
@@ -67,7 +67,7 @@
           v-model="dateFilter"
           type="date"
           class="h-7 rounded border border-[#E5E6EB] bg-white px-2 text-[#1F2329] focus:border-[#2F7CF6] focus:outline-none"
-          title="按日期筛选"
+          :title="$t('按日期筛选')"
         />
       </div>
       <div v-if="senderFilter !== 'all' || dateFilter || keyword" class="flex justify-end">
@@ -76,7 +76,7 @@
           class="text-[11px] text-[#2F7CF6] hover:underline"
           @click="resetFilters"
         >
-          清空筛选
+          {{ $t('清空筛选') }}
         </button>
       </div>
     </div>
@@ -84,7 +84,7 @@
     <!-- Results -->
     <div class="flex-1 overflow-y-auto divide-y divide-[#F0F1F4]">
       <div v-if="results.length === 0" class="py-12 text-center text-[12px] text-[#8F959E]">
-        暂无匹配的聊天记录
+        {{ $t('暂无匹配的聊天记录') }}
       </div>
 
       <div
@@ -133,6 +133,9 @@
               <FileText class="h-3.5 w-3.5" />
               {{ item.fileName }}
             </a>
+          </template>
+          <template v-else-if="item.msgType === 'shake'">
+            ⚡ {{ item.senderId === state.currentUser.id ? $t('你') : getSenderDisplayName(item) }} {{ $t('发送了一个窗口抖动') }}
           </template>
           <template v-else>
             {{ item.content }}

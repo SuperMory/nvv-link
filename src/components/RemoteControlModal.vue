@@ -11,18 +11,18 @@
         </div>
         <div>
           <h3 class="text-[15px] font-semibold text-[#1F2329]">
-            {{ remote.incomingRequest.mode === 'invite' ? '远程协助邀请' : '远程协助请求' }}
+            {{ remote.incomingRequest.mode === 'invite' ? $t('远程协助邀请') : $t('远程协助请求') }}
           </h3>
-          <p class="text-[12px] text-[#8F959E]">纯局域网点对点加密直连</p>
+          <p class="text-[12px] text-[#8F959E]">{{ $t('纯局域网点对点加密直连') }}</p>
         </div>
       </div>
 
       <p class="mt-3.5 text-[13px] leading-relaxed text-[#4E5969]">
         <template v-if="remote.incomingRequest.mode === 'invite'">
-          同事 <strong class="text-[#1F2329]">{{ remote.incomingRequest.fromName }}</strong> 邀请您查看并协助操作 TA 的电脑屏幕。
+          {{ $t('同事') }} <strong class="text-[#1F2329]">{{ remote.incomingRequest.fromName }}</strong> {{ currentLocale === 'en-US' ? 'invites you to view and assist with their screen.' : '邀请您查看并协助操作 TA 的电脑屏幕。' }}
         </template>
         <template v-else>
-          同事 <strong class="text-[#1F2329]">{{ remote.incomingRequest.fromName }}</strong> 请求查看并协助操作您的电脑屏幕。您随时可以暂停控制或一键断开。
+          {{ $t('同事') }} <strong class="text-[#1F2329]">{{ remote.incomingRequest.fromName }}</strong> {{ currentLocale === 'en-US' ? 'requests to view and control your screen. You can pause or stop anytime.' : '请求查看并协助操作您的电脑屏幕。您随时可以暂停控制或一键断开。' }}
         </template>
       </p>
 
@@ -32,7 +32,7 @@
           class="w-full rounded-[6px] bg-[#1677FF] py-2 text-[13px] font-medium text-white hover:bg-[#0958D9] transition"
           @click="acceptRemoteRequest({ allowControl: true })"
         >
-          {{ remote.incomingRequest.mode === 'invite' ? '接受并协助控制' : '允许远程控制（可看可操作）' }}
+          {{ remote.incomingRequest.mode === 'invite' ? $t('接受并协助控制') : $t('允许远程控制（可看可操作）') }}
         </button>
         <div class="flex gap-2">
           <button
@@ -40,14 +40,14 @@
             class="flex-1 rounded-[6px] border border-[#DCDFE6] bg-white py-1.5 text-[12.5px] text-[#4E5969] hover:bg-[#F5F6F7] transition"
             @click="acceptRemoteRequest({ allowControl: false })"
           >
-            {{ remote.incomingRequest.mode === 'invite' ? '仅观看对方屏幕' : '仅允许观看' }}
+            {{ remote.incomingRequest.mode === 'invite' ? $t('仅观看对方屏幕') : $t('仅允许观看') }}
           </button>
           <button
             type="button"
             class="flex-1 rounded-[6px] border border-red-200 bg-red-50 py-1.5 text-[12.5px] text-red-600 hover:bg-red-100 transition"
             @click="rejectRemoteRequest"
           >
-            拒绝
+            {{ $t('拒绝') }}
           </button>
         </div>
       </div>
@@ -61,16 +61,16 @@
   >
     <div class="w-[340px] rounded-[12px] border border-[#EBEEF5] bg-white p-5 text-center shadow-2xl">
       <MonitorUp class="mx-auto h-9 w-9 text-[#1677FF] animate-pulse" />
-      <h3 class="mt-2.5 text-[15px] font-semibold text-[#1F2329]">正在发起远程协助</h3>
+      <h3 class="mt-2.5 text-[15px] font-semibold text-[#1F2329]">{{ $t('正在发起远程协助') }}</h3>
       <p class="mt-1 text-[12.5px] text-[#8F959E]">
-        等待 <strong class="text-[#1F2329]">{{ remote.peerName }}</strong> 确认授权...
+        {{ $t('等待') }} <strong class="text-[#1F2329]">{{ remote.peerName }}</strong> {{ $t('确认授权...') }}
       </p>
       <button
         type="button"
         class="mt-4 rounded-[6px] border border-[#DCDFE6] px-4 py-1.5 text-[12.5px] text-[#5C6B7F] hover:bg-[#F5F6F7] transition"
         @click="stopRemoteSession(true)"
       >
-        取消请求
+        {{ $t('取消请求') }}
       </button>
     </div>
   </div>
@@ -88,12 +88,12 @@
     <header class="flex h-[44px] shrink-0 items-center justify-between border-b border-white/10 bg-[#181A20] px-4">
       <div class="flex items-center gap-2.5 text-[13px]">
         <span class="h-2 w-2 rounded-full" :class="remote.status === 'active' ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'" />
-        <span>正在协助：<strong class="font-semibold">{{ remote.peerName }}</strong></span>
+        <span>{{ $t('正在协助：') }}<strong class="font-semibold">{{ remote.peerName }}</strong></span>
         <span
           class="rounded px-2 py-0.5 text-[11px]"
           :class="remote.allowControl ? 'bg-[#1677FF]/30 text-[#93C5FD]' : 'bg-white/10 text-white/75'"
         >
-          {{ remote.allowControl ? '远程控制中' : '仅观看模式' }}
+          {{ remote.allowControl ? $t('远程控制中') : $t('仅观看模式') }}
         </span>
       </div>
 
@@ -103,14 +103,14 @@
           class="rounded-[5px] bg-white/10 px-2.5 py-1 text-[12px] hover:bg-white/20 transition"
           @click="toggleFullscreen"
         >
-          {{ isFullscreen ? '退出全屏' : '全屏显示' }}
+          {{ isFullscreen ? $t('退出全屏') : $t('全屏显示') }}
         </button>
         <button
           type="button"
           class="rounded-[5px] bg-red-500 px-3 py-1 text-[12px] font-medium text-white hover:bg-red-600 transition"
           @click="stopRemoteSession(true)"
         >
-          断开连接
+          {{ $t('断开连接') }}
         </button>
       </div>
     </header>
@@ -118,7 +118,7 @@
     <!-- Video Surface -->
     <div class="relative flex flex-1 items-center justify-center overflow-hidden p-2">
       <div v-if="remote.status === 'connecting'" class="text-[13px] text-white/70">
-        正在建立局域网 P2P 视频连接...
+        {{ $t('正在建立局域网 P2P 视频连接...') }}
       </div>
       <video
         ref="remoteVideoRef"
@@ -140,6 +140,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { MonitorUp } from 'lucide-vue-next'
 import { useImStore } from '../stores/useImStore'
+import { currentLocale } from '../utils/i18n'
 
 const {
   state,

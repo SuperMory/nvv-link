@@ -15,7 +15,7 @@
           @click="activeTabId = 'home'"
         >
           <LayoutGrid class="h-3.5 w-3.5 text-[#2F7CF6]" />
-          <span>效率工具</span>
+          <span>{{ $t('效率工具') }}</span>
         </button>
 
         <!-- Opened Tool Tabs -->
@@ -42,11 +42,11 @@
           <FileDiff v-else-if="tab.id === 'builtin-json-diff'" class="h-3.5 w-3.5 text-[#2F7CF6]" />
           <ShieldCheck v-else-if="tab.id === 'builtin-codec-hash'" class="h-3.5 w-3.5 text-[#10B981]" />
           <span v-else class="text-[13px] leading-none">{{ tab.icon || '🧩' }}</span>
-          <span class="max-w-[120px] truncate">{{ tab.name }}</span>
+          <span class="max-w-[120px] truncate">{{ $t(tab.name) }}</span>
           <button
             type="button"
             class="ml-0.5 flex h-4 w-4 items-center justify-center rounded text-[#8F959E] hover:bg-[#E5E6EB] hover:text-[#1F2329]"
-            title="关闭标签"
+            :title="$t('关闭标签')"
             @click.stop="closeTab(tab.id)"
           >
             <X class="h-3 w-3" />
@@ -76,7 +76,7 @@
             "
             @click="selectedCategory = cat"
           >
-            {{ cat }}
+            {{ $t(cat) }}
           </button>
 
           <div class="relative ml-1">
@@ -84,7 +84,7 @@
             <input
               v-model="searchQuery"
               type="text"
-              placeholder="搜索工具..."
+              :placeholder="$t('搜索工具...')"
               class="w-40 rounded-[6px] border border-transparent bg-white/75 pl-8 pr-2.5 py-1 text-[12.5px] text-[#1F2329] placeholder:text-[#8F959E] focus:border-[#2F7CF6] focus:bg-white focus:outline-none transition"
             />
           </div>
@@ -94,25 +94,25 @@
           <button
             type="button"
             class="flex items-center gap-1.5 rounded-[6px] border border-[#E5E6EB] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#4E5969] hover:border-[#2F7CF6] hover:text-[#2F7CF6] transition"
-            title="打开本地插件目录，放入插件文件夹即可加载"
+            :title="$t('打开本地插件目录，放入插件文件夹即可加载')"
             @click="openPluginsDirectory"
           >
             <FolderOpen class="h-3.5 w-3.5" />
-            插件目录
+            {{ $t('插件目录') }}
           </button>
           <button
             type="button"
             class="flex items-center gap-1.5 rounded-[6px] border border-[#E5E6EB] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#4E5969] hover:border-[#2F7CF6] hover:text-[#2F7CF6] transition"
-            title="选择本地插件包文件夹并导入"
+            :title="$t('选择本地插件包文件夹并导入')"
             @click="importLocalPlugin"
           >
             <Plus class="h-3.5 w-3.5" />
-            导入插件
+            {{ $t('导入插件') }}
           </button>
           <button
             type="button"
             class="flex h-[30px] w-[30px] items-center justify-center rounded-[6px] border border-[#E5E6EB] bg-white text-[#5C6B7F] hover:border-[#2F7CF6] hover:text-[#2F7CF6] transition"
-            title="重新扫描插件目录"
+            :title="$t('重新扫描插件目录')"
             @click="loadPlugins(true)"
           >
             <RefreshCw class="h-3.5 w-3.5" :class="loadingPlugins ? 'animate-spin' : ''" />
@@ -127,7 +127,7 @@
       >
         <Puzzle class="h-10 w-10 text-[#CBD5E1]" />
         <p class="mt-2 text-[13px]">
-          {{ selectedCategory === '我的常用' ? '暂无常用工具，点击卡片右上角「...」即可添加' : '暂无匹配的工具或插件' }}
+          {{ selectedCategory === '我的常用' ? $t('暂无常用工具，点击卡片右上角「...」即可添加') : $t('暂无匹配的工具或插件') }}
         </p>
       </div>
 
@@ -146,12 +146,12 @@
             <Star
               v-if="isFavorite(tool.id)"
               class="h-3 w-3 text-[#F59E0B] fill-[#F59E0B]"
-              title="已加入我的常用"
+              :title="$t('已加入我的常用')"
             />
             <button
               type="button"
               class="flex h-6 w-6 items-center justify-center rounded-[5px] text-[#8F959E] opacity-70 hover:bg-[#F2F3F5] hover:text-[#1F2329] hover:opacity-100 transition"
-              title="更多操作"
+              :title="$t('更多操作')"
               @click.stop="toggleCardMenu(tool.id)"
             >
               <MoreHorizontal class="h-3.5 w-3.5" />
@@ -170,7 +170,7 @@
                   class="h-3.5 w-3.5"
                   :class="isFavorite(tool.id) ? 'text-[#8F959E]' : 'text-[#F59E0B]'"
                 />
-                {{ isFavorite(tool.id) ? '移出我的常用' : '添加到我的常用' }}
+                {{ isFavorite(tool.id) ? $t('移出我的常用') : $t('添加到我的常用') }}
               </button>
             </div>
           </div>
@@ -206,7 +206,7 @@
           <div class="min-w-0 flex-1 pr-6">
             <div class="flex items-center gap-1.5">
               <span class="truncate text-[14px] font-semibold text-[#1F2329] group-hover:text-[#2F7CF6] transition-colors">
-                {{ tool.name }}
+                {{ $t(tool.name) }}
               </span>
               <span
                 v-if="tool.isExternal"
@@ -218,11 +218,11 @@
                 v-else
                 class="shrink-0 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700"
               >
-                内置
+                {{ $t('内置') }}
               </span>
             </div>
             <p class="mt-1 truncate text-[12px] text-[#8F959E]">
-              {{ tool.description }}
+              {{ $t(tool.description) }}
             </p>
           </div>
         </div>
@@ -232,12 +232,17 @@
       <div class="mt-auto pt-6">
         <div class="rounded-[8px] border border-[#EBEEF5] bg-white/75 px-4 py-3 text-[12px] text-[#646A73] flex flex-wrap items-center justify-between gap-2">
           <div class="space-y-0.5">
-            <div class="font-medium text-[#1F2329]">🔌 开放插件扩展机制</div>
+            <div class="font-medium text-[#1F2329]">🔌 {{ $t('开放插件扩展机制') }}</div>
             <div>
-              将包含 <code class="rounded bg-[#F2F3F5] px-1.5 py-0.5 text-[11px] font-mono text-[#1F2329]">manifest.json</code> 与入口 <code class="rounded bg-[#F2F3F5] px-1.5 py-0.5 text-[11px] font-mono text-[#1F2329]">index.html</code> 的插件文件夹放入插件目录，点击「刷新」即可免编译加载使用。
+              <template v-if="currentLocale === 'en-US'">
+                Put plugin folders containing <code class="rounded bg-[#F2F3F5] px-1.5 py-0.5 text-[11px] font-mono text-[#1F2329]">manifest.json</code> and <code class="rounded bg-[#F2F3F5] px-1.5 py-0.5 text-[11px] font-mono text-[#1F2329]">index.html</code> into the plugins directory and click Refresh.
+              </template>
+              <template v-else>
+                {{ $t('将包含') }} <code class="rounded bg-[#F2F3F5] px-1.5 py-0.5 text-[11px] font-mono text-[#1F2329]">manifest.json</code> {{ $t('与入口') }} <code class="rounded bg-[#F2F3F5] px-1.5 py-0.5 text-[11px] font-mono text-[#1F2329]">index.html</code> {{ $t('的插件文件夹放入插件目录，点击「刷新」即可免编译加载使用。') }}
+              </template>
             </div>
             <div v-if="pluginsDir" class="text-[11px] text-[#8F959E] font-mono truncate max-w-[680px]" :title="pluginsDir">
-              插件目录：{{ pluginsDir }}
+              {{ $t('插件目录：') }} {{ pluginsDir }}
             </div>
           </div>
         </div>
@@ -263,6 +268,7 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { currentLocale } from '../utils/i18n'
 import { LayoutGrid, Search, FolderOpen, Plus, RefreshCw, StickyNote, Vote, CheckSquare, FileDiff, ShieldCheck, X, Puzzle, MoreHorizontal, Star } from 'lucide-vue-next'
 import WindowControls from './WindowControls.vue'
 import QuickNotesTool from './QuickNotesTool.vue'

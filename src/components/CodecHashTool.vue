@@ -9,7 +9,7 @@
           :class="tab === 'codec' ? 'bg-white text-[#1677FF] shadow-sm' : 'text-[#5C6B7F] hover:text-[#1F2329]'"
           @click="tab = 'codec'"
         >
-          常用编解码
+          {{ $t('常用编解码') }}
         </button>
         <button
           type="button"
@@ -17,7 +17,7 @@
           :class="tab === 'hash' ? 'bg-white text-[#1677FF] shadow-sm' : 'text-[#5C6B7F] hover:text-[#1F2329]'"
           @click="tab = 'hash'"
         >
-          文件 / 文本校验
+          {{ $t('文件 / 文本校验') }}
         </button>
       </div>
     </div>
@@ -27,39 +27,39 @@
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 flex-1 min-h-[260px]">
         <div class="flex flex-col min-h-0">
           <div class="mb-1.5 flex items-center justify-between text-[12px] text-[#5C6B7F]">
-            <span>输入内容</span>
+            <span>{{ $t('输入内容') }}</span>
             <button
               type="button"
               class="text-[#8F959E] hover:text-[#1F2329]"
               @click="codecInput = ''; codecOutput = ''; codecError = ''"
             >
-              清空
+              {{ $t('清空') }}
             </button>
           </div>
           <textarea
             v-model="codecInput"
             spellcheck="false"
-            placeholder="输入待编码或解码的文本、URL、Unicode 或时间戳..."
+            :placeholder="$t('输入待编码或解码的文本、URL、Unicode 或时间戳...')"
             class="flex-1 w-full resize-none rounded-[8px] border border-[#E5E6EB] bg-[#FAFBFC] p-3 font-mono text-[12.5px] leading-[1.6] text-[#1F2329] focus:border-[#2F7CF6] focus:bg-white focus:outline-none"
           />
         </div>
 
         <div class="flex flex-col min-h-0">
           <div class="mb-1.5 flex items-center justify-between text-[12px] text-[#5C6B7F]">
-            <span>转换结果</span>
+            <span>{{ $t('转换结果') }}</span>
             <button
               type="button"
               class="text-[#2F7CF6] hover:underline"
               @click="copyText(codecOutput)"
             >
-              复制结果
+              {{ $t('复制结果') }}
             </button>
           </div>
           <textarea
             :value="codecOutput"
             readonly
             spellcheck="false"
-            placeholder="转换结果将显示在这里..."
+            :placeholder="$t('转换结果将显示在这里...')"
             class="flex-1 w-full resize-none rounded-[8px] border border-[#E5E6EB] bg-[#F7F8FA] p-3 font-mono text-[12.5px] leading-[1.6] text-[#1F2329] focus:outline-none"
           />
         </div>
@@ -70,14 +70,14 @@
       </div>
 
       <div class="flex flex-wrap items-center gap-2 pt-1">
-        <button type="button" class="codec-btn-primary" @click="runCodec('b64enc')">Base64 编码</button>
-        <button type="button" class="codec-btn" @click="runCodec('b64dec')">Base64 解码</button>
-        <button type="button" class="codec-btn-primary" @click="runCodec('urlenc')">URL 编码</button>
-        <button type="button" class="codec-btn" @click="runCodec('urldec')">URL 解码</button>
-        <button type="button" class="codec-btn" @click="runCodec('unienc')">文本 → Unicode</button>
-        <button type="button" class="codec-btn" @click="runCodec('unidec')">Unicode → 文本</button>
-        <button type="button" class="codec-btn" @click="runCodec('ts2date')">时间戳 → 日期</button>
-        <button type="button" class="codec-btn" @click="runCodec('nowts')">当前时间戳</button>
+        <button type="button" class="codec-btn-primary" @click="runCodec('b64enc')">{{ $t('Base64 编码') }}</button>
+        <button type="button" class="codec-btn" @click="runCodec('b64dec')">{{ $t('Base64 解码') }}</button>
+        <button type="button" class="codec-btn-primary" @click="runCodec('urlenc')">{{ $t('URL 编码') }}</button>
+        <button type="button" class="codec-btn" @click="runCodec('urldec')">{{ $t('URL 解码') }}</button>
+        <button type="button" class="codec-btn" @click="runCodec('unienc')">{{ $t('文本 → Unicode') }}</button>
+        <button type="button" class="codec-btn" @click="runCodec('unidec')">{{ $t('Unicode → 文本') }}</button>
+        <button type="button" class="codec-btn" @click="runCodec('ts2date')">{{ $t('时间戳 → 日期') }}</button>
+        <button type="button" class="codec-btn" @click="runCodec('nowts')">{{ $t('当前时间戳') }}</button>
       </div>
     </div>
 
@@ -98,7 +98,7 @@
           {{ fileInfo ? `${fileInfo.name}（${formatSize(fileInfo.size)}）` : '点击选择或拖拽本地文件到此计算校验值' }}
         </p>
         <p class="mt-0.5 text-[11.5px] text-[#8F959E]">
-          纯本地计算 MD5 / SHA-1 / SHA-256 / SHA-512，不上传任何数据
+          {{ $t('纯本地计算 MD5 / SHA-1 / SHA-256 / SHA-512，不上传任何数据') }}
         </p>
       </div>
 
@@ -107,7 +107,7 @@
         <input
           v-model="hashTextInput"
           type="text"
-          placeholder="或输入文本内容计算哈希值..."
+          :placeholder="$t('或输入文本内容计算哈希值...')"
           class="flex-1 rounded-[6px] border border-[#E5E6EB] bg-white px-3 py-1.5 text-[12.5px] text-[#1F2329] focus:border-[#2F7CF6] focus:outline-none"
         />
         <button
@@ -115,7 +115,7 @@
           class="rounded-[6px] bg-[#2F7CF6] px-3 py-1.5 text-[12.5px] font-medium text-white hover:bg-[#246BE0] transition"
           @click="computeTextHashes"
         >
-          计算文本哈希
+          {{ $t('计算文本哈希') }}
         </button>
       </div>
 
@@ -136,7 +136,7 @@
             class="shrink-0 rounded border border-[#E5E6EB] bg-white px-2 py-0.5 text-[11.5px] text-[#4E5969] hover:border-[#2F7CF6] hover:text-[#2F7CF6]"
             @click="copyText(item.value)"
           >
-            复制
+            {{ $t('复制') }}
           </button>
         </div>
       </div>
@@ -146,7 +146,7 @@
         <input
           v-model="expectedHash"
           type="text"
-          placeholder="粘贴官方/期望的 MD5 或 SHA 值自动比对..."
+          :placeholder="$t('粘贴官方/期望的 MD5 或 SHA 值自动比对...')"
           class="flex-1 rounded-[6px] border border-[#E5E6EB] bg-white px-3 py-1.5 font-mono text-[12px] text-[#1F2329] focus:border-[#2F7CF6] focus:outline-none"
         />
         <span

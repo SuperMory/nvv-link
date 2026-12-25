@@ -9,7 +9,7 @@
           @click="creating = true"
         >
           <Plus class="h-3.5 w-3.5" />
-          发起临时投票
+          {{ $t('发起临时投票') }}
         </button>
       </div>
 
@@ -18,7 +18,7 @@
           v-if="state.lanPolls.length === 0"
           class="px-3 py-8 text-center text-[12px] text-[#8F959E]"
         >
-          暂无投票，点击上方发起
+          {{ $t('暂无投票，点击上方发起') }}
         </div>
 
         <div
@@ -37,7 +37,7 @@
             <button
               type="button"
               class="hidden group-hover:flex h-5 w-5 shrink-0 items-center justify-center rounded text-[#8F959E] hover:bg-red-50 hover:text-red-600"
-              title="删除记录"
+              :title="$t('删除记录')"
               @click.stop="onDeletePoll(poll.id)"
             >
               <Trash2 class="h-3 w-3" />
@@ -62,7 +62,7 @@
       <div v-if="creating" class="mx-auto max-w-[520px] space-y-4">
         <div class="flex items-center justify-between">
           <div>
-            <h3 class="text-[16px] font-semibold text-[#1F2329]">发起局域网临时投票</h3>
+            <h3 class="text-[16px] font-semibold text-[#1F2329]">{{ $t('发起局域网临时投票') }}</h3>
             <p class="mt-0.5 text-[12px] text-[#8F959E]">
               当前同网段在线 {{ onlinePeerCount }} 位内网Link同事，发起后将实时推送给在线同事，免建群统计。
             </p>
@@ -71,26 +71,26 @@
 
         <div class="space-y-3 rounded-[10px] border border-[#EBEEF5] bg-[#FAFBFC] p-4">
           <div>
-            <label class="block text-[12px] font-medium text-[#4E5969] mb-1">投票主题</label>
+            <label class="block text-[12px] font-medium text-[#4E5969] mb-1">{{ $t('投票主题') }}</label>
             <input
               v-model="draftTitle"
               type="text"
               maxlength="80"
-              placeholder="例如：今天下午茶点哪家？ / 周五聚餐时间投票"
+              :placeholder="$t('例如：今天下午茶点哪家？ / 周五聚餐时间投票')"
               class="w-full rounded-[6px] border border-[#E5E6EB] bg-white px-3 py-1.5 text-[13px] text-[#1F2329] focus:border-[#2F7CF6] focus:outline-none"
             />
           </div>
 
           <div class="space-y-2">
             <div class="flex items-center justify-between">
-              <label class="text-[12px] font-medium text-[#4E5969]">投票选项</label>
+              <label class="text-[12px] font-medium text-[#4E5969]">{{ $t('投票选项') }}</label>
               <button
                 v-if="draftOptions.length < 10"
                 type="button"
                 class="text-[12px] text-[#2F7CF6] hover:underline"
                 @click="draftOptions.push('')"
               >
-                + 添加选项
+                {{ $t('+ 添加选项') }}
               </button>
             </div>
             <div v-for="(opt, idx) in draftOptions" :key="idx" class="flex items-center gap-2">
@@ -115,18 +115,18 @@
           <div class="flex flex-wrap items-center gap-5 pt-1 text-[12.5px] text-[#4E5969]">
             <label class="flex items-center gap-1.5 cursor-pointer">
               <input v-model="draftMultiple" type="checkbox" class="rounded border-[#D1D5DB] text-[#2F7CF6]" />
-              <span>允许复选（多选）</span>
+              <span>{{ $t('允许复选（多选）') }}</span>
             </label>
             <label class="flex items-center gap-1.5 cursor-pointer">
               <input v-model="draftAnonymous" type="checkbox" class="rounded border-[#D1D5DB] text-[#2F7CF6]" />
-              <span>匿名投票</span>
+              <span>{{ $t('匿名投票') }}</span>
             </label>
           </div>
 
           <!-- Participant Scope: All vs Selected Colleagues -->
           <div class="pt-2 border-t border-[#EBEEF5] space-y-2">
             <div class="flex items-center justify-between">
-              <label class="text-[12px] font-medium text-[#4E5969]">参与范围</label>
+              <label class="text-[12px] font-medium text-[#4E5969]">{{ $t('参与范围') }}</label>
               <div class="flex items-center gap-1 rounded-[6px] bg-[#E8ECF2] p-0.5 text-[11.5px]">
                 <button
                   type="button"
@@ -152,7 +152,7 @@
                 <input
                   v-model="peerSearch"
                   type="text"
-                  placeholder="搜索在线同事..."
+                  :placeholder="$t('搜索在线同事...')"
                   class="flex-1 rounded border border-[#E5E6EB] px-2 py-1 text-[12px] text-[#1F2329] focus:border-[#2F7CF6] focus:outline-none"
                 />
                 <button
@@ -160,14 +160,14 @@
                   class="text-[11.5px] text-[#2F7CF6] hover:underline shrink-0"
                   @click="selectAllPeers"
                 >
-                  全选
+                  {{ $t('全选') }}
                 </button>
                 <button
                   type="button"
                   class="text-[11.5px] text-[#8F959E] hover:text-[#1F2329] shrink-0"
                   @click="draftTargetIds = []"
                 >
-                  清空
+                  {{ $t('清空') }}
                 </button>
               </div>
 
@@ -200,14 +200,14 @@
             class="rounded-[6px] border border-[#E5E6EB] px-3.5 py-1.5 text-[12.5px] text-[#5C6B7F] hover:bg-[#F5F6F7]"
             @click="creating = false"
           >
-            取消
+            {{ $t('取消') }}
           </button>
           <button
             type="button"
             class="rounded-[6px] bg-[#2F7CF6] px-4 py-1.5 text-[12.5px] font-medium text-white hover:bg-[#246BE0] transition"
             @click="submitCreatePoll"
           >
-            发起并推送给在线同事
+            {{ $t('发起并推送给在线同事') }}
           </button>
         </div>
       </div>
@@ -240,7 +240,7 @@
             class="shrink-0 rounded-[6px] border border-[#E5E6EB] bg-white px-2.5 py-1 text-[12px] text-[#5C6B7F] hover:border-red-300 hover:text-red-600 transition"
             @click="closeLanPoll(activePoll.id)"
           >
-            结束投票
+            {{ $t('结束投票') }}
           </button>
         </div>
 
@@ -305,7 +305,7 @@
       <!-- Empty State -->
       <div v-else class="flex h-full flex-col items-center justify-center text-[#8F959E]">
         <Vote class="h-10 w-10 text-[#CBD5E1]" />
-        <p class="mt-2 text-[13px]">点击左侧「发起临时投票」或选择已有投票查看结果</p>
+        <p class="mt-2 text-[13px]">{{ $t('点击左侧「发起临时投票」或选择已有投票查看结果') }}</p>
       </div>
     </section>
   </div>

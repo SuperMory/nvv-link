@@ -8,7 +8,7 @@
         <Lock class="h-6 w-6" />
       </div>
 
-      <h3 class="text-[16px] font-semibold text-[#1F2329]">界面已锁定</h3>
+      <h3 class="text-[16px] font-semibold text-[#1F2329]">{{ $t('界面已锁定') }}</h3>
       <p class="mt-1 text-[12px] text-[#8F959E]">
         {{ state.currentUser.name }} · 请输入解锁密码继续使用
       </p>
@@ -17,7 +17,7 @@
         <input
           v-model="passwordInput"
           type="password"
-          placeholder="输入锁屏密码"
+          :placeholder="$t('输入锁屏密码')"
           autofocus
           class="w-full rounded-[4px] border border-[#E5E6EB] px-3 py-2 text-center text-[14px] focus:border-[#2F7CF6] focus:outline-none"
           @keyup.enter="handleUnlock"
@@ -30,7 +30,7 @@
           class="w-full rounded-[4px] bg-[#2F7CF6] py-2 text-[13.5px] font-medium text-white hover:bg-[#246BE0] transition"
           @click="handleUnlock"
         >
-          解锁
+          {{ $t('解锁') }}
         </button>
       </div>
     </div>

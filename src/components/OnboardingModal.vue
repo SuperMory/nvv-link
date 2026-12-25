@@ -9,10 +9,10 @@
         <div class="flex items-center gap-2 text-[13px] font-semibold text-[#1F2329]">
           <img
             :src="appIconUrl"
-            alt="内网Link"
+            :alt="$t('内网Link')"
             class="h-6 w-6 drop-shadow-sm"
           />
-          <span>内网Link (nvv-link)</span>
+          <span>{{ $t('内网Link') }} (nvv-link)</span>
           <span v-if="state.currentUser.appVersion" class="rounded bg-[#E5E6EB]/80 px-1.5 py-0.5 font-mono text-[10.5px] font-normal text-[#5C6B7F]">
             v{{ state.currentUser.appVersion }}
           </span>
@@ -24,7 +24,7 @@
             class="rounded px-2.5 py-1 text-[12px] text-[#5C6B7F] hover:bg-black/5 hover:text-[#1F2329] transition"
             @click="step = totalSteps - 1"
           >
-            跳过介绍
+            {{ $t('跳过介绍') }}
           </button>
           <WindowControls />
         </div>
@@ -50,7 +50,7 @@
               <!-- Floating Peer Nodes -->
               <div class="float-slow absolute left-4 top-6 flex items-center gap-1.5 rounded-lg border border-[#E5E6EB] bg-white px-3 py-1.5 text-[12px] shadow-md">
                 <span class="h-2 w-2 rounded-full bg-emerald-500" />
-                <span class="font-medium">统信 UOS</span>
+                <span class="font-medium">{{ $t('统信 UOS') }}</span>
               </div>
               <div class="float-slow-delay absolute right-4 top-8 flex items-center gap-1.5 rounded-lg border border-[#E5E6EB] bg-white px-3 py-1.5 text-[12px] shadow-md">
                 <span class="h-2 w-2 rounded-full bg-emerald-500" />
@@ -58,19 +58,19 @@
               </div>
               <div class="float-slow absolute bottom-4 left-12 flex items-center gap-1.5 rounded-lg border border-[#E5E6EB] bg-white px-3 py-1.5 text-[12px] shadow-md">
                 <span class="h-2 w-2 rounded-full bg-amber-500" />
-                <span class="font-medium">飞鸽 / 飞秋 2425</span>
+                <span class="font-medium">{{ $t('飞鸽 / 飞秋 2425') }}</span>
               </div>
               <div class="float-slow-delay absolute bottom-5 right-10 flex items-center gap-1.5 rounded-lg border border-[#E5E6EB] bg-white px-3 py-1.5 text-[12px] shadow-md">
                 <span class="h-2 w-2 rounded-full bg-[#2F7CF6]" />
-                <span class="font-medium">跨网段白名单</span>
+                <span class="font-medium">{{ $t('跨网段白名单') }}</span>
               </div>
             </div>
 
             <h2 class="text-[24px] font-bold tracking-tight text-[#1F2329]">
-              免服务器局域网直连，开箱即用
+              {{ $t('免服务器局域网直连，开箱即用') }}
             </h2>
             <p class="mt-3 max-w-[560px] text-[14px] leading-[1.7] text-[#5C6B7F]">
-              无需部署中心服务器，自动发现同网段及白名单网段同事；原生兼容飞鸽传书 / 飞秋 / 内网通（2425 端口）双向文字与文件互通。
+              {{ $t('无需部署中心服务器，自动发现同网段及白名单网段同事；原生兼容飞鸽传书 / 飞秋 / 内网通（2425 端口）双向文字与文件互通。') }}
             </p>
           </div>
 
@@ -82,25 +82,25 @@
           >
             <div class="relative mb-7 flex h-[220px] w-[380px] flex-col justify-center gap-3 rounded-2xl border border-[#E5E6EB] bg-white/90 p-5 shadow-xl">
               <div class="pop-in-1 flex items-center gap-2.5 self-start rounded-lg bg-[#F2F3F5] px-3.5 py-2 text-[12.5px] text-[#1F2329]">
-                <span class="rounded bg-[#2F7CF6]/15 px-1.5 py-0.5 text-[11px] font-medium text-[#2F7CF6]">@所有人</span>
-                <span>项目方案已更新，请查收群文件</span>
+                <span class="rounded bg-[#2F7CF6]/15 px-1.5 py-0.5 text-[11px] font-medium text-[#2F7CF6]">{{ $t('@所有人') }}</span>
+                <span>{{ $t('项目方案已更新，请查收群文件') }}</span>
               </div>
               <div class="pop-in-2 flex items-center gap-3 self-end rounded-lg bg-[#EEF5FF] border border-[#2F7CF6]/20 px-3.5 py-2 text-[12.5px]">
                 <FolderUp class="h-4 w-4 text-[#2F7CF6]" />
-                <span class="font-medium text-[#1F2329]">架构设计文档_v2.pdf</span>
-                <span class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10.5px] text-emerald-700">全部已读</span>
+                <span class="font-medium text-[#1F2329]">{{ $t('架构设计文档_v2.pdf') }}</span>
+                <span class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10.5px] text-emerald-700">{{ $t('全部已读') }}</span>
               </div>
               <div class="pop-in-3 flex items-center justify-between rounded-lg border border-dashed border-[#D0D7E2] bg-[#F7F8FA] px-3 py-1.5 text-[11.5px] text-[#5C6B7F]">
-                <span>新成员入群自动同步群文件</span>
-                <span class="text-[#2F7CF6] font-medium">引用 · 转发 · 撤回重编</span>
+                <span>{{ $t('新成员入群自动同步群文件') }}</span>
+                <span class="text-[#2F7CF6] font-medium">{{ $t('引用 · 转发 · 撤回重编') }}</span>
               </div>
             </div>
 
             <h2 class="text-[24px] font-bold tracking-tight text-[#1F2329]">
-              高效单聊与群聊协作
+              {{ $t('高效单聊与群聊协作') }}
             </h2>
             <p class="mt-3 max-w-[560px] text-[14px] leading-[1.7] text-[#5C6B7F]">
-              支持实时已读/未读回执、群公告与群名称编辑、群文件共享（新入群成员亦可查看下载）、消息引用、多选转发与撤回重新编辑。
+              {{ $t('支持实时已读/未读回执、群公告与群名称编辑、群文件共享（新入群成员亦可查看下载）、消息引用、多选转发与撤回重新编辑。') }}
             </p>
           </div>
 
@@ -115,23 +115,23 @@
                 <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-[#EEF5FF] text-[#2F7CF6]">
                   <Scissors class="h-6 w-6" />
                 </div>
-                <div class="text-[13px] font-semibold text-[#1F2329]">1:1 高清截屏标注</div>
-                <div class="text-[11px] text-[#8F959E]">跨会话待发送区</div>
+                <div class="text-[13px] font-semibold text-[#1F2329]">{{ $t('1:1 高清截屏标注') }}</div>
+                <div class="text-[11px] text-[#8F959E]">{{ $t('跨会话待发送区') }}</div>
               </div>
               <div class="float-slow-delay flex h-[150px] w-[165px] flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#E5E6EB] bg-white p-4 shadow-lg">
                 <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-50 text-amber-500">
                   <Sparkles class="h-6 w-6" />
                 </div>
-                <div class="text-[13px] font-semibold text-[#1F2329]">拍一拍 & 锁屏保护</div>
-                <div class="text-[11px] text-[#8F959E]">碎屏特效 · 密码锁屏</div>
+                <div class="text-[13px] font-semibold text-[#1F2329]">{{ $t('拍一拍 & 锁屏保护') }}</div>
+                <div class="text-[11px] text-[#8F959E]">{{ $t('碎屏特效 · 密码锁屏') }}</div>
               </div>
             </div>
 
             <h2 class="text-[24px] font-bold tracking-tight text-[#1F2329]">
-              高清截图、流式传文件与趣味互动
+              {{ $t('高清截图、流式传文件与趣味互动') }}
             </h2>
             <p class="mt-3 max-w-[560px] text-[14px] leading-[1.7] text-[#5C6B7F]">
-              支持快捷键区域截屏标注、大文件流式直传并按发送方归档、双击头像拍一拍碎屏特效、全彩表情包及记录导出导入迁移。
+              {{ $t('支持快捷键区域截屏标注、大文件流式直传并按发送方归档、双击头像拍一拍碎屏特效、全彩表情包及记录导出导入迁移。') }}
             </p>
           </div>
 
@@ -143,13 +143,13 @@
           >
             <div class="mb-4 flex items-center justify-between border-b border-[#E5E6EB] pb-3.5">
               <div>
-                <h2 class="text-[18px] font-semibold text-[#1F2329]">设置您的个人名片</h2>
-                <p class="mt-0.5 text-[12px] text-[#8F959E]">完善信息后点击“开始使用”即可进入聊天界面</p>
+                <h2 class="text-[18px] font-semibold text-[#1F2329]">{{ $t('设置您的个人名片') }}</h2>
+                <p class="mt-0.5 text-[12px] text-[#8F959E]">{{ $t('完善信息后点击“开始使用”即可进入聊天界面') }}</p>
               </div>
               <button
                 type="button"
                 class="flex items-center gap-2 rounded-lg border border-[#E5E6EB] bg-[#F7F8FA] px-2.5 py-1.5 hover:border-[#2F7CF6] transition"
-                title="点击更换头像"
+                :title="$t('更换头像')"
                 @click="showAvatarPicker = true"
               >
                 <Avatar
@@ -158,7 +158,7 @@
                   :avatar="form.avatar"
                   :size="36"
                 />
-                <span class="text-[12px] text-[#2F7CF6]">选头像 (88款)</span>
+                <span class="text-[12px] text-[#2F7CF6]">{{ $t('选头像 (88款)') }}</span>
               </button>
             </div>
 
@@ -173,22 +173,22 @@
             <div class="space-y-3 text-[13px]">
               <div class="grid grid-cols-2 gap-3">
                 <div>
-                  <label class="block text-[12px] font-medium text-[#5C6B7F] mb-1">姓名 / 昵称 *</label>
+                  <label class="block text-[12px] font-medium text-[#5C6B7F] mb-1">{{ $t('姓名 / 昵称 *') }}</label>
                   <input
                     v-model="form.name"
                     type="text"
                     maxlength="20"
-                    placeholder="例如：张工"
+                    :placeholder="$t('例如：张工')"
                     class="w-full rounded-[4px] border border-[#E5E6EB] px-3 py-1.5 focus:border-[#2F7CF6] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label class="block text-[12px] font-medium text-[#5C6B7F] mb-1">工号（选填）</label>
+                  <label class="block text-[12px] font-medium text-[#5C6B7F] mb-1">{{ $t('工号（选填）') }}</label>
                   <input
                     v-model="form.empId"
                     type="text"
                     maxlength="20"
-                    placeholder="例如：E10086"
+                    :placeholder="$t('例如：E10086')"
                     class="w-full rounded-[4px] border border-[#E5E6EB] px-3 py-1.5 focus:border-[#2F7CF6] focus:outline-none"
                   />
                 </div>
@@ -196,34 +196,34 @@
 
               <div class="grid grid-cols-2 gap-3">
                 <div>
-                  <label class="block text-[12px] font-medium text-[#5C6B7F] mb-1">所属部门 / 终端说明</label>
+                  <label class="block text-[12px] font-medium text-[#5C6B7F] mb-1">{{ $t('所属部门 / 终端说明') }}</label>
                   <input
                     v-model="form.dept"
                     type="text"
                     maxlength="30"
-                    placeholder="例如：信创研发中心"
+                    :placeholder="$t('例如：信创研发中心')"
                     class="w-full rounded-[4px] border border-[#E5E6EB] px-3 py-1.5 focus:border-[#2F7CF6] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label class="block text-[12px] font-medium text-[#5C6B7F] mb-1">拍一拍后缀（选填）</label>
+                  <label class="block text-[12px] font-medium text-[#5C6B7F] mb-1">{{ $t('拍一拍后缀（选填）') }}</label>
                   <input
                     v-model="form.nudgeSuffix"
                     type="text"
                     maxlength="20"
-                    placeholder="例如：的咖啡杯"
+                    :placeholder="$t('例如：的咖啡杯')"
                     class="w-full rounded-[4px] border border-[#E5E6EB] px-3 py-1.5 focus:border-[#2F7CF6] focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label class="block text-[12px] font-medium text-[#5C6B7F] mb-1">个人介绍（选填）</label>
+                <label class="block text-[12px] font-medium text-[#5C6B7F] mb-1">{{ $t('个人介绍（选填）') }}</label>
                 <input
                   v-model="form.bio"
                   type="text"
                   maxlength="120"
-                  placeholder="一句话介绍自己的职责或个性签名"
+                  :placeholder="$t('一句话介绍自己的职责或个性签名')"
                   class="w-full rounded-[4px] border border-[#E5E6EB] px-3 py-1.5 focus:border-[#2F7CF6] focus:outline-none"
                 />
               </div>
@@ -252,7 +252,7 @@
             class="rounded-[5px] border border-[#E5E6EB] bg-white px-4 py-2 text-[13px] text-[#5C6B7F] hover:bg-[#F5F6F7] transition"
             @click="step--"
           >
-            上一步
+            {{ $t('上一步') }}
           </button>
           <button
             v-if="step < totalSteps - 1"
@@ -260,7 +260,7 @@
             class="rounded-[5px] bg-[#2F7CF6] px-5 py-2 text-[13px] font-medium text-white hover:bg-[#246BE0] shadow-sm transition"
             @click="step++"
           >
-            下一步
+            {{ $t('下一步') }}
           </button>
           <button
             v-else
@@ -268,7 +268,7 @@
             class="rounded-[5px] bg-[#2F7CF6] px-6 py-2 text-[13.5px] font-medium text-white hover:bg-[#246BE0] shadow-sm transition"
             @click="finishOnboarding"
           >
-            开始使用
+            {{ $t('开始使用') }}
           </button>
         </div>
       </div>

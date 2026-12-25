@@ -7,6 +7,7 @@ import { isVersionOlderThan } from '../utils/version'
 import { applyThemeMode, getStoredThemeMode, normalizeThemeMode } from '../utils/theme'
 import { formatEmojiPreviewText } from '../utils/colorEmojis'
 import { formatBackupStamp } from '../utils/time'
+import { t, translateToast, currentLocale } from '../utils/i18n'
 
 const STORAGE_KEYS = {
   PROFILE: 'nvv_profile_v2',
@@ -139,14 +140,15 @@ let listenersBound = false
 let currentPopoutActionSessionId = ''
 
 function showToast(msg) {
+  const translated = translateToast(msg)
   if (!isChatPopoutWindow && currentPopoutActionSessionId && activePopoutSessions.has(currentPopoutActionSessionId)) {
     window.electronAPI?.syncChatPopoutState?.({
       sessionId: currentPopoutActionSessionId,
-      patch: { toast: { message: msg, ts: Date.now() } }
+      patch: { toast: { message: translated, ts: Date.now() } }
     })
     return
   }
-  state.toastMessage = msg
+  state.toastMessage = translated
   if (toastTimer) clearTimeout(toastTimer)
   toastTimer = setTimeout(() => {
     state.toastMessage = ''
@@ -378,8 +380,17 @@ function getMessagePreview(msg, session) {
       ? '你撤回了一条消息'
       : `${msg.recalledBy || getSenderDisplayName(msg)}撤回了一条消息`
   }
-  if (msg.msgType === 'system') return msg.content
-  if (msg.msgType === 'shake') return `${msg.senderId === state.currentUser.id ? '你' : getSenderDisplayName(msg)} 发送了窗口抖动`
+  if (msg.msgType === 'system') {
+    const txt = String(msg.content || '')
+    if (currentLocale.value === 'en-US' && txt.endsWith(' 发起了群聊')) {
+      return `${txt.slice(0, -' 发起了群聊'.length)} started a group chat`
+    }
+    return txt
+  }
+  if (msg.msgType === 'shake') {
+    const who = msg.senderId === state.currentUser.id ? (currentLocale.value === 'en-US' ? 'You' : '你') : getSenderDisplayName(msg)
+    return currentLocale.value === 'en-US' ? `${who} sent a window shake` : `${who} 发送了窗口抖动`
+  }
   const prefix =
     session?.type === 'group' && msg.senderId !== state.currentUser.id
       ? `${getSenderDisplayName(msg)}: `
@@ -3156,7 +3167,7 @@ async function sendMessage({
       msg.pendingOffline = true
       recordMsgPatch(session.id, msg.id, { status: 'failed', pendingOffline: true }, false)
       persistAll({ metaDirty: false })
-      showToast('发送失败（对方可能离线），可点击消息旁红色图标手动重发')
+      showToast(t('发送失败（对方可能离线），可点击消息旁红色图标手动重发'))
     }
   } else if (state.mode === 'mock') {
     const peer =
